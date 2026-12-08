@@ -11,3 +11,6 @@ TestResults/
 node_modules/
 # Files the form checks write while running.
 tests/output/
+
+# UI check screenshots
+uicheck/
