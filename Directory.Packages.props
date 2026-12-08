@@ -1,0 +1,36 @@
+<Project>
+  <!-- Central package management: every version is set once, here. Licences are noted because
+       PDFinium is MIT and every dependency must stay compatible with that. -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Lets the versions below also override packages that only arrive transitively. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- UI: MIT. -->
+    <PackageVersion Include="Avalonia" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Headless" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.1.4" />
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageVersion Include="FluentIcons.Avalonia" Version="2.1.344" />
+
+    <!-- PDFium native builds for Windows, Linux and macOS (x64 + ARM64): BSD-3/Apache-2.0
+         (PDFium) and MIT (the packaging). Keep the three in step. -->
+    <PackageVersion Include="bblanchon.PDFium.Win32" Version="160.0.8193" />
+    <PackageVersion Include="bblanchon.PDFium.Linux" Version="160.0.8193" />
+    <PackageVersion Include="bblanchon.PDFium.macOS" Version="160.0.8193" />
+
+    <!-- PDF parsing (xref, objects, decryption) for the form reader and the incremental-update
+         writer: Apache-2.0. Not PDFsharp: from 6.5.0 PDFsharp is AGPL-3.0-only with a runtime
+         licence check, which an MIT app can't ship. -->
+    <PackageVersion Include="PdfPig" Version="0.1.16" />
+
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit.v3" Version="3.2.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+</Project>

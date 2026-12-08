@@ -1,0 +1,169 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using PDFinium.Core.Forms;
+using PDFinium.Core.Pdf;
+using PDFinium.Pdfium;
+
+namespace PDFinium.Core;
+
+/// <summary>
+/// One open file: its bytes, the PDFium copy used for display, the form model and its undo
+/// history. Saving writes the form back as an incremental update; the file on disk changes only
+/// when the user saves.
+/// </summary>
+public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
+{
+    private PdfSource _source;
+    private FormReadResult _read;
+
+    private DocumentSession(string? path, PdfSource source, FormReadResult read, PdfiumDocument pdfium)
+    {
+        Path = path;
+        _source = source;
+        _read = read;
+        Pdfium = pdfium;
+        foreach (var f in read.Fields)
+        {
+            f.Recorder = this;
+        }
+
+        Fields = new ObservableCollection<FormField>(read.Fields);
+        Fields.CollectionChanged += OnFieldsChanged;
+    }
+
+    /// <summary>Where the file lives; null for a document never saved (recovered, or opened from bytes).</summary>
+    public string? Path { get; private set; }
+
+    public string DisplayName => Path == null ? "Untitled.pdf" : System.IO.Path.GetFileName(Path);
+
+    public PdfiumDocument Pdfium { get; }
+
+    public IReadOnlyList<SourcePage> Pages => _source.Pages;
+
+    /// <summary>The fields in tab order.</summary>
+    public ObservableCollection<FormField> Fields { get; }
+
+    public UndoStack Undo { get; } = new();
+
+    /// <summary>Fields in the file PDFinium shows but keeps as they are (push buttons, signed signatures).</summary>
+    public int KeptFieldCount => _read.KeptFieldCount;
+
+    /// <summary>True when the file had an XFA form, which saving replaces with the standard AcroForm.</summary>
+    public bool HadXfa => _read.HasXfa;
+
+    public bool CanSave => !_source.IsEncrypted;
+
+    public static async Task<DocumentSession> OpenAsync(string path, string? password = null)
+    {
+        var bytes = await File.ReadAllBytesAsync(path);
+        return await OpenAsync(bytes, path, password);
+    }
+
+    public static async Task<DocumentSession> OpenAsync(byte[] bytes, string? path, string? password = null)
+    {
+        var pdfium = await PdfiumDocument.OpenAsync(bytes, password);
+        try
+        {
+            var source = await Task.Run(() => PdfSource.Open(bytes, password));
+            var read = await Task.Run(() => FormReader.Read(source));
+            return new DocumentSession(path, source, read, pdfium);
+        }
+        catch
+        {
+            await pdfium.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>The file as it would be saved now.</summary>
+    public byte[] Build() => FormWriter.Save(_source, _read, Fields);
+
+    /// <summary>
+    /// Saves to <paramref name="path"/> (the current file when null). The new bytes are written to
+    /// a temporary file beside the target first and then moved over it, so a failed save never
+    /// leaves a half-written file.
+    /// </summary>
+    public async Task SaveAsync(string? path = null)
+    {
+        path ??= Path ?? throw new InvalidOperationException("Choose where to save the file.");
+        var bytes = await Task.Run(Build);
+        var temp = path + ".pdfinium-saving";
+        await File.WriteAllBytesAsync(temp, bytes);
+        File.Move(temp, path, overwrite: true);
+
+        // Later saves build on this version, and every field now exists in the file by its name.
+        var source = PdfSource.Open(bytes);
+        var read = FormReader.Read(source);
+        _source.Dispose();
+        _source = source;
+        _read = read;
+        foreach (var f in Fields)
+        {
+            f.OriginalName = f.Name.Trim();
+        }
+
+        Path = path;
+        Undo.MarkSaved();
+    }
+
+    public void Record(FormField field, string property, object? oldValue, object? newValue, Action<object?> apply)
+    {
+        // Typing into one property of one field merges into a single step.
+        var merge = property is nameof(FormField.Name) or nameof(FormField.Value) or nameof(FormField.Tooltip) or nameof(FormField.DefaultValue)
+            ? (field, property)
+            : (object?)null;
+        Undo.Push(new UndoStep(Describe(property), () => apply(oldValue), () => apply(newValue), merge));
+    }
+
+    private static string Describe(string property) => property switch
+    {
+        nameof(FormField.Rect) => "Move field",
+        nameof(FormField.Value) => "Fill field",
+        nameof(FormField.PageIndex) => "Move field",
+        _ => "Change " + string.Concat(property.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + char.ToLowerInvariant(c) : c.ToString())).ToLowerInvariant(),
+    };
+
+    private void OnFieldsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        foreach (var f in e.NewItems?.OfType<FormField>() ?? [])
+        {
+            f.Recorder = this;
+        }
+
+        if (Undo.IsReplaying)
+        {
+            return;
+        }
+
+        switch (e.Action)
+        {
+            case NotifyCollectionChangedAction.Add:
+                var added = e.NewItems!.OfType<FormField>().ToList();
+                var at = e.NewStartingIndex;
+                Undo.Push(new UndoStep(added.Count == 1 ? "Add field" : "Add fields",
+                    () => { foreach (var f in added) Fields.Remove(f); },
+                    () => { for (var i = 0; i < added.Count; i++) Fields.Insert(Math.Min(at + i, Fields.Count), added[i]); }));
+                break;
+            case NotifyCollectionChangedAction.Remove:
+                var removed = e.OldItems!.OfType<FormField>().ToList();
+                var from = e.OldStartingIndex;
+                Undo.Push(new UndoStep(removed.Count == 1 ? "Delete field" : "Delete fields",
+                    () => { for (var i = 0; i < removed.Count; i++) Fields.Insert(Math.Min(from + i, Fields.Count), removed[i]); },
+                    () => { foreach (var f in removed) Fields.Remove(f); }));
+                break;
+            case NotifyCollectionChangedAction.Move:
+                var moved = (FormField)e.OldItems![0]!;
+                var (oldIndex, newIndex) = (e.OldStartingIndex, e.NewStartingIndex);
+                Undo.Push(new UndoStep("Change tab order",
+                    () => Fields.Move(Fields.IndexOf(moved), oldIndex),
+                    () => Fields.Move(Fields.IndexOf(moved), newIndex)));
+                break;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _source.Dispose();
+        await Pdfium.DisposeAsync();
+    }
+}

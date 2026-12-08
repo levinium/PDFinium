@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/PDFinium.Core/PDFinium.Core.csproj" />
+    <Project Path="src/PDFinium.Pdfium/PDFinium.Pdfium.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/PDFinium.Tests/PDFinium.Tests.csproj" />
+  </Folder>
+</Solution>

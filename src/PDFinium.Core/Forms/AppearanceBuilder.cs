@@ -1,0 +1,254 @@
+using System.Globalization;
+using System.Text;
+
+namespace PDFinium.Core.Forms;
+
+/// <summary>An appearance stream's content plus the font resources it names.</summary>
+public sealed record Appearance(byte[] Content, IReadOnlySet<string> Fonts);
+
+/// <summary>
+/// Draws field appearances as PDF content streams. Every field PDFinium writes carries these,
+/// so viewers that don't build their own (macOS Preview, many phone apps) show the field exactly
+/// as PDFinium does. Width and height are the widget's size in its own upright frame.
+/// </summary>
+public static class AppearanceBuilder
+{
+    public const double Padding = 2;
+    public const double DefaultAutoSize = 12;
+    private const string BorderColor = "0.55 0.55 0.55 RG";
+
+    public static Appearance Text(FormField field, string text, double w, double h)
+    {
+        var s = new ContentWriter();
+        Border(s, field, w, h);
+        var size = TextSize(field, text, w, h);
+        var font = FontMetrics.ResourceName(field.Font);
+        s.Line("/Tx BMC").Line("q");
+        s.Line($"{N(1)} {N(1)} {N(w - 2)} {N(h - 2)} re W n");
+        if (text.Length > 0)
+        {
+            s.Line("BT").Line($"/{font} {N(size)} Tf 0 g");
+            var lines = field.Multiline ? Wrap(field.Font, text, size, w - 2 * Padding) : [text];
+            var (ascent, descent) = FontMetrics.Vertical(field.Font);
+            var leading = size * 1.15;
+            var y = field.Multiline
+                ? h - Padding - size * ascent
+                : (h - size * (ascent + descent)) / 2 + size * descent;
+            var first = true;
+            double lastX = 0;
+            foreach (var line in lines)
+            {
+                var x = AlignX(field, line, size, w);
+                if (first)
+                {
+                    s.Line($"{N(x)} {N(y)} Td");
+                    first = false;
+                }
+                else
+                {
+                    s.Line($"{N(x - lastX)} {N(-leading)} Td");
+                }
+
+                lastX = x;
+                s.Literal(line).Line(" Tj");
+            }
+
+            s.Line("ET");
+        }
+
+        s.Line("Q").Line("EMC");
+        return s.Done(font);
+    }
+
+    public static Appearance CheckBox(FormField field, bool on, double w, double h)
+    {
+        var s = new ContentWriter();
+        Border(s, field, w, h);
+        if (on)
+        {
+            // ZapfDingbats "4" is the check mark Acrobat itself uses (glyph a20, 846 wide, ~705 high).
+            var size = Math.Min(w, h) * 0.8;
+            var x = (w - size * 0.846) / 2;
+            var y = (h - size * 0.705) / 2;
+            s.Line("q").Line("BT").Line($"/ZaDb {N(size)} Tf 0 g").Line($"{N(x)} {N(y)} Td").Line("(4) Tj").Line("ET").Line("Q");
+            return s.Done("ZaDb");
+        }
+
+        return s.Done();
+    }
+
+    public static Appearance Radio(FormField field, bool on, double w, double h)
+    {
+        var s = new ContentWriter();
+        var r = Math.Min(w, h) / 2;
+        var cx = w / 2;
+        var cy = h / 2;
+        if (field.ShowBorder)
+        {
+            s.Line("1 g");
+            Circle(s, cx, cy, r - 0.5);
+            s.Line("f");
+            s.Line(BorderColor).Line("1 w");
+            Circle(s, cx, cy, r - 0.5);
+            s.Line("S");
+        }
+
+        if (on)
+        {
+            s.Line("0 g");
+            Circle(s, cx, cy, r * 0.45);
+            s.Line("f");
+        }
+
+        return s.Done();
+    }
+
+    public static Appearance Dropdown(FormField field, string value, double w, double h)
+    {
+        var copy = field.Clone();
+        copy.Multiline = false;
+        return Text(copy, value, w, h);
+    }
+
+    public static Appearance ListBox(FormField field, string value, double w, double h)
+    {
+        var s = new ContentWriter();
+        Border(s, field, w, h);
+        var size = field.FontSize > 0 ? field.FontSize : DefaultAutoSize;
+        var font = FontMetrics.ResourceName(field.Font);
+        var (ascent, _) = FontMetrics.Vertical(field.Font);
+        var leading = size * 1.15;
+        s.Line("/Tx BMC").Line("q").Line($"{N(1)} {N(1)} {N(w - 2)} {N(h - 2)} re W n");
+        var top = h - Padding;
+        foreach (var option in field.Options)
+        {
+            if (top - leading < 0)
+            {
+                break;
+            }
+
+            if (option == value)
+            {
+                // Acrobat's own selection colour, so a filled list looks the same everywhere.
+                s.Line($"0.6 0.75 0.86 rg {N(1)} {N(top - leading)} {N(w - 2)} {N(leading)} re f");
+            }
+
+            s.Line("BT").Line($"/{font} {N(size)} Tf 0 g").Line($"{N(Padding)} {N(top - size * ascent - (leading - size) / 2)} Td");
+            s.Literal(option).Line(" Tj").Line("ET");
+            top -= leading;
+        }
+
+        s.Line("Q").Line("EMC");
+        return s.Done(font);
+    }
+
+    public static Appearance Signature(FormField field, double w, double h)
+    {
+        var s = new ContentWriter();
+        Border(s, field, w, h);
+        return s.Done();
+    }
+
+    /// <summary>The size text is drawn at: the field's own, or for auto the largest that fits.</summary>
+    public static double TextSize(FormField field, string text, double w, double h)
+    {
+        if (field.FontSize > 0)
+        {
+            return field.FontSize;
+        }
+
+        if (field.Multiline)
+        {
+            return DefaultAutoSize * 0.85;
+        }
+
+        var size = Math.Min(DefaultAutoSize, (h - 2 * Padding) * 0.8);
+        var width = FontMetrics.Measure(field.Font, text, 1);
+        if (width > 0)
+        {
+            size = Math.Min(size, (w - 2 * Padding) / width);
+        }
+
+        return Math.Max(4, size);
+    }
+
+    public static List<string> Wrap(FieldFont font, string text, double size, double width)
+    {
+        var lines = new List<string>();
+        foreach (var paragraph in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = new StringBuilder();
+            foreach (var word in paragraph.Split(' '))
+            {
+                var candidate = line.Length == 0 ? word : line + " " + word;
+                if (line.Length > 0 && FontMetrics.Measure(font, candidate, size) > width)
+                {
+                    lines.Add(line.ToString());
+                    line.Clear().Append(word);
+                }
+                else
+                {
+                    line.Clear().Append(candidate);
+                }
+            }
+
+            lines.Add(line.ToString());
+        }
+
+        return lines;
+    }
+
+    private static double AlignX(FormField field, string line, double size, double w) => field.Align switch
+    {
+        TextAlign.Center => (w - FontMetrics.Measure(field.Font, line, size)) / 2,
+        TextAlign.Right => w - Padding - FontMetrics.Measure(field.Font, line, size),
+        _ => Padding,
+    };
+
+    private static void Border(ContentWriter s, FormField field, double w, double h)
+    {
+        if (!field.ShowBorder)
+        {
+            return;
+        }
+
+        s.Line("1 g").Line($"0 0 {N(w)} {N(h)} re f");
+        s.Line(BorderColor).Line("1 w").Line($"0.5 0.5 {N(w - 1)} {N(h - 1)} re S");
+    }
+
+    private static void Circle(ContentWriter s, double cx, double cy, double r)
+    {
+        const double k = 0.5523;
+        var c = r * k;
+        s.Line($"{N(cx + r)} {N(cy)} m");
+        s.Line($"{N(cx + r)} {N(cy + c)} {N(cx + c)} {N(cy + r)} {N(cx)} {N(cy + r)} c");
+        s.Line($"{N(cx - c)} {N(cy + r)} {N(cx - r)} {N(cy + c)} {N(cx - r)} {N(cy)} c");
+        s.Line($"{N(cx - r)} {N(cy - c)} {N(cx - c)} {N(cy - r)} {N(cx)} {N(cy - r)} c");
+        s.Line($"{N(cx + c)} {N(cy - r)} {N(cx + r)} {N(cy - c)} {N(cx + r)} {N(cy)} c");
+    }
+
+    /// <summary>A number as PDF writes it: invariant, at most 3 decimals, no exponent.</summary>
+    public static string N(double value) =>
+        Math.Round(value, 3).ToString("0.###", CultureInfo.InvariantCulture);
+
+    private sealed class ContentWriter
+    {
+        private readonly MemoryStream _bytes = new();
+
+        public ContentWriter Line(string text)
+        {
+            var b = Encoding.ASCII.GetBytes(text);
+            _bytes.Write(b);
+            _bytes.WriteByte((byte)'\n');
+            return this;
+        }
+
+        public ContentWriter Literal(string text)
+        {
+            _bytes.Write(FontMetrics.Literal(text));
+            return this;
+        }
+
+        public Appearance Done(params string[] fonts) => new(_bytes.ToArray(), new HashSet<string>(fonts));
+    }
+}
