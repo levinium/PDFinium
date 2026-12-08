@@ -1,0 +1,45 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="PDFinium.App.App"
+             Name="PDFinium"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="RibbonBg" Color="#F7F7F8" />
+          <SolidColorBrush x:Key="RibbonTabsBg" Color="#EDEDEF" />
+          <SolidColorBrush x:Key="RibbonLine" Color="#D9D9DD" />
+          <SolidColorBrush x:Key="GroupLabel" Color="#606068" />
+          <SolidColorBrush x:Key="DeskBg" Color="#E4E4E7" />
+          <SolidColorBrush x:Key="PanelBg" Color="#FAFAFB" />
+          <SolidColorBrush x:Key="Subtle" Color="#6B6B73" />
+          <SolidColorBrush x:Key="ToolChecked" Color="#F5D7D8" />
+          <SolidColorBrush x:Key="ToolHover" Color="#E8E8EB" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="RibbonBg" Color="#2A2A2E" />
+          <SolidColorBrush x:Key="RibbonTabsBg" Color="#222225" />
+          <SolidColorBrush x:Key="RibbonLine" Color="#3A3A3F" />
+          <SolidColorBrush x:Key="GroupLabel" Color="#A6A6AE" />
+          <SolidColorBrush x:Key="DeskBg" Color="#1B1B1E" />
+          <SolidColorBrush x:Key="PanelBg" Color="#252528" />
+          <SolidColorBrush x:Key="Subtle" Color="#A0A0A8" />
+          <SolidColorBrush x:Key="ToolChecked" Color="#5A2E31" />
+          <SolidColorBrush x:Key="ToolHover" Color="#38383D" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <!-- PDFinium's red accent in both themes, whatever the system accent is. -->
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Light" Accent="#B4232A" />
+        <ColorPaletteResources x:Key="Dark" Accent="#E0656A" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+    <StyleInclude Source="avares://PDFinium/Styles.axaml" />
+  </Application.Styles>
+</Application>

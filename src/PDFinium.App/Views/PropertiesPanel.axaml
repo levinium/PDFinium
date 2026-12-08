@@ -1,0 +1,97 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PDFinium.App.ViewModels"
+             xmlns:f="using:PDFinium.Core.Forms"
+             xmlns:v="using:PDFinium.App.Views"
+             x:Class="PDFinium.App.Views.PropertiesPanel"
+             x:DataType="vm:DocumentViewModel">
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="14,10,14,16">
+      <TextBlock Text="Properties" FontSize="15" FontWeight="SemiBold" />
+
+      <!-- Nothing selected: what to do next. -->
+      <TextBlock Classes="hint" Margin="0,8,0,0" IsVisible="{Binding !HasSelection}"
+                 Text="Pick a field type on the Forms tab, then click the page to place it. Select a field to change it here." />
+
+      <TextBlock Classes="hint" Margin="0,6,0,0" IsVisible="{Binding HasMultipleSelected}" Text="{Binding SelectionSummary}" />
+
+      <Border IsVisible="{Binding HasSelection}">
+      <StackPanel DataContext="{Binding Primary}" x:DataType="f:FormField">
+        <TextBlock Classes="hint" Margin="0,6,0,0" Text="{Binding Kind, Converter={x:Static v:Labels.Kind}}" />
+
+        <TextBlock Classes="label" Text="Name" />
+        <TextBox x:Name="NameBox" Text="{Binding Name}" />
+        <TextBlock Classes="hint" Margin="0,3,0,0" Text="Fields with the same name share one value. Dots group fields, as in address.city." />
+
+        <TextBlock Classes="label" Text="Tooltip" />
+        <TextBox Text="{Binding Tooltip}" PlaceholderText="Shown when pointing at the field" />
+
+        <WrapPanel Margin="0,8,0,0">
+          <CheckBox Content="Required" IsChecked="{Binding Required}" Margin="0,0,16,0" />
+          <CheckBox Content="Read only" IsChecked="{Binding ReadOnly}" />
+        </WrapPanel>
+
+        <!-- Check boxes and radio buttons. -->
+        <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.IsButton}}">
+          <TextBlock Classes="label" Text="Export value" />
+          <TextBox Text="{Binding ExportValue}" />
+          <TextBlock Classes="hint" Margin="0,3,0,0" Text="What the form stores when this is ticked." />
+          <CheckBox Content="On by default" Margin="0,8,0,0" x:Name="DefaultOn" />
+        </StackPanel>
+
+        <!-- Text and dates. -->
+        <StackPanel IsVisible="{Binding IsTextLike}">
+          <TextBlock Classes="label" Text="Default text" />
+          <TextBox Text="{Binding DefaultValue}" />
+          <WrapPanel Margin="0,8,0,0">
+            <CheckBox Content="Multiple lines" IsChecked="{Binding Multiline}" Margin="0,0,16,0" />
+          </WrapPanel>
+          <TextBlock Classes="label" Text="Maximum characters (0 for no limit)" />
+          <NumericUpDown Value="{Binding MaxLength}" Minimum="0" Maximum="10000" Increment="1" FormatString="0" />
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.IsDate}}">
+          <TextBlock Classes="label" Text="Date format" />
+          <ComboBox ItemsSource="{x:Static v:Labels.DateFormats}" SelectedItem="{Binding DateFormat}" HorizontalAlignment="Stretch" />
+        </StackPanel>
+
+        <!-- Dropdowns and lists. -->
+        <StackPanel IsVisible="{Binding HasOptions}">
+          <TextBlock Classes="label" Text="Choices (one per line)" />
+          <TextBox x:Name="OptionsBox" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="90" MaxHeight="220" />
+          <TextBlock Classes="label" Text="Default choice" />
+          <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding DefaultValue}" HorizontalAlignment="Stretch" PlaceholderText="None" />
+        </StackPanel>
+
+        <!-- Appearance. -->
+        <TextBlock Classes="section" Text="Appearance" IsVisible="{Binding Kind, Converter={x:Static v:Labels.HasText}}" />
+        <Grid ColumnDefinitions="*,8,118" IsVisible="{Binding Kind, Converter={x:Static v:Labels.HasText}}">
+          <StackPanel>
+            <TextBlock Classes="label" Text="Font" />
+            <ComboBox ItemsSource="{x:Static v:Labels.Fonts}" SelectedItem="{Binding Font}" HorizontalAlignment="Stretch">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="f:FieldFont">
+                  <TextBlock Text="{Binding Converter={x:Static v:Labels.Font}}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Classes="label" Text="Size (0 = auto)" />
+            <NumericUpDown Value="{Binding FontSize}" Minimum="0" Maximum="144" Increment="1" FormatString="0.#" />
+          </StackPanel>
+        </Grid>
+        <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.HasText}}">
+          <TextBlock Classes="label" Text="Alignment" />
+          <ComboBox ItemsSource="{x:Static v:Labels.Aligns}" SelectedItem="{Binding Align}" HorizontalAlignment="Stretch" />
+        </StackPanel>
+        <CheckBox Content="Show border and background" Margin="0,10,0,0" IsChecked="{Binding ShowBorder}" />
+
+        <TextBlock Classes="section" Text="Position" />
+        <TextBlock Classes="hint" Margin="0,4,0,0" Text="{Binding Rect, Converter={x:Static v:Labels.Position}}" />
+        <TextBlock Classes="hint" Margin="0,2,0,0" Text="{Binding PageIndex, Converter={x:Static v:Labels.Page}}" />
+      </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

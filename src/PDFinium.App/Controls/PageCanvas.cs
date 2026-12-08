@@ -1,0 +1,1323 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using PDFinium.App.ViewModels;
+using PDFinium.Core;
+using PDFinium.Core.Forms;
+using PDFinium.Pdfium;
+
+namespace PDFinium.App.Controls;
+
+/// <summary>The key that goes with shortcuts: Cmd on macOS, Ctrl everywhere else.</summary>
+public static class PlatformKeys
+{
+    public static KeyModifiers Command => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+}
+
+/// <summary>
+/// The document view: every page in one continuous column, rendered by PDFium only while it is
+/// on screen, with the form fields drawn on top from the model. All placing, moving, resizing and
+/// filling of fields happens here.
+///
+/// Lives inside a ScrollViewer: it reports the column's full size and draws only what the
+/// viewport shows, so a 500-page file costs no more than the pages in view.
+/// </summary>
+public sealed class PageCanvas : Control
+{
+    public static readonly StyledProperty<DocumentViewModel?> DocumentProperty =
+        AvaloniaProperty.Register<PageCanvas, DocumentViewModel?>(nameof(Document));
+
+    /// <summary>Raised on a double-click in edit mode: the properties panel should take focus.</summary>
+    public event EventHandler? EditPropertiesRequested;
+
+    public DocumentViewModel? Document
+    {
+        get => GetValue(DocumentProperty);
+        set => SetValue(DocumentProperty, value);
+    }
+
+    private const double PageMargin = 16;
+    private const double Gap = 16;
+    private const double HandleSize = 8;
+    private const double SnapPixels = 6;
+    private const int MaxBitmapPixels = 5000;
+
+    private static readonly IBrush PageShadow = new SolidColorBrush(Color.FromArgb(40, 0, 0, 0));
+    private static readonly IBrush FieldFill = new SolidColorBrush(Color.FromArgb(40, 0, 102, 204));
+    private static readonly IBrush FieldFillSelected = new SolidColorBrush(Color.FromArgb(70, 0, 102, 204));
+    private static readonly IPen FieldPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 102, 204)), 1);
+    private static readonly IPen SelectedPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 90, 190)), 2);
+    private static readonly IPen GuidePen = new Pen(new SolidColorBrush(Color.FromRgb(230, 0, 120)), 1, new DashStyle([4, 3], 0));
+    private static readonly IPen MarqueePen = new Pen(new SolidColorBrush(Color.FromRgb(0, 102, 204)), 1, new DashStyle([3, 2], 0));
+    private static readonly IBrush MarqueeFill = new SolidColorBrush(Color.FromArgb(30, 0, 102, 204));
+    private static readonly IBrush HitFill = new SolidColorBrush(Color.FromArgb(90, 255, 200, 0));
+    private static readonly IBrush CurrentHitFill = new SolidColorBrush(Color.FromArgb(140, 255, 140, 0));
+    private static readonly IPen FillBorder = new Pen(new SolidColorBrush(Color.FromRgb(140, 140, 140)), 1);
+    private static readonly IPen RequiredBorder = new Pen(new SolidColorBrush(Color.FromRgb(200, 30, 30)), 1.5);
+    private static readonly IBrush FillBackground = new SolidColorBrush(Color.FromArgb(235, 232, 240, 255));
+    private static readonly IBrush TabBadge = new SolidColorBrush(Color.FromRgb(180, 35, 42));
+    private static readonly IBrush ListSelection = new SolidColorBrush(Color.FromRgb(153, 191, 219));
+
+    private readonly Dictionary<int, (Bitmap Bitmap, double Scale)> _bitmaps = [];
+    private readonly HashSet<int> _rendering = [];
+    private double[] _pageTops = [];
+    private ScrollViewer? _scroller;
+    private DocumentViewModel? _subscribed;
+    private CancellationTokenSource _renderCancel = new();
+
+    // Interaction state.
+    private enum Drag { None, Move, Resize, Marquee, Place }
+    private Drag _drag;
+    private Point _dragStart;
+    private int _dragPage;
+    private int _handle;
+    private Dictionary<FormField, PdfRect> _dragOriginals = [];
+    private Rect? _marquee;
+    private Rect? _placing;
+    private readonly List<(Point A, Point B)> _guides = [];
+    private bool _dragMoved;
+    private IDisposable? _dragGroup;
+
+    // Fill mode: the control editing a field, if any.
+    private Control? _editor;
+    private FormField? _editing;
+
+    public PageCanvas()
+    {
+        Focusable = true;
+        ClipToBounds = true;
+    }
+
+    /// <summary>Device-independent pixels per PDF point at the current zoom.</summary>
+    private double Scale => (Document?.Zoom ?? 1) * 96.0 / 72.0;
+
+    /// <summary>The document's pages, kept from when it was attached (pages don't change while it's open).</summary>
+    private IReadOnlyList<Core.Pdf.SourcePage> Pages { get; set; } = [];
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _scroller = this.FindAncestorOfType<ScrollViewer>();
+        if (_scroller != null)
+        {
+            _scroller.ScrollChanged += OnScrollChanged;
+            _scroller.SizeChanged += (_, _) => ApplyZoomMode();
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        if (_scroller != null)
+        {
+            _scroller.ScrollChanged -= OnScrollChanged;
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DocumentProperty)
+        {
+            Attach(change.GetNewValue<DocumentViewModel?>());
+        }
+    }
+
+    private void Attach(DocumentViewModel? doc)
+    {
+        if (_subscribed != null)
+        {
+            _subscribed.Changed -= OnDocumentChanged;
+            _subscribed.ScrollRequested -= OnScrollRequested;
+            _subscribed.PropertyChanged -= OnDocumentPropertyChanged;
+        }
+
+        CloseEditor(commit: true);
+        _renderCancel.Cancel();
+        _renderCancel = new CancellationTokenSource();
+        foreach (var (bitmap, _) in _bitmaps.Values)
+        {
+            bitmap.Dispose();
+        }
+
+        _bitmaps.Clear();
+        _rendering.Clear();
+        _subscribed = doc;
+        Pages = doc?.Session.Pages ?? [];
+        if (doc != null)
+        {
+            doc.Changed += OnDocumentChanged;
+            doc.ScrollRequested += OnScrollRequested;
+            doc.PropertyChanged += OnDocumentPropertyChanged;
+        }
+
+        ApplyZoomMode();
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    private void OnDocumentChanged(object? sender, EventArgs e)
+    {
+        if (_editing != null && Document?.Session.Fields.Contains(_editing) != true)
+        {
+            CloseEditor(commit: false);
+        }
+
+        InvalidateVisual();
+    }
+
+    private void OnDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(DocumentViewModel.Zoom):
+                InvalidateMeasure();
+                InvalidateVisual();
+                break;
+            case nameof(DocumentViewModel.ZoomMode):
+                ApplyZoomMode();
+                break;
+            case nameof(DocumentViewModel.Tool):
+                Cursor = Document?.Tool is EditorTool.Select or null ? Cursor.Default : new Cursor(StandardCursorType.Cross);
+                break;
+            case nameof(DocumentViewModel.IsFillMode):
+                CloseEditor(commit: true);
+                break;
+        }
+    }
+
+    // ---- Layout --------------------------------------------------------------------------
+
+    private Size ViewportSize => _scroller?.Viewport ?? Bounds.Size;
+
+    private void ApplyZoomMode()
+    {
+        var doc = Document;
+        if (doc == null || doc.ZoomMode == ZoomMode.Custom || ViewportSize.Width <= 0 || doc.PageCount == 0)
+        {
+            return;
+        }
+
+        var pages = Pages;
+        var maxWidth = pages.Max(p => p.Geometry.Width);
+        var current = pages[Math.Clamp(doc.CurrentPage - 1, 0, pages.Count - 1)].Geometry;
+        var width = (ViewportSize.Width - 2 * PageMargin - 12) / (maxWidth * 96 / 72);
+        var zoom = doc.ZoomMode == ZoomMode.FitPage
+            ? Math.Min(width, (ViewportSize.Height - 2 * PageMargin) / (current.Height * 96 / 72))
+            : width;
+        zoom = Math.Clamp(zoom, DocumentViewModel.MinZoom, DocumentViewModel.MaxZoom);
+        if (Math.Abs(zoom - doc.Zoom) > 0.0005)
+        {
+            var mode = doc.ZoomMode;
+            doc.Zoom = zoom;
+            doc.ZoomMode = mode; // Setting Zoom from here keeps the fit mode.
+        }
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _editor?.Measure(Size.Infinity);
+
+        var pages = Pages;
+        var s = Scale;
+        _pageTops = new double[pages.Count];
+        var y = PageMargin;
+        var maxWidth = 0.0;
+        for (var i = 0; i < pages.Count; i++)
+        {
+            _pageTops[i] = y;
+            y += pages[i].Geometry.Height * s + Gap;
+            maxWidth = Math.Max(maxWidth, pages[i].Geometry.Width * s);
+        }
+
+        var height = pages.Count == 0 ? 0 : y - Gap + PageMargin;
+        return new Size(Math.Max(maxWidth + 2 * PageMargin, ViewportSize.Width), height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (_editor != null && _editing != null && PageRect(_editing.PageIndex) != null)
+        {
+            _editor.Arrange(FieldViewRect(_editing));
+        }
+
+        return finalSize;
+    }
+
+    /// <summary>A page's rectangle in this control's coordinates.</summary>
+    private Rect? PageRect(int index)
+    {
+        var pages = Pages;
+        if (index < 0 || index >= pages.Count || index >= _pageTops.Length)
+        {
+            return null;
+        }
+
+        var g = pages[index].Geometry;
+        var s = Scale;
+        var w = g.Width * s;
+        var x = Math.Max(PageMargin, (Bounds.Width - w) / 2);
+        return new Rect(x, _pageTops[index], w, g.Height * s);
+    }
+
+    private Rect FieldViewRect(FormField f) => ToView(f.PageIndex, f.Rect);
+
+    private Rect ToView(int page, PdfRect rect)
+    {
+        var origin = PageRect(page)!.Value;
+        var v = Pages[page].Geometry.ToView(rect);
+        var s = Scale;
+        return new Rect(origin.X + v.X * s, origin.Y + v.Y * s, v.Width * s, v.Height * s);
+    }
+
+    private PdfRect ToUser(int page, Rect r)
+    {
+        var origin = PageRect(page)!.Value;
+        var s = Scale;
+        return Pages[page].Geometry.ToUser(new ViewRect((r.X - origin.X) / s, (r.Y - origin.Y) / s, r.Width / s, r.Height / s));
+    }
+
+    private int PageAt(Point p)
+    {
+        for (var i = 0; i < _pageTops.Length; i++)
+        {
+            if (PageRect(i) is { } r && r.Contains(p))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private Rect VisibleRect => _scroller == null ? Bounds : new Rect(new Point(_scroller.Offset.X, _scroller.Offset.Y), _scroller.Viewport);
+
+    private IEnumerable<int> VisiblePages()
+    {
+        var visible = VisibleRect;
+        for (var i = 0; i < _pageTops.Length; i++)
+        {
+            if (PageRect(i) is { } r && r.Intersects(visible))
+            {
+                yield return i;
+            }
+        }
+    }
+
+    private void OnScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        var doc = Document;
+        if (doc != null && _pageTops.Length > 0)
+        {
+            // The current page is the one under the middle of the view.
+            var mid = VisibleRect.Center.Y;
+            var page = Array.FindLastIndex(_pageTops, top => top <= mid);
+            doc.CurrentPage = Math.Max(page, 0) + 1;
+        }
+
+        InvalidateVisual();
+    }
+
+    private void OnScrollRequested(int page, PdfRect? rect)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_scroller == null || PageRect(page) is not { } r)
+            {
+                return;
+            }
+
+            var y = r.Y - PageMargin;
+            var x = _scroller.Offset.X;
+            if (rect is { } target)
+            {
+                var v = ToView(page, target);
+                var visible = VisibleRect;
+                if (visible.Contains(v))
+                {
+                    InvalidateVisual();
+                    return;
+                }
+
+                y = v.Y - _scroller.Viewport.Height / 3;
+                x = v.X < visible.X || v.Right > visible.Right ? Math.Max(0, v.X - 40) : x;
+            }
+
+            _scroller.Offset = new Vector(x, Math.Max(0, y));
+        }, DispatcherPriority.Background);
+    }
+
+    // ---- Rendering -----------------------------------------------------------------------
+
+    public override void Render(DrawingContext context)
+    {
+        // Transparent fill so the whole surface takes pointer input, pages or not.
+        context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+        var doc = Document;
+        if (doc == null)
+        {
+            return;
+        }
+
+        var s = Scale;
+        var visible = VisiblePages().ToList();
+        foreach (var i in visible)
+        {
+            var r = PageRect(i)!.Value;
+            context.FillRectangle(PageShadow, r.Translate(new Vector(1, 2)).Inflate(1));
+            context.FillRectangle(Brushes.White, r);
+            if (_bitmaps.TryGetValue(i, out var cached))
+            {
+                context.DrawImage(cached.Bitmap, new Rect(cached.Bitmap.Size), r);
+            }
+
+            if (!_bitmaps.TryGetValue(i, out var b) || Math.Abs(b.Scale - s) > 0.001)
+            {
+                RequestRender(i);
+            }
+        }
+
+        Evict(visible);
+
+        foreach (var hit in doc.Hits)
+        {
+            if (visible.Contains(hit.Page))
+            {
+                var brush = doc.CurrentHit >= 0 && doc.Hits[doc.CurrentHit] == hit ? CurrentHitFill : HitFill;
+                foreach (var rect in hit.Rects)
+                {
+                    context.FillRectangle(brush, ToView(hit.Page, rect));
+                }
+            }
+        }
+
+        foreach (var f in doc.Session.Fields)
+        {
+            if (visible.Contains(f.PageIndex) && f.PageIndex < _pageTops.Length && f != _editing)
+            {
+                if (doc.IsFillMode)
+                {
+                    DrawFilled(context, f, FieldViewRect(f));
+                }
+                else
+                {
+                    DrawEditing(context, f, FieldViewRect(f), doc.Selected.Contains(f));
+                }
+            }
+        }
+
+        if (doc.ShowTabOrder && !doc.IsFillMode)
+        {
+            var order = 1;
+            foreach (var f in doc.Session.Fields)
+            {
+                if (visible.Contains(f.PageIndex) && f.PageIndex < _pageTops.Length)
+                {
+                    var r = FieldViewRect(f);
+                    var label = Text(order.ToString(CultureInfo.CurrentCulture), 11, Brushes.White, new Typeface(FontFamily.Default, weight: FontWeight.Bold));
+                    var badge = new Rect(r.X - 4, r.Y - 4, Math.Max(16, label.Width + 8), 16);
+                    context.DrawRectangle(TabBadge, null, badge, 8, 8);
+                    context.DrawText(label, new Point(badge.X + (badge.Width - label.Width) / 2, badge.Y + (badge.Height - label.Height) / 2));
+                }
+
+                order++;
+            }
+        }
+
+        if (!doc.IsFillMode)
+        {
+            foreach (var f in doc.Selected.Where(f => visible.Contains(f.PageIndex)))
+            {
+                foreach (var h in Handles(FieldViewRect(f)))
+                {
+                    context.FillRectangle(Brushes.White, h);
+                    context.DrawRectangle(FieldPen, h);
+                }
+            }
+        }
+
+        foreach (var (a, bPoint) in _guides)
+        {
+            context.DrawLine(GuidePen, a, bPoint);
+        }
+
+        if (_marquee is { } m)
+        {
+            context.DrawRectangle(MarqueeFill, MarqueePen, m);
+        }
+
+        if (_placing is { } p)
+        {
+            context.DrawRectangle(FieldFill, FieldPen, p);
+        }
+    }
+
+    private void DrawEditing(DrawingContext context, FormField f, Rect r, bool selected)
+    {
+        context.DrawRectangle(selected ? FieldFillSelected : FieldFill, selected ? SelectedPen : FieldPen, r);
+        var label = f.Kind == FieldKind.Radio ? f.ExportValue : f.Name;
+        if (r.Width > 36 && r.Height > 9)
+        {
+            using (context.PushClip(r.Deflate(1)))
+            {
+                var text = Text(label, Math.Clamp(r.Height * 0.6, 7, 12), FieldPen.Brush!, Typeface.Default);
+                context.DrawText(text, new Point(r.X + 3, r.Y + Math.Max(0, (r.Height - text.Height) / 2)));
+            }
+        }
+
+        if (f.Kind is FieldKind.CheckBox && f.IsOn)
+        {
+            DrawCheck(context, r);
+        }
+    }
+
+    /// <summary>How the field looks to someone filling it in (matching its appearance stream).</summary>
+    private void DrawFilled(DrawingContext context, FormField f, Rect r)
+    {
+        var s = Scale;
+        var typeface = new Typeface(FontFamilyFor(f.Font));
+        var border = f.Required ? RequiredBorder : f.ShowBorder ? FillBorder : null;
+        switch (f.Kind)
+        {
+            case FieldKind.Radio:
+                var radius = Math.Min(r.Width, r.Height) / 2;
+                context.DrawEllipse(FillBackground, border, r.Center, radius - 0.5, radius - 0.5);
+                if (f.IsOn)
+                {
+                    context.DrawEllipse(Brushes.Black, null, r.Center, radius * 0.45, radius * 0.45);
+                }
+
+                return;
+            case FieldKind.CheckBox:
+                context.DrawRectangle(FillBackground, border, r);
+                if (f.IsOn)
+                {
+                    DrawCheck(context, r);
+                }
+
+                return;
+        }
+
+        context.DrawRectangle(FillBackground, border, r);
+        using var clip = context.PushClip(r.Deflate(1));
+        var view = Pages[f.PageIndex].Geometry.Rotate is 90 or 270 ? (W: f.Rect.Top - f.Rect.Bottom, H: f.Rect.Right - f.Rect.Left) : (W: f.Rect.Right - f.Rect.Left, H: f.Rect.Top - f.Rect.Bottom);
+        if (f.Kind == FieldKind.ListBox)
+        {
+            var size = (f.FontSize > 0 ? f.FontSize : AppearanceBuilder.DefaultAutoSize) * s;
+            var y = r.Y + AppearanceBuilder.Padding * s;
+            foreach (var option in f.Options)
+            {
+                if (option == f.Value)
+                {
+                    context.FillRectangle(ListSelection, new Rect(r.X + 1, y, r.Width - 2, size * 1.15));
+                }
+
+                context.DrawText(Text(option, size, Brushes.Black, typeface), new Point(r.X + AppearanceBuilder.Padding * s, y));
+                y += size * 1.15;
+            }
+
+            return;
+        }
+
+        if (f.Kind == FieldKind.Dropdown && r.Width > 30)
+        {
+            var c = new Point(r.Right - 8, r.Center.Y);
+            var arrow = new PolylineGeometry([new Point(c.X - 4, c.Y - 2), new Point(c.X, c.Y + 2), new Point(c.X + 4, c.Y - 2)], false);
+            context.DrawGeometry(null, new Pen(Brushes.DimGray, 1.2), arrow);
+        }
+
+        var value = f.Value;
+        if (f.Kind == FieldKind.Signature)
+        {
+            value = "Sign here";
+        }
+
+        if (value.Length == 0)
+        {
+            return;
+        }
+
+        var pt = AppearanceBuilder.TextSize(f, value, view.W, view.H) * s;
+        var brush = f.Kind == FieldKind.Signature ? Brushes.Gray : Brushes.Black;
+        var formatted = Text(value, pt, brush, typeface);
+        if (f.Multiline)
+        {
+            formatted.MaxTextWidth = Math.Max(1, r.Width - 2 * AppearanceBuilder.Padding * s);
+            formatted.TextAlignment = f.Align switch { TextAlign.Center => Avalonia.Media.TextAlignment.Center, TextAlign.Right => Avalonia.Media.TextAlignment.Right, _ => Avalonia.Media.TextAlignment.Left };
+            context.DrawText(formatted, new Point(r.X + AppearanceBuilder.Padding * s, r.Y + AppearanceBuilder.Padding * s));
+            return;
+        }
+
+        var x = f.Align switch
+        {
+            TextAlign.Center => r.X + (r.Width - formatted.Width) / 2,
+            TextAlign.Right => r.Right - AppearanceBuilder.Padding * s - formatted.Width,
+            _ => r.X + AppearanceBuilder.Padding * s,
+        };
+        context.DrawText(formatted, new Point(x, r.Y + (r.Height - formatted.Height) / 2));
+    }
+
+    private static void DrawCheck(DrawingContext context, Rect r)
+    {
+        var size = Math.Min(r.Width, r.Height);
+        var c = r.Center;
+        var g = new PolylineGeometry(
+            [new Point(c.X - size * 0.3, c.Y), new Point(c.X - size * 0.08, c.Y + size * 0.25), new Point(c.X + size * 0.32, c.Y - size * 0.28)],
+            false);
+        context.DrawGeometry(null, new Pen(Brushes.Black, Math.Max(1.2, size * 0.12), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), g);
+    }
+
+    internal static FontFamily FontFamilyFor(FieldFont font) => font switch
+    {
+        FieldFont.Times => new FontFamily("Times New Roman, Liberation Serif, Nimbus Roman, serif"),
+        FieldFont.Courier => new FontFamily("Courier New, Liberation Mono, Nimbus Mono PS, monospace"),
+        _ => new FontFamily("Arial, Helvetica, Liberation Sans, Nimbus Sans, sans-serif"),
+    };
+
+    private static FormattedText Text(string text, double size, IBrush brush, Typeface typeface) =>
+        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, size), brush);
+
+    private void RequestRender(int page)
+    {
+        if (!_rendering.Add(page) || Document is not { } doc)
+        {
+            return;
+        }
+
+        var cancel = _renderCancel.Token;
+        var scale = Scale;
+        var rect = PageRect(page)!.Value;
+        var dpi = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var width = (int)Math.Ceiling(rect.Width * dpi);
+        var height = (int)Math.Ceiling(rect.Height * dpi);
+        var shrink = Math.Min(1, (double)MaxBitmapPixels / Math.Max(width, height));
+        width = Math.Max(1, (int)(width * shrink));
+        height = Math.Max(1, (int)(height * shrink));
+        _ = RenderPageAsync(doc, page, width, height, scale, cancel);
+    }
+
+    private async Task RenderPageAsync(DocumentViewModel doc, int page, int width, int height, double scale, CancellationToken cancel)
+    {
+        try
+        {
+            var stride = width * 4;
+            var pixels = new byte[stride * height];
+            await doc.Session.Pdfium.RenderAsync(page, width, height, pixels, stride, cancel);
+            if (cancel.IsCancellationRequested || Document != doc)
+            {
+                return;
+            }
+
+            var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            using (var buffer = bitmap.Lock())
+            {
+                for (var y = 0; y < height; y++)
+                {
+                    Marshal.Copy(pixels, y * stride, buffer.Address + y * buffer.RowBytes, stride);
+                }
+            }
+
+            if (_bitmaps.Remove(page, out var old))
+            {
+                old.Bitmap.Dispose();
+            }
+
+            _bitmaps[page] = (bitmap, scale);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (PdfiumException)
+        {
+            // A page PDFium can't draw stays blank; the rest of the file still works.
+        }
+        finally
+        {
+            _rendering.Remove(page);
+        }
+
+        // If the zoom moved on while this rendered, the next paint asks again at the new scale.
+        InvalidateVisual();
+    }
+
+    /// <summary>Keeps bitmaps for pages in view and a few either side; drops the rest.</summary>
+    private void Evict(List<int> visible)
+    {
+        if (visible.Count == 0)
+        {
+            return;
+        }
+
+        var lo = visible.Min() - 3;
+        var hi = visible.Max() + 3;
+        foreach (var page in _bitmaps.Keys.Where(p => p < lo || p > hi).ToList())
+        {
+            _bitmaps[page].Bitmap.Dispose();
+            _bitmaps.Remove(page);
+        }
+    }
+
+    // ---- Pointer: edit mode --------------------------------------------------------------
+
+    private static IEnumerable<Rect> Handles(Rect r)
+    {
+        var h = HandleSize;
+        foreach (var (x, y) in HandlePoints(r))
+        {
+            yield return new Rect(x - h / 2, y - h / 2, h, h);
+        }
+    }
+
+    // Order: 0 TL, 1 T, 2 TR, 3 R, 4 BR, 5 B, 6 BL, 7 L.
+    private static (double X, double Y)[] HandlePoints(Rect r) =>
+    [
+        (r.Left, r.Top), (r.Center.X, r.Top), (r.Right, r.Top), (r.Right, r.Center.Y),
+        (r.Right, r.Bottom), (r.Center.X, r.Bottom), (r.Left, r.Bottom), (r.Left, r.Center.Y),
+    ];
+
+    private static readonly StandardCursorType[] HandleCursors =
+    [
+        StandardCursorType.TopLeftCorner, StandardCursorType.TopSide, StandardCursorType.TopRightCorner, StandardCursorType.RightSide,
+        StandardCursorType.BottomRightCorner, StandardCursorType.BottomSide, StandardCursorType.BottomLeftCorner, StandardCursorType.LeftSide,
+    ];
+
+    private FormField? FieldAt(Point p)
+    {
+        var doc = Document!;
+        for (var i = doc.Session.Fields.Count - 1; i >= 0; i--)
+        {
+            var f = doc.Session.Fields[i];
+            if (f.PageIndex < _pageTops.Length && FieldViewRect(f).Inflate(2).Contains(p))
+            {
+                return f;
+            }
+        }
+
+        return null;
+    }
+
+    private (FormField Field, int Handle)? HandleAt(Point p)
+    {
+        foreach (var f in Document!.Selected.Reverse())
+        {
+            var i = 0;
+            foreach (var h in Handles(FieldViewRect(f)))
+            {
+                if (h.Inflate(2).Contains(p))
+                {
+                    return (f, i);
+                }
+
+                i++;
+            }
+        }
+
+        return null;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        var doc = Document;
+        if (doc == null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        var p = e.GetPosition(this);
+        Focus();
+        if (doc.IsFillMode)
+        {
+            FillAt(p);
+            e.Handled = true;
+            return;
+        }
+
+        var additive = e.KeyModifiers.HasFlag(KeyModifiers.Shift) || e.KeyModifiers.HasFlag(PlatformKeys.Command);
+        _dragStart = p;
+        _dragMoved = false;
+        _guides.Clear();
+
+        if (doc.Tool != EditorTool.Select)
+        {
+            _dragPage = PageAt(p);
+            if (_dragPage >= 0)
+            {
+                _drag = Drag.Place;
+                _placing = new Rect(p, p);
+                e.Pointer.Capture(this);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ClickCount == 2 && FieldAt(p) is { } dbl)
+        {
+            doc.Select(dbl);
+            EditPropertiesRequested?.Invoke(this, EventArgs.Empty);
+            e.Handled = true;
+            return;
+        }
+
+        if (HandleAt(p) is { } handle)
+        {
+            _drag = Drag.Resize;
+            _handle = handle.Handle;
+            _dragPage = handle.Field.PageIndex;
+            doc.Select(handle.Field);
+            _dragOriginals = new() { [handle.Field] = handle.Field.Rect };
+            _dragGroup = doc.Session.Undo.Group("Resize field");
+        }
+        else if (FieldAt(p) is { } field)
+        {
+            if (additive)
+            {
+                doc.Select(field, add: true);
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
+
+            if (!doc.Selected.Contains(field))
+            {
+                doc.Select(field);
+            }
+            else
+            {
+                // Clicking a selected field makes it the primary one (what the panel shows, what aligns to).
+                doc.Selected.Remove(field);
+                doc.Selected.Add(field);
+            }
+
+            _drag = Drag.Move;
+            _dragPage = field.PageIndex;
+            _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
+            _dragGroup = doc.Session.Undo.Group(doc.Selected.Count == 1 ? "Move field" : "Move fields");
+        }
+        else
+        {
+            if (!additive)
+            {
+                doc.Select(null);
+            }
+
+            _drag = Drag.Marquee;
+            _marquee = new Rect(p, p);
+        }
+
+        e.Pointer.Capture(this);
+        e.Handled = true;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var doc = Document;
+        if (doc == null)
+        {
+            return;
+        }
+
+        var p = e.GetPosition(this);
+        if (_drag == Drag.None)
+        {
+            UpdateCursor(p);
+            return;
+        }
+
+        if (!_dragMoved && Math.Abs(p.X - _dragStart.X) + Math.Abs(p.Y - _dragStart.Y) < 3)
+        {
+            return;
+        }
+
+        _dragMoved = true;
+        var snap = !e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        switch (_drag)
+        {
+            case Drag.Place:
+                var page = PageRect(_dragPage)!.Value;
+                _placing = new Rect(Clamp(_dragStart, page), Clamp(p, page)).Normalize();
+                break;
+            case Drag.Marquee:
+                _marquee = new Rect(_dragStart, p).Normalize();
+                break;
+            case Drag.Move:
+                MoveSelection(p - _dragStart, snap);
+                break;
+            case Drag.Resize:
+                ResizeField(p, snap, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                break;
+        }
+
+        InvalidateVisual();
+    }
+
+    private static Point Clamp(Point p, Rect r) => new(Math.Clamp(p.X, r.Left, r.Right), Math.Clamp(p.Y, r.Top, r.Bottom));
+
+    private void UpdateCursor(Point p)
+    {
+        var doc = Document!;
+        if (doc.IsFillMode)
+        {
+            Cursor = FieldAt(p) is { ReadOnly: false, Kind: not FieldKind.Signature } f
+                ? new Cursor(f.IsTextLike ? StandardCursorType.Ibeam : StandardCursorType.Hand)
+                : Cursor.Default;
+            return;
+        }
+
+        if (doc.Tool != EditorTool.Select)
+        {
+            Cursor = new Cursor(StandardCursorType.Cross);
+        }
+        else if (HandleAt(p) is { } h)
+        {
+            Cursor = new Cursor(HandleCursors[h.Handle]);
+        }
+        else
+        {
+            Cursor = FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
+        }
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        var doc = Document;
+        if (doc == null || _drag == Drag.None)
+        {
+            return;
+        }
+
+        // Finish the gesture before letting go of the pointer: losing capture resets the drag state.
+        var drag = _drag;
+        _drag = Drag.None;
+        switch (drag)
+        {
+            case Drag.Place:
+                PlaceField(doc);
+                break;
+            case Drag.Marquee when _marquee is { } m:
+                doc.SelectMany(doc.Session.Fields.Where(f => f.PageIndex < _pageTops.Length && m.Intersects(FieldViewRect(f))), add: true);
+                break;
+        }
+
+        _dragGroup?.Dispose();
+        _dragGroup = null;
+        _marquee = null;
+        _placing = null;
+        _guides.Clear();
+        e.Pointer.Capture(null);
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _dragGroup?.Dispose();
+        _dragGroup = null;
+        _drag = Drag.None;
+        _marquee = null;
+        _placing = null;
+        _guides.Clear();
+        InvalidateVisual();
+    }
+
+    private void PlaceField(DocumentViewModel doc)
+    {
+        var kind = DocumentViewModel.KindOf(doc.Tool);
+        var page = PageRect(_dragPage)!.Value;
+        Rect view;
+        if (_dragMoved && _placing is { Width: > 4, Height: > 4 } drawn)
+        {
+            view = drawn;
+        }
+        else
+        {
+            // A click: the default size, its top-left corner at the click, kept on the page.
+            var (w, h) = DocumentViewModel.DefaultSize(kind);
+            var s = Scale;
+            var rotated = Pages[_dragPage].Geometry.Rotate is 90 or 270;
+            var (vw, vh) = rotated ? (h * s, w * s) : (w * s, h * s);
+            var x = Math.Clamp(_dragStart.X, page.Left, Math.Max(page.Left, page.Right - vw));
+            var y = Math.Clamp(_dragStart.Y, page.Top, Math.Max(page.Top, page.Bottom - vh));
+            view = new Rect(x, y, Math.Min(vw, page.Width), Math.Min(vh, page.Height));
+        }
+
+        doc.AddField(kind, _dragPage, ToUser(_dragPage, view));
+        doc.Tool = EditorTool.Select;
+    }
+
+    /// <summary>Moves every selected field by the drag, snapping the primary field's edges to neighbours.</summary>
+    private void MoveSelection(Vector delta, bool snap)
+    {
+        var doc = Document!;
+        var primary = doc.Primary!;
+        var start = ToView(primary.PageIndex, _dragOriginals[primary]);
+        var moved = start.Translate(delta);
+        _guides.Clear();
+        if (snap && doc.Selected.All(f => f.PageIndex == primary.PageIndex))
+        {
+            var (dx, dy) = Snap(primary.PageIndex, x: [moved.Left, moved.Center.X, moved.Right], y: [moved.Top, moved.Center.Y, moved.Bottom]);
+            delta += new Vector(dx, dy);
+        }
+
+        foreach (var (f, original) in _dragOriginals)
+        {
+            if (f.PageIndex >= _pageTops.Length)
+            {
+                continue;
+            }
+
+            var v = ToView(f.PageIndex, original).Translate(delta);
+            var fp = PageRect(f.PageIndex)!.Value;
+            // Fields stay on their page.
+            v = new Rect(Math.Clamp(v.X, fp.Left, Math.Max(fp.Left, fp.Right - v.Width)), Math.Clamp(v.Y, fp.Top, Math.Max(fp.Top, fp.Bottom - v.Height)), v.Width, v.Height);
+            f.Rect = ToUser(f.PageIndex, v);
+        }
+    }
+
+    private void ResizeField(Point p, bool snap, bool keepRatio)
+    {
+        var (field, original) = _dragOriginals.First();
+        var o = ToView(field.PageIndex, original);
+        double left = o.Left, top = o.Top, right = o.Right, bottom = o.Bottom;
+        _guides.Clear();
+        if (snap)
+        {
+            var (dx, dy) = Snap(field.PageIndex, x: [p.X], y: [p.Y]);
+            p += new Vector(dx, dy);
+        }
+
+        if (_handle is 0 or 6 or 7) left = p.X;
+        if (_handle is 2 or 3 or 4) right = p.X;
+        if (_handle is 0 or 1 or 2) top = p.Y;
+        if (_handle is 4 or 5 or 6) bottom = p.Y;
+
+        if (keepRatio && _handle is 0 or 2 or 4 or 6 && o.Height > 0)
+        {
+            var ratio = o.Width / o.Height;
+            var w = Math.Abs(right - left);
+            var hNew = w / ratio;
+            if (_handle is 0 or 2) top = bottom - hNew; else bottom = top + hNew;
+        }
+
+        var min = 6.0;
+        var r = new Rect(new Point(Math.Min(left, right), Math.Min(top, bottom)), new Point(Math.Max(left, right), Math.Max(top, bottom)));
+        if (r.Width < min) r = r.WithWidth(min);
+        if (r.Height < min) r = r.WithHeight(min);
+        var page = PageRect(field.PageIndex)!.Value;
+        r = r.Intersect(page);
+        if (r.Width > 1 && r.Height > 1)
+        {
+            field.Rect = ToUser(field.PageIndex, r);
+        }
+    }
+
+    /// <summary>
+    /// The smallest shift (in view pixels) that lines one of the given x / y positions up with an
+    /// edge or centre of another field on the page, or the page's centre. Draws a guide for each.
+    /// </summary>
+    private (double Dx, double Dy) Snap(int page, double[] x, double[] y)
+    {
+        var doc = Document!;
+        var others = doc.Session.Fields.Where(f => f.PageIndex == page && !doc.Selected.Contains(f)).Select(FieldViewRect).ToList();
+        var pageRect = PageRect(page)!.Value;
+        var xs = others.SelectMany(r => new[] { r.Left, r.Center.X, r.Right }).Append(pageRect.Center.X).ToList();
+        var ys = others.SelectMany(r => new[] { r.Top, r.Center.Y, r.Bottom }).Append(pageRect.Center.Y).ToList();
+
+        double? bestX = null, bestY = null;
+        double targetX = 0, targetY = 0;
+        foreach (var candidate in x)
+        {
+            foreach (var t in xs)
+            {
+                var d = t - candidate;
+                if (Math.Abs(d) <= SnapPixels && (bestX == null || Math.Abs(d) < Math.Abs(bestX.Value)))
+                {
+                    bestX = d;
+                    targetX = t;
+                }
+            }
+        }
+
+        foreach (var candidate in y)
+        {
+            foreach (var t in ys)
+            {
+                var d = t - candidate;
+                if (Math.Abs(d) <= SnapPixels && (bestY == null || Math.Abs(d) < Math.Abs(bestY.Value)))
+                {
+                    bestY = d;
+                    targetY = t;
+                }
+            }
+        }
+
+        if (bestX != null)
+        {
+            _guides.Add((new Point(targetX, pageRect.Top), new Point(targetX, pageRect.Bottom)));
+        }
+
+        if (bestY != null)
+        {
+            _guides.Add((new Point(pageRect.Left, targetY), new Point(pageRect.Right, targetY)));
+        }
+
+        return (bestX ?? 0, bestY ?? 0);
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        var doc = Document;
+        var command = PlatformKeys.Command;
+        if (doc == null || !e.KeyModifiers.HasFlag(command) || _scroller == null)
+        {
+            base.OnPointerWheelChanged(e);
+            return;
+        }
+
+        // Zoom about the pointer: the point under it stays under it.
+        var p = e.GetPosition(this);
+        var before = Scale;
+        doc.SetZoom(doc.Zoom * (e.Delta.Y > 0 ? 1.1 : 1 / 1.1));
+        var ratio = Scale / before;
+        var offset = _scroller.Offset;
+        var inView = p - new Point(offset.X, offset.Y);
+        var target = new Point(p.X * ratio, p.Y * ratio);
+        Dispatcher.UIThread.Post(() => _scroller.Offset = new Vector(Math.Max(0, target.X - inView.X), Math.Max(0, target.Y - inView.Y)), DispatcherPriority.Render);
+        e.Handled = true;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        var doc = Document;
+        if (doc == null || e.Handled)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            if (doc.Tool != EditorTool.Select)
+            {
+                doc.Tool = EditorTool.Select;
+            }
+            else
+            {
+                doc.Select(null);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
+        if (doc.IsFillMode || doc.Selected.Count == 0)
+        {
+            return;
+        }
+
+        var step = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1;
+        var (dx, dy) = e.Key switch
+        {
+            Key.Left => (-step, 0),
+            Key.Right => (step, 0),
+            Key.Up => (0, -step),
+            Key.Down => (0, step),
+            _ => (0, 0),
+        };
+        if (dx != 0 || dy != 0)
+        {
+            // Arrow keys move in view directions; convert to page space for rotated pages.
+            var g = Pages[doc.Primary!.PageIndex].Geometry;
+            var (ux0, uy0) = g.ToUser(0, 0);
+            var (ux1, uy1) = g.ToUser(dx, dy);
+            doc.Nudge(ux1 - ux0, uy1 - uy0);
+            e.Handled = true;
+        }
+        else if (e.Key is Key.Delete or Key.Back)
+        {
+            doc.DeleteCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    // ---- Fill mode -----------------------------------------------------------------------
+
+    private void FillAt(Point p)
+    {
+        CloseEditor(commit: true);
+        if (FieldAt(p) is not { ReadOnly: false } f)
+        {
+            return;
+        }
+
+        Fill(f);
+    }
+
+    private void Fill(FormField f)
+    {
+        var doc = Document!;
+        switch (f.Kind)
+        {
+            case FieldKind.CheckBox:
+                f.Value = f.IsOn ? "" : f.ExportValue;
+                break;
+            case FieldKind.Radio:
+                using (doc.Session.Undo.Group("Fill field"))
+                {
+                    foreach (var other in doc.Session.Fields.Where(o => o.Kind == FieldKind.Radio && o.Name == f.Name && o != f))
+                    {
+                        other.Value = "";
+                    }
+
+                    f.Value = f.ExportValue;
+                }
+
+                break;
+            case FieldKind.Text or FieldKind.Date:
+                OpenTextEditor(f);
+                break;
+            case FieldKind.Dropdown or FieldKind.ListBox:
+                OpenChoiceEditor(f);
+                break;
+        }
+
+        InvalidateVisual();
+    }
+
+    private void OpenTextEditor(FormField f)
+    {
+        var s = Scale;
+        var view = Pages[f.PageIndex].Geometry.Rotate is 90 or 270 ? (W: f.Rect.Top - f.Rect.Bottom, H: f.Rect.Right - f.Rect.Left) : (W: f.Rect.Right - f.Rect.Left, H: f.Rect.Top - f.Rect.Bottom);
+        var box = new TextBox
+        {
+            Text = f.Value,
+            FontFamily = FontFamilyFor(f.Font),
+            FontSize = Math.Max(6, AppearanceBuilder.TextSize(f, f.Value.Length > 0 ? f.Value : "Mg", view.W, view.H) * s),
+            AcceptsReturn = f.Multiline,
+            TextWrapping = f.Multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            MaxLength = f.MaxLength,
+            Padding = new Thickness(AppearanceBuilder.Padding * s, 0),
+            MinHeight = 0,
+            MinWidth = 0,
+            VerticalContentAlignment = f.Multiline ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Center,
+            TextAlignment = f.Align switch { TextAlign.Center => Avalonia.Media.TextAlignment.Center, TextAlign.Right => Avalonia.Media.TextAlignment.Right, _ => Avalonia.Media.TextAlignment.Left },
+            PlaceholderText = f.Kind == FieldKind.Date ? f.DateFormat : null,
+        };
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                CloseEditor(commit: false);
+                Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && !f.Multiline)
+            {
+                CloseEditor(commit: true);
+                Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Tab)
+            {
+                MoveFill(f, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
+                e.Handled = true;
+            }
+        };
+        box.LostFocus += (_, _) => { if (_editor == box) CloseEditor(commit: true); };
+        ShowEditor(f, box);
+        box.SelectAll();
+    }
+
+    private void OpenChoiceEditor(FormField f)
+    {
+        var combo = new ComboBox
+        {
+            ItemsSource = f.Options.ToList(),
+            SelectedItem = f.Options.Contains(f.Value) ? f.Value : null,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            MinHeight = 0,
+            FontFamily = FontFamilyFor(f.Font),
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_editor == combo && combo.SelectedItem is string chosen)
+            {
+                f.Value = chosen;
+            }
+        };
+        combo.DropDownClosed += (_, _) => Dispatcher.UIThread.Post(() => { if (_editor == combo) { CloseEditor(commit: true); Focus(); } });
+        combo.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Tab)
+            {
+                MoveFill(f, e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
+                e.Handled = true;
+            }
+        };
+        ShowEditor(f, combo);
+        combo.IsDropDownOpen = true;
+    }
+
+    private void ShowEditor(FormField f, Control editor)
+    {
+        _editing = f;
+        _editor = editor;
+        VisualChildren.Add(editor);
+        LogicalChildren.Add(editor);
+        InvalidateArrange();
+        Dispatcher.UIThread.Post(() => editor.Focus(), DispatcherPriority.Input);
+    }
+
+    /// <summary>Tab and Shift+Tab: the next or previous fillable box in tab order.</summary>
+    private void MoveFill(FormField from, int direction)
+    {
+        var doc = Document!;
+        CloseEditor(commit: true);
+        var fields = doc.Session.Fields;
+        var i = fields.IndexOf(from);
+        for (var n = 0; n < fields.Count; n++)
+        {
+            i = (i + direction + fields.Count) % fields.Count;
+            var next = fields[i];
+            if (!next.ReadOnly && next.Kind is FieldKind.Text or FieldKind.Date or FieldKind.Dropdown or FieldKind.ListBox)
+            {
+                doc.GoToPage(next.PageIndex, next.Rect);
+                Fill(next);
+                return;
+            }
+        }
+    }
+
+    private void CloseEditor(bool commit)
+    {
+        var editor = _editor;
+        var field = _editing;
+        if (editor == null || field == null)
+        {
+            return;
+        }
+
+        _editor = null;
+        _editing = null;
+        if (commit && editor is TextBox box && box.Text != field.Value)
+        {
+            field.Value = box.Text ?? "";
+        }
+
+        VisualChildren.Remove(editor);
+        LogicalChildren.Remove(editor);
+        InvalidateVisual();
+    }
+}

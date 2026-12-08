@@ -1,0 +1,97 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace PDFinium.App.Views;
+
+/// <summary>Small modal questions: a message with buttons, or a password prompt.</summary>
+public static class Dialog
+{
+    /// <summary>Shows a message; returns the index of the button pressed (Escape or closing = <paramref name="cancelIndex"/>).</summary>
+    public static async Task<int> ShowAsync(Window owner, string title, string message, string[] buttons, int cancelIndex)
+    {
+        var result = cancelIndex;
+        var window = Frame(title);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        for (var i = 0; i < buttons.Length; i++)
+        {
+            var index = i;
+            var button = new Button { Content = buttons[i], MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
+            if (i == 0)
+            {
+                button.Classes.Add("accent");
+                button.IsDefault = true;
+            }
+
+            if (i == cancelIndex)
+            {
+                button.IsCancel = true;
+            }
+
+            button.Click += (_, _) =>
+            {
+                result = index;
+                window.Close();
+            };
+            row.Children.Add(button);
+        }
+
+        window.Content = Body(title, new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 }, row);
+        await window.ShowDialog(owner);
+        return result;
+    }
+
+    public static async Task<string?> AskPasswordAsync(Window owner, string fileName)
+    {
+        string? result = null;
+        var window = Frame("Password required");
+        var box = new TextBox { PasswordChar = '•', PlaceholderText = "Password", MinWidth = 300 };
+        var ok = new Button { Content = "Open", MinWidth = 90, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
+        ok.Classes.Add("accent");
+        var cancel = new Button { Content = "Cancel", MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
+        ok.Click += (_, _) =>
+        {
+            result = box.Text ?? "";
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { ok, cancel } };
+        var content = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                new TextBlock { Text = $"\"{fileName}\" is protected. Enter its password to open it.", TextWrapping = TextWrapping.Wrap, MaxWidth = 440 },
+                box,
+            },
+        };
+        window.Content = Body("Password required", content, row);
+        window.Opened += (_, _) => box.Focus();
+        await window.ShowDialog(owner);
+        return result;
+    }
+
+    private static Window Frame(string title) => new()
+    {
+        Title = title,
+        SizeToContent = SizeToContent.WidthAndHeight,
+        CanResize = false,
+        ShowInTaskbar = false,
+        WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        MinWidth = 360,
+    };
+
+    private static Control Body(string title, Control content, Control buttons) => new StackPanel
+    {
+        Margin = new Thickness(22, 18, 22, 18),
+        Spacing = 14,
+        Children =
+        {
+            new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeight.SemiBold },
+            content,
+            buttons,
+        },
+    };
+}

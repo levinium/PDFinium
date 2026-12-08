@@ -1,0 +1,326 @@
+using System.Windows.Input;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using PDFinium.App.Controls;
+using PDFinium.App.Services;
+using PDFinium.App.ViewModels;
+using PDFinium.App.Views;
+
+namespace PDFinium.App;
+
+public partial class MainWindow : Window, IShell
+{
+    private bool _closingConfirmed;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        Canvas.EditPropertiesRequested += (_, _) => Properties.FocusName();
+        AddHandler(DragDrop.DropEvent, OnDrop);
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+    }
+
+    private MainViewModel? Model => DataContext as MainViewModel;
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (Model is { } model)
+        {
+            BuildShortcuts(model);
+            model.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(MainViewModel.Current) && model.Current is { } doc)
+                {
+                    doc.PropertyChanged -= OnDocumentPropertyChanged;
+                    doc.PropertyChanged += OnDocumentPropertyChanged;
+                }
+            };
+        }
+    }
+
+    private void OnDocumentPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (sender is not DocumentViewModel doc || doc != Model?.Current)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(DocumentViewModel.IsFindOpen))
+        {
+            if (doc.IsFindOpen)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { FindBox.Focus(); FindBox.SelectAll(); });
+            }
+            else
+            {
+                Canvas.Focus();
+            }
+        }
+        else if (e.PropertyName == nameof(DocumentViewModel.CurrentPage) && Thumbs.SelectedIndex != doc.CurrentPage - 1)
+        {
+            _syncingThumbs = true;
+            Thumbs.SelectedIndex = doc.CurrentPage - 1;
+            if (Thumbs.SelectedItem != null)
+            {
+                Thumbs.ScrollIntoView(Thumbs.SelectedItem);
+            }
+
+            _syncingThumbs = false;
+        }
+    }
+
+    private bool _syncingThumbs;
+
+    private void OnThumbnailSelected(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_syncingThumbs && Model?.Current is { } doc && Thumbs.SelectedIndex >= 0 && Thumbs.SelectedIndex != doc.CurrentPage - 1)
+        {
+            doc.GoToPage(Thumbs.SelectedIndex);
+        }
+    }
+
+    private async void OnFindKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (Model?.Current is not { } doc)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                await doc.FindPreviousCommand.ExecuteAsync(null);
+            }
+            else
+            {
+                await doc.FindNextCommand.ExecuteAsync(null);
+            }
+        }
+        else if (e.Key == Key.Escape)
+        {
+            doc.CloseFindCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    // ---- Shortcuts -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Keyboard shortcuts with the platform's command key (Ctrl, or Cmd on macOS). Commands on the
+    /// current document are looked up when the key is pressed, so they follow tab switches.
+    /// </summary>
+    private void BuildShortcuts(MainViewModel model)
+    {
+        var cmd = PlatformKeys.Command;
+        KeyBindings.Clear();
+
+        void Add(Key key, KeyModifiers extra, Func<ICommand?> command)
+        {
+            KeyBindings.Add(new KeyBinding
+            {
+                Gesture = new KeyGesture(key, cmd | extra),
+                Command = new Forward(command),
+            });
+        }
+
+        DocumentViewModel? Doc() => model.Current;
+        Add(Key.O, KeyModifiers.None, () => model.OpenCommand);
+        Add(Key.S, KeyModifiers.None, () => model.SaveCommand);
+        Add(Key.S, KeyModifiers.Shift, () => model.SaveAsCommand);
+        Add(Key.W, KeyModifiers.None, () => model.CloseCommand);
+        Add(Key.Z, KeyModifiers.None, () => Doc()?.UndoCommand);
+        Add(Key.Z, KeyModifiers.Shift, () => Doc()?.RedoCommand);
+        Add(Key.Y, KeyModifiers.None, () => Doc()?.RedoCommand);
+        Add(Key.F, KeyModifiers.None, () => Doc()?.OpenFindCommand);
+        Add(Key.D, KeyModifiers.None, () => Doc()?.DuplicateCommand);
+        Add(Key.C, KeyModifiers.None, () => Doc()?.CopyCommand);
+        Add(Key.V, KeyModifiers.None, () => Doc()?.PasteCommand);
+        Add(Key.A, KeyModifiers.None, () => Doc()?.SelectAllCommand);
+        Add(Key.OemPlus, KeyModifiers.None, () => Doc()?.ZoomInCommand);
+        Add(Key.Add, KeyModifiers.None, () => Doc()?.ZoomInCommand);
+        Add(Key.OemMinus, KeyModifiers.None, () => Doc()?.ZoomOutCommand);
+        Add(Key.Subtract, KeyModifiers.None, () => Doc()?.ZoomOutCommand);
+        Add(Key.D0, KeyModifiers.None, () => Doc()?.ActualSizeCommand);
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.PageDown), Command = new Forward(() => Doc()?.NextPageCommand) });
+        KeyBindings.Add(new KeyBinding { Gesture = new KeyGesture(Key.PageUp), Command = new Forward(() => Doc()?.PreviousPageCommand) });
+
+        if (OperatingSystem.IsMacOS())
+        {
+            NativeMenu.SetMenu(this, MacMenu(model));
+        }
+    }
+
+    /// <summary>Passes a shortcut to whichever command is current when it fires.</summary>
+    private sealed class Forward(Func<ICommand?> target) : ICommand
+    {
+        public event EventHandler? CanExecuteChanged { add { } remove { } }
+
+        public bool CanExecute(object? parameter) => true;
+
+        public void Execute(object? parameter)
+        {
+            if (target() is { } command && command.CanExecute(parameter))
+            {
+                command.Execute(parameter);
+            }
+        }
+    }
+
+    /// <summary>The macOS menu bar; on Windows and Linux the ribbon does this job.</summary>
+    private static NativeMenu MacMenu(MainViewModel model)
+    {
+        NativeMenuItem Item(string header, Func<ICommand?> command, KeyGesture? gesture = null) =>
+            new(header) { Command = new Forward(command), Gesture = gesture };
+
+        var cmd = KeyModifiers.Meta;
+        return
+        [
+            new NativeMenuItem("File")
+            {
+                Menu =
+                [
+                    Item("Open…", () => model.OpenCommand, new KeyGesture(Key.O, cmd)),
+                    Item("Save", () => model.SaveCommand, new KeyGesture(Key.S, cmd)),
+                    Item("Save As…", () => model.SaveAsCommand, new KeyGesture(Key.S, cmd | KeyModifiers.Shift)),
+                    new NativeMenuItemSeparator(),
+                    Item("Close", () => model.CloseCommand, new KeyGesture(Key.W, cmd)),
+                ],
+            },
+            new NativeMenuItem("Edit")
+            {
+                Menu =
+                [
+                    Item("Undo", () => model.Current?.UndoCommand, new KeyGesture(Key.Z, cmd)),
+                    Item("Redo", () => model.Current?.RedoCommand, new KeyGesture(Key.Z, cmd | KeyModifiers.Shift)),
+                    new NativeMenuItemSeparator(),
+                    Item("Copy", () => model.Current?.CopyCommand, new KeyGesture(Key.C, cmd)),
+                    Item("Paste", () => model.Current?.PasteCommand, new KeyGesture(Key.V, cmd)),
+                    Item("Duplicate", () => model.Current?.DuplicateCommand, new KeyGesture(Key.D, cmd)),
+                    Item("Delete", () => model.Current?.DeleteCommand),
+                    Item("Select All", () => model.Current?.SelectAllCommand, new KeyGesture(Key.A, cmd)),
+                    new NativeMenuItemSeparator(),
+                    Item("Find…", () => model.Current?.OpenFindCommand, new KeyGesture(Key.F, cmd)),
+                ],
+            },
+            new NativeMenuItem("View")
+            {
+                Menu =
+                [
+                    Item("Zoom In", () => model.Current?.ZoomInCommand, new KeyGesture(Key.OemPlus, cmd)),
+                    Item("Zoom Out", () => model.Current?.ZoomOutCommand, new KeyGesture(Key.OemMinus, cmd)),
+                    Item("Actual Size", () => model.Current?.ActualSizeCommand, new KeyGesture(Key.D0, cmd)),
+                    Item("Page Width", () => model.Current?.FitWidthCommand),
+                    Item("Whole Page", () => model.Current?.FitPageCommand),
+                ],
+            },
+        ];
+    }
+
+    // ---- Drag and drop -------------------------------------------------------------------
+
+    private static IEnumerable<string> DroppedPdfs(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>()
+            .Where(p => p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) ?? [];
+
+    private void OnDragOver(object? sender, DragEventArgs e) =>
+        e.DragEffects = DroppedPdfs(e).Any() ? DragDropEffects.Copy : DragDropEffects.None;
+
+    private async void OnDrop(object? sender, DragEventArgs e)
+    {
+        foreach (var path in DroppedPdfs(e).ToList())
+        {
+            await Model!.OpenPathAsync(path);
+        }
+    }
+
+    // ---- Closing -------------------------------------------------------------------------
+
+    protected override async void OnClosing(WindowClosingEventArgs e)
+    {
+        base.OnClosing(e);
+        if (_closingConfirmed || Model == null || Model.Documents.Count == 0)
+        {
+            return;
+        }
+
+        // Ask about each unsaved document first; close for real only if none was cancelled.
+        e.Cancel = true;
+        if (await Model.CloseAllAsync())
+        {
+            _closingConfirmed = true;
+            Close();
+        }
+    }
+
+    // ---- IShell --------------------------------------------------------------------------
+
+    private static readonly FilePickerFileType PdfType = new("PDF documents")
+    {
+        Patterns = ["*.pdf"],
+        MimeTypes = ["application/pdf"],
+        AppleUniformTypeIdentifiers = ["com.adobe.pdf"],
+    };
+
+    public async Task<IReadOnlyList<string>> PickPdfsToOpenAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open PDF",
+            AllowMultiple = true,
+            FileTypeFilter = [PdfType, FilePickerFileTypes.All],
+        });
+        return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
+    }
+
+    public async Task<string?> PickSavePathAsync(string suggestedName)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save PDF",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "pdf",
+            FileTypeChoices = [PdfType],
+            ShowOverwritePrompt = true,
+        });
+        return file?.TryGetLocalPath();
+    }
+
+    public async Task<SaveChoice> AskSaveChangesAsync(string documentName)
+    {
+        var choice = await Dialog.ShowAsync(this, "Save changes?", $"Do you want to save the changes you made to \"{documentName}\"?", ["Save", "Don't Save", "Cancel"], cancelIndex: 2);
+        return choice switch { 0 => SaveChoice.Save, 1 => SaveChoice.DontSave, _ => SaveChoice.Cancel };
+    }
+
+    public Task<string?> AskPasswordAsync(string fileName) => Dialog.AskPasswordAsync(this, fileName);
+
+    public Task ShowMessageAsync(string title, string message) => Dialog.ShowAsync(this, title, message, ["OK"], cancelIndex: 0);
+
+    public async Task<bool> ConfirmAsync(string title, string message, string yes, string no) =>
+        await Dialog.ShowAsync(this, title, message, [yes, no], cancelIndex: 1) == 0;
+
+    public void ApplyTheme(ThemeChoice theme)
+    {
+        if (Application.Current is { } app)
+        {
+            app.RequestedThemeVariant = theme switch
+            {
+                ThemeChoice.Light => ThemeVariant.Light,
+                ThemeChoice.Dark => ThemeVariant.Dark,
+                _ => ThemeVariant.Default,
+            };
+        }
+    }
+
+    protected override void OnLoaded(RoutedEventArgs e)
+    {
+        base.OnLoaded(e);
+        Canvas.Focus();
+    }
+}

@@ -1,0 +1,370 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PDFinium.App.Services;
+using PDFinium.Core;
+using PDFinium.Pdfium;
+
+namespace PDFinium.App.ViewModels;
+
+public enum SaveChoice
+{
+    Save,
+    DontSave,
+    Cancel,
+}
+
+/// <summary>What the window does for the view model: pickers and questions.</summary>
+public interface IShell
+{
+    Task<IReadOnlyList<string>> PickPdfsToOpenAsync();
+
+    Task<string?> PickSavePathAsync(string suggestedName);
+
+    Task<SaveChoice> AskSaveChangesAsync(string documentName);
+
+    Task<string?> AskPasswordAsync(string fileName);
+
+    Task ShowMessageAsync(string title, string message);
+
+    Task<bool> ConfirmAsync(string title, string message, string yes, string no);
+
+    void ApplyTheme(ThemeChoice theme);
+}
+
+/// <summary>The window: open documents as tabs, the ribbon's file commands, recent files.</summary>
+public sealed partial class MainViewModel : ObservableObject
+{
+    private readonly IShell _shell;
+    private readonly System.Timers.Timer _autosave = new(TimeSpan.FromSeconds(30)) { AutoReset = true };
+
+    public MainViewModel(IShell shell, AppSettings settings)
+    {
+        _shell = shell;
+        Settings = settings;
+        Recent = new ObservableCollection<string>(settings.RecentFiles);
+        _autosave.Elapsed += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Autosave);
+        _autosave.Start();
+    }
+
+    public AppSettings Settings { get; }
+
+    public ObservableCollection<DocumentViewModel> Documents { get; } = [];
+
+    public ObservableCollection<string> Recent { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDocument), nameof(WindowTitle))]
+    public partial DocumentViewModel? Current { get; set; }
+
+    [ObservableProperty]
+    public partial string Status { get; set; } = "";
+
+    public bool HasDocument => Current != null;
+
+    public string WindowTitle => Current == null ? "PDFinium" : Current.Title + " - PDFinium";
+
+    public bool ShowThumbnails
+    {
+        get => Settings.ShowThumbnails;
+        set
+        {
+            Settings.ShowThumbnails = value;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public bool ShowProperties
+    {
+        get => Settings.ShowProperties;
+        set
+        {
+            Settings.ShowProperties = value;
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    public ThemeChoice Theme
+    {
+        get => Settings.Theme;
+        set
+        {
+            Settings.Theme = value;
+            Settings.Save();
+            _shell.ApplyTheme(value);
+            OnPropertyChanged();
+        }
+    }
+
+    partial void OnCurrentChanged(DocumentViewModel? oldValue, DocumentViewModel? newValue)
+    {
+        if (oldValue != null)
+        {
+            oldValue.PropertyChanged -= OnCurrentPropertyChanged;
+        }
+
+        if (newValue != null)
+        {
+            newValue.PropertyChanged += OnCurrentPropertyChanged;
+        }
+
+        SaveCommand.NotifyCanExecuteChanged();
+        SaveAsCommand.NotifyCanExecuteChanged();
+        CloseCommand.NotifyCanExecuteChanged();
+    }
+
+    private void OnCurrentPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DocumentViewModel.Title))
+        {
+            OnPropertyChanged(nameof(WindowTitle));
+        }
+    }
+
+    // ---- Open ----------------------------------------------------------------------------
+
+    [RelayCommand]
+    private async Task Open()
+    {
+        foreach (var path in await _shell.PickPdfsToOpenAsync())
+        {
+            await OpenPathAsync(path);
+        }
+    }
+
+    [RelayCommand]
+    private Task OpenRecent(string path) => OpenPathAsync(path);
+
+    /// <summary>Opens a file, or switches to it if it is already open.</summary>
+    public async Task OpenPathAsync(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var open = Documents.FirstOrDefault(d => d.Session.Path != null && string.Equals(Path.GetFullPath(d.Session.Path), full, StringComparison.OrdinalIgnoreCase));
+        if (open != null)
+        {
+            Current = open;
+            return;
+        }
+
+        if (!File.Exists(full))
+        {
+            await _shell.ShowMessageAsync("File not found", $"\"{Path.GetFileName(full)}\" isn't there any more. It may have been moved or deleted.");
+            Recent.Remove(path);
+            Settings.RecentFiles.Remove(path);
+            Settings.Save();
+            return;
+        }
+
+        string? password = null;
+        while (true)
+        {
+            try
+            {
+                Status = "Opening " + Path.GetFileName(full) + "…";
+                var session = await DocumentSession.OpenAsync(full, password);
+                Add(new DocumentViewModel(session));
+                Remember(full);
+                Status = session.KeptFieldCount > 0
+                    ? $"{session.KeptFieldCount} field(s) here (buttons or signed signatures) are kept as they are."
+                    : "";
+                if (session.HadXfa)
+                {
+                    await _shell.ShowMessageAsync("Dynamic form", "This PDF also contains an XFA (dynamic) form. PDFinium edits its standard form fields; saving removes the XFA part so every viewer shows the same fields.");
+                }
+
+                return;
+            }
+            catch (PdfiumException e) when (e.Error == PdfiumError.Password)
+            {
+                password = await _shell.AskPasswordAsync(Path.GetFileName(full));
+                if (password == null)
+                {
+                    Status = "";
+                    return;
+                }
+            }
+            catch (Exception e) when (e is PdfiumException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException or UglyToad.PdfPig.Core.PdfDocumentFormatException)
+            {
+                Status = "";
+                await _shell.ShowMessageAsync("Can't open this file", e is PdfiumException ? e.Message : $"PDFinium couldn't read \"{Path.GetFileName(full)}\": {e.Message}");
+                return;
+            }
+        }
+    }
+
+    private void Add(DocumentViewModel doc)
+    {
+        Documents.Add(doc);
+        Current = doc;
+    }
+
+    private void Remember(string path)
+    {
+        Settings.AddRecent(path);
+        Recent.Clear();
+        foreach (var r in Settings.RecentFiles)
+        {
+            Recent.Add(r);
+        }
+    }
+
+    [RelayCommand]
+    private void ClearRecent()
+    {
+        Settings.RecentFiles.Clear();
+        Settings.Save();
+        Recent.Clear();
+    }
+
+    // ---- Save ----------------------------------------------------------------------------
+
+    private bool CanSaveCurrent() => Current != null;
+
+    [RelayCommand(CanExecute = nameof(CanSaveCurrent))]
+    private Task<bool> Save() => SaveAsync(Current!, saveAs: false);
+
+    [RelayCommand(CanExecute = nameof(CanSaveCurrent))]
+    private Task<bool> SaveAs() => SaveAsync(Current!, saveAs: true);
+
+    public async Task<bool> SaveAsync(DocumentViewModel doc, bool saveAs)
+    {
+        if (!doc.Session.CanSave)
+        {
+            await _shell.ShowMessageAsync("Can't save yet", "Saving password-protected PDFs isn't supported yet.");
+            return false;
+        }
+
+        var path = doc.Session.Path;
+        if (saveAs || path == null)
+        {
+            path = await _shell.PickSavePathAsync(doc.Session.DisplayName);
+            if (path == null)
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            await doc.Session.SaveAsync(path);
+            RecoveryStore.Delete(doc.RecoveryId);
+            Remember(path);
+            Status = "Saved " + Path.GetFileName(path);
+            OnPropertyChanged(nameof(WindowTitle));
+            return true;
+        }
+        catch (InvalidOperationException e)
+        {
+            await _shell.ShowMessageAsync("Can't save", e.Message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await _shell.ShowMessageAsync("Can't save", $"The file couldn't be written. If it is open in another program, close it there and try again.\n\n{e.Message}");
+        }
+
+        return false;
+    }
+
+    // ---- Close ---------------------------------------------------------------------------
+
+    [RelayCommand(CanExecute = nameof(CanSaveCurrent))]
+    private Task Close() => CloseAsync(Current!);
+
+    [RelayCommand]
+    private Task CloseTab(DocumentViewModel doc) => CloseAsync(doc);
+
+    /// <summary>Closes a document, asking first when it has unsaved changes. False if the user cancelled.</summary>
+    public async Task<bool> CloseAsync(DocumentViewModel doc)
+    {
+        if (doc.IsDirty)
+        {
+            Current = doc;
+            switch (await _shell.AskSaveChangesAsync(doc.Session.DisplayName))
+            {
+                case SaveChoice.Cancel:
+                    return false;
+                case SaveChoice.Save when !await SaveAsync(doc, saveAs: false):
+                    return false;
+            }
+        }
+
+        var index = Documents.IndexOf(doc);
+        Documents.Remove(doc);
+        RecoveryStore.Delete(doc.RecoveryId);
+        if (Current == doc)
+        {
+            Current = Documents.Count == 0 ? null : Documents[Math.Min(index, Documents.Count - 1)];
+        }
+
+        await doc.DisposeAsync();
+        return true;
+    }
+
+    /// <summary>Before the window closes: every document gets its chance to be saved.</summary>
+    public async Task<bool> CloseAllAsync()
+    {
+        foreach (var doc in Documents.ToList())
+        {
+            if (!await CloseAsync(doc))
+            {
+                return false;
+            }
+        }
+
+        _autosave.Stop();
+        return true;
+    }
+
+    // ---- Recovery ------------------------------------------------------------------------
+
+    private void Autosave()
+    {
+        foreach (var doc in Documents.Where(d => d.IsDirty && d.Session.CanSave))
+        {
+            try
+            {
+                RecoveryStore.Write(doc.RecoveryId, doc.Session.Path, doc.Session.Build());
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                // Autosave is a safety net; a failed copy is tried again next time.
+            }
+        }
+    }
+
+    /// <summary>On start: offers the copies a crash left behind, newest first.</summary>
+    public async Task OfferRecoveryAsync()
+    {
+        foreach (var (info, pdf) in RecoveryStore.List())
+        {
+            var name = info.OriginalPath == null ? "an unsaved document" : $"\"{Path.GetFileName(info.OriginalPath)}\"";
+            var restore = await _shell.ConfirmAsync(
+                "Recover unsaved changes?",
+                $"PDFinium closed unexpectedly while {name} had changes that weren't saved (last kept {info.SavedAt:g}). Open the recovered copy?",
+                "Open recovered copy",
+                "Discard");
+            if (restore)
+            {
+                try
+                {
+                    var bytes = await File.ReadAllBytesAsync(pdf);
+                    // Opened as a new, unsaved document, so saving asks where and never overwrites silently.
+                    var session = await DocumentSession.OpenAsync(bytes, null);
+                    Add(new DocumentViewModel(session));
+                    Status = "Recovered copy opened. Save it to keep it.";
+                }
+                catch (Exception e) when (e is PdfiumException or IOException or InvalidOperationException)
+                {
+                    await _shell.ShowMessageAsync("Can't recover", e.Message);
+                }
+            }
+
+            RecoveryStore.Delete(info.Id);
+        }
+    }
+
+    [RelayCommand]
+    private void SetTheme(ThemeChoice theme) => Theme = theme;
+}

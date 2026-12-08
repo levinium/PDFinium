@@ -1,0 +1,36 @@
+using Avalonia;
+using PDFinium.App.Services;
+
+namespace PDFinium.App;
+
+internal static class Program
+{
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => WriteCrashLog(e.ExceptionObject);
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    // Named exactly this because Avalonia's XAML previewer looks it up by convention.
+    public static AppBuilder BuildAvaloniaApp() =>
+        AppBuilder.Configure<App>()
+            .UsePlatformDetect()
+            .WithInterFont()
+            .LogToTrace();
+
+    /// <summary>Keeps a crash's stack trace under the app-data folder so it can be diagnosed. No document content.</summary>
+    internal static void WriteCrashLog(object exception)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.Logs);
+            File.WriteAllText(Path.Combine(AppPaths.Logs, $"crash-{DateTime.Now:yyyyMMdd-HHmmss}.txt"),
+                $"PDFinium {typeof(Program).Assembly.GetName().Version} on {Environment.OSVersion}{Environment.NewLine}{exception}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Crashing anyway; nothing more to do.
+        }
+    }
+}
