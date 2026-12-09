@@ -28,10 +28,12 @@ public class FontMetricsTests
             await using var doc = await DocumentSession.OpenAsync(path);
             var lines = await doc.TextLinesAsync(0);
             Assert.Equal(fonts.Length, lines.Count);
-            // Where PDFium has no built-in standard fonts (Linux builds) it draws them with
-            // substitutes, whose widths are not Adobe's: plain Helvetica shows which it is.
+            // Where PDFium has no built-in standard fonts it draws them with substitutes, whose
+            // widths are not Adobe's: plain Helvetica shows which it is.
             var plain = lines.Single(l => l.OwnFont == "Helvetica");
-            if ((" " + chars).Any(c => plain.Advances.TryGetValue(c, out var w) && Math.Abs(w * 1000 - FontMetrics.CharWidth(FieldFont.Helvetica, false, false, c)) > 1))
+            // Linux builds substitute even where plain Helvetica happens to match (bold and
+            // oblique differ in a few characters), so the comparison is made only elsewhere.
+            if (OperatingSystem.IsLinux() || (" " + chars).Any(c => plain.Advances.TryGetValue(c, out var w) && Math.Abs(w * 1000 - FontMetrics.CharWidth(FieldFont.Helvetica, false, false, c)) > 1))
             {
                 Assert.Skip("PDFium draws the standard fonts with substitutes here, so its widths are not Adobe's.");
             }
