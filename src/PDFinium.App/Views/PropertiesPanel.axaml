@@ -95,8 +95,8 @@
         <TextBlock Classes="hint" Margin="0,0,0,6" Text="In front of or behind the other things on the page." />
         <UniformGrid Classes="buttons" Columns="2">
           <Button Command="{Binding BringForwardCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of the next thing it overlaps (Ctrl+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionForward" /><TextBlock Text="Forward" /></StackPanel></Button>
-          <Button Command="{Binding SendBackwardCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind the next thing it overlaps (Ctrl+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionBackward" /><TextBlock Text="Backward" /></StackPanel></Button>
           <Button Command="{Binding BringToFrontCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of everything on the page (Ctrl+Shift+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToFront" /><TextBlock Text="To Front" /></StackPanel></Button>
+          <Button Command="{Binding SendBackwardCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind the next thing it overlaps (Ctrl+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionBackward" /><TextBlock Text="Backward" /></StackPanel></Button>
           <Button Command="{Binding SendToBackCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind everything on the page (Ctrl+Shift+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToBack" /><TextBlock Text="To Back" /></StackPanel></Button>
         </UniformGrid>
         <StackPanel IsVisible="{Binding CanTurn}">
