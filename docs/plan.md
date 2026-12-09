@@ -157,6 +157,7 @@ each lands:
 - [x] Paragraphs: several lines edited as one block that rewraps (the caret goes where the words were clicked)
 - [x] Keep the file's own embedded font when it has every letter typed (letters already drawn in that font on the page; measured with its own widths)
 - [x] Add new text, pictures and shapes as page content (not comments)
+- [x] Bold and italic text wraps at its true width (AFM widths for every standard font, checked against PDFium)
 - [x] Arrange: bring to front, bring forward, send backward, send to back (page content)
 - [ ] Arrange comments (text boxes, shapes, pictures) in front of or behind each other
 - [x] Shapes (added and the file's own): a "no fill" choice, solid, dashed or dotted lines

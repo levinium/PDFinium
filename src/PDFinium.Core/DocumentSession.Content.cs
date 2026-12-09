@@ -88,7 +88,7 @@ public sealed partial class DocumentSession
 
     /// <summary>How wide words are when an item draws them at <paramref name="size"/>: in its own font if it keeps it.</summary>
     public double Measure(PageItem item, string text, double size) =>
-        OwnFontOf(item) is { } own ? own.MeasureOwn(text, size) : FontMetrics.Measure(StyleOf(item).Family, text, size);
+        OwnFontOf(item) is { } own ? own.MeasureOwn(text, size) : StyleOf(item) is var style ? FontMetrics.Measure(style.Family, style.Bold, style.Italic, text, size) : 0;
 
     /// <summary>
     /// Wrapping text's lines: wrapped to its width (or to the width of <paramref name="box"/>),

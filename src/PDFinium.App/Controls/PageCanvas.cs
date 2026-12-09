@@ -355,7 +355,9 @@ public sealed class PageCanvas : Control
                 var s = Scale;
                 var style = _editingDraft ? lineDoc.PageTextStyle : lineDoc.Session.StyleOf(editingLine);
                 var box = TypingBox(lineDoc, editingLine);
-                var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(style.Family, _lineEditor.Text ?? "", style.Size, Math.Max(style.Size, box.Width)).Count;
+                var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(
+                    t => _editingDraft ? PDFinium.Core.Forms.FontMetrics.Measure(style.Family, style.Bold, style.Italic, t, style.Size) : lineDoc.Session.Measure(editingLine, t, style.Size),
+                    _lineEditor.Text ?? "", Math.Max(style.Size, box.Width)).Count;
                 var step = LineStep(lineDoc, editingLine);
                 var corner = ViewPoint(editingLine.PageIndex, box.Left, box.Top);
                 _lineEditor.Arrange(new Rect(corner.X - 1, corner.Y - 1, box.Width * s + 2, (Math.Max(1, lines) + 1) * step * s + 2));
