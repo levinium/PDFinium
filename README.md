@@ -25,9 +25,9 @@ Installers are on the [Releases](https://github.com/levinium/PDFinium/releases) 
 
 | System | File |
 |---|---|
-| Windows | `PDFinium-win-x64-Setup.exe` (or `.msi`); `win-arm64` for ARM PCs |
-| macOS | `PDFinium-osx-arm64-Setup.pkg` (Apple silicon) or `osx-x64` (Intel) |
-| Linux | `PDFinium.AppImage` (`linux-x64` or `linux-arm64`) |
+| Windows | `PDFinium-win-x64-Setup.exe` or `PDFinium-win-x64.msi`; `win-arm64` for ARM PCs |
+| macOS | `PDFinium-osx-arm64-Setup.pkg` (Apple silicon) or `PDFinium-osx-x64-Setup.pkg` (Intel) |
+| Linux | `PDFinium-linux-x64.AppImage` or `PDFinium-linux-arm64.AppImage` |
 
 Installed copies update themselves. The builds are not code-signed yet, so Windows SmartScreen
 ("More info", then "Run anyway") and macOS Gatekeeper (right-click the app, then "Open") ask
