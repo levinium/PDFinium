@@ -55,9 +55,9 @@ void Pump(int ms = 300)
     Dispatcher.UIThread.RunJobs();
 }
 
-T Wait<T>(Task<T> task)
+T Wait<T>(Task<T> task, int seconds = 20)
 {
-    var until = DateTime.UtcNow.AddSeconds(20);
+    var until = DateTime.UtcNow.AddSeconds(seconds);
     while (!task.IsCompleted && DateTime.UtcNow < until)
     {
         Dispatcher.UIThread.RunJobs();
@@ -67,7 +67,7 @@ T Wait<T>(Task<T> task)
     return task.IsCompleted ? task.GetAwaiter().GetResult() : throw new TimeoutException("Timed out.");
 }
 
-void WaitTask(Task task) => Wait(task.ContinueWith(_ => 0, TaskScheduler.Default));
+void WaitTask(Task task, int seconds = 20) => Wait(task.ContinueWith(_ => 0, TaskScheduler.Default), seconds);
 
 var sample = Path.Combine(work, "Sample form.pdf");
 File.WriteAllBytes(sample, SampleForm());
@@ -441,6 +441,52 @@ WaitTask(formDoc.FindFieldsCommand.ExecuteAsync(null));
 Check(formDoc.Session.Fields.Count == 17, "finding again doesn't add fields where some already are");
 formDoc.KeepProposalsCommand.Execute(null);
 Check(!formDoc.HasProposals, "Keep all ends the review");
+
+// From Word: a Word form becomes a PDF with proposed fields. Converting needs Word or LibreOffice,
+// so that part runs only where one is installed (not on CI runners).
+var wordForm = Path.Combine(AppContext.BaseDirectory, "assets", "volunteer-form.docx");
+Check(DocumentConverter.CanConvert(wordForm) && DocumentConverter.CanConvert("a.RTF") && !DocumentConverter.CanConvert("a.pdf"), "Word, RTF and OpenDocument files count as convertible");
+var converters = new List<ConverterKind>();
+if (OperatingSystem.IsWindows() && Type.GetTypeFromProgID("Word.Application") != null)
+{
+    converters.Add(ConverterKind.Word);
+}
+
+if (DocumentConverter.FindLibreOffice() != null)
+{
+    converters.Add(ConverterKind.LibreOffice);
+}
+
+foreach (var kind in converters)
+{
+    var started = DateTime.Now;
+    Console.WriteLine($"  converting with {DocumentConverter.Describe(kind)}…");
+    var converted = Wait(DocumentConverter.ConvertAsync(wordForm, kind), 150);
+    var pdfOk = converted.Pdf.Length > 1000 && Encoding.ASCII.GetString(converted.Pdf, 0, 5) == "%PDF-";
+    // Not "await using": an await here would wait for a UI thread nothing is running.
+    var session = Wait(PDFinium.Core.DocumentSession.OpenAsync(converted.Pdf, path: null));
+    var content = Wait(session.Pdfium.ReadPageContentAsync(0));
+    var found = FieldDetector.Detect(content, session.Pages[0].Geometry).Fields.Count;
+    WaitTask(session.DisposeAsync().AsTask());
+
+    Check(pdfOk && found >= 14, $"{DocumentConverter.Describe(kind)} converts the Word form, and Find fields finds {found} fields ({(DateTime.Now - started).TotalSeconds:0.0}s)");
+}
+
+if (converters.Count > 0)
+{
+    var tabsBefore = model.Documents.Count;
+    WaitTask(model.OpenPathAsync(wordForm), 150);
+    var imported = model.Current!;
+    Check(model.Documents.Count == tabsBefore + 1 && imported.Session.Path == null && imported.Session.DisplayName == "volunteer-form.pdf",
+        $"opening a .docx imports it as an unsaved PDF named after it ({imported.Session.DisplayName})");
+    Check(imported.HasProposals && imported.Session.Fields.Any(f => f.Name == "comments" && f.Multiline),
+        $"the import runs Find fields ({imported.Session.Fields.Count} fields: {string.Join(", ", imported.Session.Fields.Select(f => f.Name))})");
+    Shot("11-from-word");
+}
+else
+{
+    Console.WriteLine("SKIP From Word conversion: neither Word nor LibreOffice is installed");
+}
 
 Console.WriteLine(failures.Count == 0 ? "ALL PASSED" : $"{failures.Count} FAILED");
 try

@@ -18,7 +18,12 @@ public enum SaveChoice
 /// <summary>What the window does for the view model: pickers and questions.</summary>
 public interface IShell
 {
+    /// <summary>PDFs, and Word documents to convert.</summary>
     Task<IReadOnlyList<string>> PickPdfsToOpenAsync();
+
+    Task<IReadOnlyList<string>> PickWordDocumentsAsync();
+
+    void OpenUrl(string url);
 
     Task<string?> PickSavePathAsync(string suggestedName);
 
@@ -63,6 +68,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string Status { get; set; } = "";
+
+    /// <summary>Something slow is running (a Word conversion); the status bar shows progress.</summary>
+    [ObservableProperty]
+    public partial bool IsBusy { get; set; }
 
     public bool HasDocument => Current != null;
 
@@ -144,6 +153,69 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task OpenRecent(string path) => OpenPathAsync(path);
 
+    [RelayCommand]
+    private async Task ImportWord()
+    {
+        foreach (var path in await _shell.PickWordDocumentsAsync())
+        {
+            await ImportAsync(path);
+        }
+    }
+
+    /// <summary>
+    /// Turns a Word (or RTF, OpenDocument) file into a PDF with Word or LibreOffice, opens it as a
+    /// new unsaved document and runs Find fields on it, so a Word form becomes a fillable PDF.
+    /// </summary>
+    public async Task ImportAsync(string path)
+    {
+        var name = Path.GetFileName(path);
+        var converter = DocumentConverter.Available();
+        if (converter == null)
+        {
+            var message = OperatingSystem.IsWindows()
+                ? "Turning a Word document into a PDF needs Microsoft Word or LibreOffice, a free office suite. Neither is installed on this computer."
+                : "Turning a Word document into a PDF needs LibreOffice, a free office suite, which isn't installed on this computer. You can also save the document as PDF from Word, open that here and use Find fields.";
+            if (await _shell.ConfirmAsync("Word documents need a converter", message, "Get LibreOffice", "Close"))
+            {
+                _shell.OpenUrl(DocumentConverter.LibreOfficeUrl);
+            }
+
+            return;
+        }
+
+        IsBusy = true;
+        Status = $"Converting {name} with {DocumentConverter.Describe(converter.Value)}…";
+        try
+        {
+            var result = await DocumentConverter.ConvertAsync(path, converter);
+            var session = await DocumentSession.OpenAsync(result.Pdf, path: null);
+            session.SuggestedName = Path.GetFileNameWithoutExtension(path) + ".pdf";
+            var doc = new DocumentViewModel(session);
+            Add(doc);
+            Remember(Path.GetFullPath(path));
+            Status = $"Converted {name} with {DocumentConverter.Describe(result.Converter)}. Looking for fields…";
+            await doc.FindFieldsCommand.ExecuteAsync(null);
+            if (!doc.HasProposals)
+            {
+                Status = $"Converted {name}. No blanks to turn into fields were found; add fields from the Forms tab, then save.";
+            }
+        }
+        catch (ConversionException e)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't convert this document", e.Message);
+        }
+        catch (Exception e) when (e is PdfiumException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't convert this document", $"The PDF made from \"{name}\" couldn't be opened: {e.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     /// <summary>A new document with one blank page in the local paper size, ready for fields.</summary>
     [RelayCommand]
     private async Task New()
@@ -171,6 +243,12 @@ public sealed partial class MainViewModel : ObservableObject
             Recent.Remove(path);
             Settings.RecentFiles.Remove(path);
             Settings.Save();
+            return;
+        }
+
+        if (DocumentConverter.CanConvert(full))
+        {
+            await ImportAsync(full);
             return;
         }
 

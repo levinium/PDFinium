@@ -34,7 +34,10 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
     /// <summary>Where the file lives; null for a document never saved (recovered, or opened from bytes).</summary>
     public string? Path { get; private set; }
 
-    public string DisplayName => Path == null ? "Untitled.pdf" : System.IO.Path.GetFileName(Path);
+    /// <summary>The name offered when a never-saved document is first saved (from the Word file it came from).</summary>
+    public string? SuggestedName { get; set; }
+
+    public string DisplayName => Path == null ? SuggestedName ?? "Untitled.pdf" : System.IO.Path.GetFileName(Path);
 
     public PdfiumDocument Pdfium { get; }
 

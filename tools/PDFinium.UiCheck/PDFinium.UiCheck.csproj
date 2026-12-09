@@ -15,4 +15,8 @@
     <!-- The drawn sample form the detector tests use. -->
     <Compile Include="..\..\tests\PDFinium.Tests\DrawnForm.cs" Link="DrawnForm.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- A generic Word form for the From Word check. -->
+    <None Include="assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

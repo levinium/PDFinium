@@ -17,6 +17,10 @@ macOS Preview. If you can use Word, you can use PDFinium.
   table cells, check boxes and option circles on every page and proposes a field for each,
   named from its label ("Date of birth" becomes a date field called `date_of_birth`). Review
   them, then keep or remove them all.
+- **Start from a Word form**: open a Word document (.docx, .doc, .rtf or .odt) and PDFinium
+  turns it into a PDF and finds its fields, so a form typed in Word becomes a fillable PDF.
+  Converting uses Microsoft Word on Windows, or the free [LibreOffice](https://www.libreoffice.org/)
+  on any system; one of them needs to be installed.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment

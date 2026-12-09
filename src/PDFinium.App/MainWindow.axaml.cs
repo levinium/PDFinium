@@ -239,7 +239,7 @@ public partial class MainWindow : Window, IShell
 
     private static IEnumerable<string> DroppedPdfs(DragEventArgs e) =>
         e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>()
-            .Where(p => p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) ?? [];
+            .Where(p => p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || DocumentConverter.CanConvert(p)) ?? [];
 
     private void OnDragOver(object? sender, DragEventArgs e) =>
         e.DragEffects = DroppedPdfs(e).Any() ? DragDropEffects.Copy : DragDropEffects.None;
@@ -280,16 +280,43 @@ public partial class MainWindow : Window, IShell
         AppleUniformTypeIdentifiers = ["com.adobe.pdf"],
     };
 
+    private static readonly FilePickerFileType WordType = new("Word documents")
+    {
+        Patterns = [.. DocumentConverter.Extensions.Select(e => "*" + e)],
+        MimeTypes = ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword", "application/rtf", "application/vnd.oasis.opendocument.text"],
+        AppleUniformTypeIdentifiers = ["org.openxmlformats.wordprocessingml.document", "com.microsoft.word.doc", "public.rtf", "org.oasis-open.opendocument.text"],
+    };
+
+    private static readonly FilePickerFileType PdfOrWordType = new("PDF and Word documents")
+    {
+        Patterns = [.. PdfType.Patterns!, .. WordType.Patterns!],
+        MimeTypes = [.. PdfType.MimeTypes!, .. WordType.MimeTypes!],
+        AppleUniformTypeIdentifiers = [.. PdfType.AppleUniformTypeIdentifiers!, .. WordType.AppleUniformTypeIdentifiers!],
+    };
+
     public async Task<IReadOnlyList<string>> PickPdfsToOpenAsync()
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Open PDF",
             AllowMultiple = true,
-            FileTypeFilter = [PdfType, FilePickerFileTypes.All],
+            FileTypeFilter = [PdfOrWordType, PdfType, WordType, FilePickerFileTypes.All],
         });
         return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
     }
+
+    public async Task<IReadOnlyList<string>> PickWordDocumentsAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Make a fillable PDF from a Word document",
+            AllowMultiple = true,
+            FileTypeFilter = [WordType, FilePickerFileTypes.All],
+        });
+        return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
+    }
+
+    public void OpenUrl(string url) => _ = Launcher.LaunchUriAsync(new Uri(url));
 
     public async Task<string?> PickSavePathAsync(string suggestedName)
     {

@@ -43,8 +43,12 @@
                     <Button Classes="rb big" Command="{Binding NewCommand}" ToolTip.Tip="Start a new PDF with one blank page (Ctrl+N)">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentAdd" FontSize="24" /><TextBlock Text="New" /></StackPanel>
                     </Button>
-                    <Button Classes="rb big" Command="{Binding OpenCommand}" ToolTip.Tip="Open a PDF (Ctrl+O)">
+                    <Button Classes="rb big" Command="{Binding OpenCommand}" ToolTip.Tip="Open a PDF, or a Word document to turn into a fillable PDF (Ctrl+O)">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="FolderOpen" FontSize="24" /><TextBlock Text="Open" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding ImportWordCommand}" IsEnabled="{Binding !IsBusy}"
+                            ToolTip.Tip="From Word: turn a Word document into a PDF (using Microsoft Word or LibreOffice) and find its form fields">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowImport" FontSize="24" /><TextBlock Text="From Word" /></StackPanel>
                     </Button>
                     <Button Classes="rb big" Command="{Binding SaveCommand}" ToolTip.Tip="Save (Ctrl+S)">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="Save" FontSize="24" /><TextBlock Text="Save" /></StackPanel>
@@ -368,6 +372,7 @@
         </StackPanel>
         <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,20,0" FontSize="12" Foreground="{DynamicResource Subtle}"
                    Text="{Binding Current.SelectionSummary, FallbackValue=''}" />
+        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" Width="80" MinWidth="80" Height="4" VerticalAlignment="Center" Margin="0,0,10,0" />
         <TextBlock VerticalAlignment="Center" FontSize="12" Text="{Binding Status}" TextTrimming="CharacterEllipsis" />
       </DockPanel>
     </Border>
@@ -398,10 +403,13 @@
       <StackPanel IsVisible="{Binding !HasDocument}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14" MaxWidth="460">
         <TextBlock Text="PDFinium" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center" />
         <TextBlock Classes="hint" HorizontalAlignment="Center" TextAlignment="Center" FontSize="14"
-                   Text="Open a PDF to view it, add form fields and fill it in. You can also drop a file anywhere in this window." />
+                   Text="Open a PDF to view it, add form fields and fill it in, or start from a Word form. You can also drop a file anywhere in this window." />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
         <Button Classes="accent" Padding="18,8" Command="{Binding OpenCommand}">
           <StackPanel Orientation="Horizontal" Spacing="8"><ic:FluentIcon Icon="FolderOpen" FontSize="18" /><TextBlock Text="Open a PDF" FontSize="14" /></StackPanel>
+        </Button>
+        <Button Padding="18,8" Command="{Binding ImportWordCommand}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Orientation="Horizontal" Spacing="8"><ic:FluentIcon Icon="ArrowImport" FontSize="18" /><TextBlock Text="From a Word form" FontSize="14" /></StackPanel>
         </Button>
         <Button Padding="18,8" Command="{Binding NewCommand}">
           <StackPanel Orientation="Horizontal" Spacing="8"><ic:FluentIcon Icon="DocumentAdd" FontSize="18" /><TextBlock Text="New blank page" FontSize="14" /></StackPanel>
