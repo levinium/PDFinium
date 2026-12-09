@@ -1,5 +1,5 @@
 # Renders the PDFinium app icon, a Levinium-style element tile: the symbol "Pdf" and the name
-# "pdfinium" in a white frame on a red tile (small sizes drop the name), and writes
+# "pdfinium" in a white frame on a red tile, and writes
 #   src/PDFinium.App/Assets/pdfinium.ico       Windows executable and window icon (16-256 px)
 #   src/PDFinium.App/Assets/pdfinium-256.png   window icon on macOS/Linux
 #   src/PDFinium.App/Assets/pdfinium-1024.png  master for macOS/Linux packaging
@@ -54,29 +54,26 @@ function New-IconBitmap([int]$size) {
     $gradient = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.PointF 0, 0), (New-Object System.Drawing.PointF $size, $size), $top, $bottom
     $graphics.FillPath($gradient, $tile)
 
-    # The element cell: symbol over the name in a frame. Smaller sizes drop the name (96 px and
-    # up only), then the frame (under 28 px), and snap the frame to whole pixels.
+    # The element cell: symbol over the name in a frame, the same layout at every size (the name
+    # is a texture at small sizes, as on the Levinium avatar). Under 96 px the frame snaps to
+    # whole pixels: PixelOffsetMode Half puts pixel edges on whole coordinates, so a line
+    # centred half a stroke in fills exact pixels instead of blurring across two.
     $bold = [System.Drawing.FontStyle]::Bold
-    $stroke = 0
     if ($size -ge 96) {
         $stroke = $size * 0.022
         $inset = $size * 0.17
-        Add-Text $graphics 'Pdf' $bold ($size * 0.215) $size ($size / 2) ($size * 0.455)
-        Add-Text $graphics 'pdfinium' ([System.Drawing.FontStyle]::Regular) ($size * 0.068) $size ($size / 2) ($size * 0.70)
-    } elseif ($size -ge 28) {
-        $stroke = [Math]::Max(2, [Math]::Round($size / 20))
-        $inset = [Math]::Round($size * 0.12) + $stroke / 2
-        $inner = $size - 2 * $inset - $stroke
-        Add-Text $graphics 'Pdf' $bold ($size * 0.30) ($inner * 0.8) ($size / 2) ($size / 2)
     } else {
-        Add-Text $graphics 'Pdf' $bold ($size * 0.5) ($size * 0.84) ($size / 2) ($size / 2)
+        $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+        $stroke = [Math]::Max(1, [Math]::Round($size * 0.03))
+        $inset = [Math]::Round($size * 0.17) + $stroke / 2
     }
 
-    if ($stroke -gt 0) {
-        $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), $stroke
-        $graphics.DrawRectangle($pen, $inset, $inset, $size - 2 * $inset, $size - 2 * $inset)
-        $pen.Dispose()
-    }
+    Add-Text $graphics 'Pdf' $bold ($size * 0.215) $size ($size / 2) ($size * 0.455)
+    Add-Text $graphics 'pdfinium' ([System.Drawing.FontStyle]::Regular) ($size * 0.068) $size ($size / 2) ($size * 0.70)
+
+    $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), $stroke
+    $graphics.DrawRectangle($pen, $inset, $inset, $size - 2 * $inset, $size - 2 * $inset)
+    $pen.Dispose()
 
     $gradient.Dispose(); $tile.Dispose(); $graphics.Dispose()
     return $bmp
