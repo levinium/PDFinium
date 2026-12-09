@@ -462,6 +462,12 @@ Check(focused is TextBox { Name: "NoteText" }, "the new comment's text box has t
 window.KeyTextInput("Please check the totals");
 Pump();
 Check(note!.Text == "Please check the totals", "typing writes the comment");
+var selectAllMods = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+window.KeyPress(Key.A, selectAllMods, PhysicalKey.A, null);
+Pump();
+Check(focused is TextBox { SelectedText: "Please check the totals" } && doc.Selected.Count == 0 && ReferenceEquals(doc.SelectedComment, note),
+    "Ctrl+A in a comment selects its text, not the fields on the page");
+((TextBox)focused!).ClearSelection();
 
 var replyBox = window.GetVisualDescendants().OfType<TextBox>().First(t => t.Name == "ReplyBox" && t.IsEffectivelyVisible);
 replyBox.Focus();

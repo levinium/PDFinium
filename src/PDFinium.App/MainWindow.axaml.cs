@@ -138,12 +138,12 @@ public partial class MainWindow : Window, IShell
         var cmd = PlatformKeys.Command;
         KeyBindings.Clear();
 
-        void Add(Key key, KeyModifiers extra, Func<ICommand?> command)
+        void Add(Key key, KeyModifiers extra, Func<ICommand?> command, Action<TextBox>? inText = null)
         {
             KeyBindings.Add(new KeyBinding
             {
                 Gesture = new KeyGesture(key, cmd | extra),
-                Command = new Forward(command),
+                Command = new Forward(command, inText, FocusedText),
             });
         }
 
@@ -158,10 +158,10 @@ public partial class MainWindow : Window, IShell
         Add(Key.Y, KeyModifiers.None, () => Doc()?.RedoCommand);
         Add(Key.F, KeyModifiers.None, () => Doc()?.OpenFindCommand);
         Add(Key.D, KeyModifiers.None, () => Doc()?.DuplicateCommand);
-        Add(Key.X, KeyModifiers.None, () => Doc()?.CutCommand);
-        Add(Key.C, KeyModifiers.None, () => Doc()?.CopyCommand);
-        Add(Key.V, KeyModifiers.None, () => Doc()?.PasteCommand);
-        Add(Key.A, KeyModifiers.None, () => Doc()?.SelectAllCommand);
+        Add(Key.X, KeyModifiers.None, () => Doc()?.CutCommand, t => t.Cut());
+        Add(Key.C, KeyModifiers.None, () => Doc()?.CopyCommand, t => t.Copy());
+        Add(Key.V, KeyModifiers.None, () => Doc()?.PasteCommand, t => t.Paste());
+        Add(Key.A, KeyModifiers.None, () => Doc()?.SelectAllCommand, t => t.SelectAll());
         Add(Key.OemPlus, KeyModifiers.None, () => Doc()?.ZoomInCommand);
         Add(Key.Add, KeyModifiers.None, () => Doc()?.ZoomInCommand);
         Add(Key.OemMinus, KeyModifiers.None, () => Doc()?.ZoomOutCommand);
@@ -172,12 +172,18 @@ public partial class MainWindow : Window, IShell
 
         if (OperatingSystem.IsMacOS())
         {
-            NativeMenu.SetMenu(this, MacMenu(model));
+            NativeMenu.SetMenu(this, MacMenu(model, FocusedText));
         }
     }
 
-    /// <summary>Passes a shortcut to whichever command is current when it fires.</summary>
-    private sealed class Forward(Func<ICommand?> target) : ICommand
+    /// <summary>The text box with the cursor, if any: select all, cut, copy and paste belong to it then.</summary>
+    private TextBox? FocusedText() => FocusManager?.GetFocusedElement() as TextBox;
+
+    /// <summary>
+    /// Passes a shortcut to whichever command is current when it fires, or, for the text
+    /// editing ones, to the text box being typed in.
+    /// </summary>
+    private sealed class Forward(Func<ICommand?> target, Action<TextBox>? inText = null, Func<TextBox?>? focusedText = null) : ICommand
     {
         public event EventHandler? CanExecuteChanged { add { } remove { } }
 
@@ -185,6 +191,12 @@ public partial class MainWindow : Window, IShell
 
         public void Execute(object? parameter)
         {
+            if (inText != null && focusedText?.Invoke() is { } box)
+            {
+                inText(box);
+                return;
+            }
+
             if (target() is { } command && command.CanExecute(parameter))
             {
                 command.Execute(parameter);
@@ -193,10 +205,10 @@ public partial class MainWindow : Window, IShell
     }
 
     /// <summary>The macOS menu bar; on Windows and Linux the ribbon does this job.</summary>
-    private static NativeMenu MacMenu(MainViewModel model)
+    private static NativeMenu MacMenu(MainViewModel model, Func<TextBox?> focusedText)
     {
-        NativeMenuItem Item(string header, Func<ICommand?> command, KeyGesture? gesture = null) =>
-            new(header) { Command = new Forward(command), Gesture = gesture };
+        NativeMenuItem Item(string header, Func<ICommand?> command, KeyGesture? gesture = null, Action<TextBox>? inText = null) =>
+            new(header) { Command = new Forward(command, inText, focusedText), Gesture = gesture };
 
         var cmd = KeyModifiers.Meta;
         return
@@ -220,12 +232,12 @@ public partial class MainWindow : Window, IShell
                     Item("Undo", () => model.Current?.UndoCommand, new KeyGesture(Key.Z, cmd)),
                     Item("Redo", () => model.Current?.RedoCommand, new KeyGesture(Key.Z, cmd | KeyModifiers.Shift)),
                     new NativeMenuItemSeparator(),
-                    Item("Cut", () => model.Current?.CutCommand, new KeyGesture(Key.X, cmd)),
-                    Item("Copy", () => model.Current?.CopyCommand, new KeyGesture(Key.C, cmd)),
-                    Item("Paste", () => model.Current?.PasteCommand, new KeyGesture(Key.V, cmd)),
+                    Item("Cut", () => model.Current?.CutCommand, new KeyGesture(Key.X, cmd), t => t.Cut()),
+                    Item("Copy", () => model.Current?.CopyCommand, new KeyGesture(Key.C, cmd), t => t.Copy()),
+                    Item("Paste", () => model.Current?.PasteCommand, new KeyGesture(Key.V, cmd), t => t.Paste()),
                     Item("Duplicate", () => model.Current?.DuplicateCommand, new KeyGesture(Key.D, cmd)),
                     Item("Delete", () => model.Current?.DeleteCommand),
-                    Item("Select All", () => model.Current?.SelectAllCommand, new KeyGesture(Key.A, cmd)),
+                    Item("Select All", () => model.Current?.SelectAllCommand, new KeyGesture(Key.A, cmd), t => t.SelectAll()),
                     new NativeMenuItemSeparator(),
                     Item("Find…", () => model.Current?.OpenFindCommand, new KeyGesture(Key.F, cmd)),
                 ],
