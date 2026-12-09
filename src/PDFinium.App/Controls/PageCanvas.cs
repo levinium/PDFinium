@@ -648,6 +648,7 @@ public sealed class PageCanvas : Control
     private int _itemHandle;
     private PdfRect? _itemPreview;
     private PdfRect? _endsPreview;
+    private bool _pressToMove;
     private PdfRect _itemEndsStart;
     private PageItem? _editingLine;
     private bool _editingDraft;
@@ -682,14 +683,18 @@ public sealed class PageCanvas : Control
         }
 
         var items = LiveItems(doc, page).ToList();
-        return items.LastOrDefault(i => i.IsText && ToView(page, doc.Session.BoundsOf(i)).Inflate(2).Contains(p))
+        return items.LastOrDefault(i => i.IsText && ToView(page, doc.Session.BoundsOf(i)).Inflate(5).Contains(p))
             ?? items.Where(i => !i.IsText && ToView(page, doc.Session.BoundsOf(i)).Inflate(3).Contains(p))
                 .MinBy(i => doc.Session.BoundsOf(i).Width * doc.Session.BoundsOf(i).Height);
     }
 
     // Grips: 0-3 corners (top left, top right, bottom right, bottom left), 4 and 5 the left and
     // right edges, 8 and 9 the top and bottom edges, 6 and 7 a line's start and end.
-    private const int StartGrip = 6, EndGrip = 7;
+    private const int StartGrip = 6, EndGrip = 7, MoveGrip = 10;
+
+    /// <summary>On the edge of text rather than in its words: pressing there moves it instead of typing.</summary>
+    private bool OnTextBorder(DocumentViewModel doc, PageItem item, Point p) =>
+        item.IsText && !ToView(item.PageIndex, doc.Session.BoundsOf(item)).Deflate(1).Contains(p);
 
     /// <summary>
     /// The grips an item has: added text only gets wider or narrower, lines move by their ends,
@@ -704,19 +709,25 @@ public sealed class PageCanvas : Control
             return [(ViewPoint(page, e.Left, e.Bottom), StartGrip), (ViewPoint(page, e.Right, e.Top), EndGrip)];
         }
 
+        var bounds = ReferenceEquals(item, _selectedItem) && _itemPreview is { } preview ? preview : doc.Session.BoundsOf(item);
+        var r = ToView(page, bounds).Inflate(1.5);
+        if (item is AddedText)
+        {
+            var (left, right) = SideGrips(r);
+            return [(left, 4), (right, 5), (MoveGripAt(r), MoveGrip)];
+        }
+
+        if (item.IsText)
+        {
+            return [(MoveGripAt(r), MoveGrip)];
+        }
+
         if (!item.CanResize)
         {
             return [];
         }
 
-        var bounds = ReferenceEquals(item, _selectedItem) && _itemPreview is { } preview ? preview : doc.Session.BoundsOf(item);
-        var r = ToView(page, bounds).Inflate(1.5);
         var (cx, cy) = ((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
-        if (item is AddedText)
-        {
-            var (left, right) = SideGrips(r);
-            return [(left, 4), (right, 5)];
-        }
 
         if (IsRule(item))
         {
@@ -740,6 +751,31 @@ public sealed class PageCanvas : Control
         return (new Point(text.Left - gap, y), new Point(text.Right + gap, y));
     }
 
+    /// <summary>The move handle of text: just off its top-left corner, clear of the words and the width grips.</summary>
+    private static Point MoveGripAt(Rect text) => new(text.Left - 10, text.Top - 10);
+
+    private const double MoveGripSize = 14;
+
+    /// <summary>A small square with four arrows: drag it to move the text.</summary>
+    private static void DrawMoveGrip(DrawingContext context, Point at, IPen pen)
+    {
+        var half = MoveGripSize / 2;
+        context.DrawRectangle(Brushes.White, pen, new Rect(at.X - half, at.Y - half, MoveGripSize, MoveGripSize), 2, 2);
+        var arrow = new Pen(pen.Brush, 1);
+        var (x, y, a, h) = (at.X, at.Y, half - 3, 2.0);
+        context.DrawLine(arrow, new Point(x - a, y), new Point(x + a, y));
+        context.DrawLine(arrow, new Point(x, y - a), new Point(x, y + a));
+        foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+        {
+            var tip = new Point(x + dx * a, y + dy * a);
+            context.DrawLine(arrow, tip, new Point(tip.X - dx * h + dy * h, tip.Y - dy * h + dx * h));
+            context.DrawLine(arrow, tip, new Point(tip.X - dx * h - dy * h, tip.Y - dy * h - dx * h));
+        }
+    }
+
+    private static bool OnGrip(Point p, Point grip, int code) =>
+        Math.Abs(p.X - grip.X) <= (code == MoveGrip ? MoveGripSize / 2 + 1 : HandleSize) && Math.Abs(p.Y - grip.Y) <= (code == MoveGrip ? MoveGripSize / 2 + 1 : HandleSize);
+
     private static void DrawGrip(DrawingContext context, Point at, IPen pen)
     {
         var box = new Rect(at.X - HandleSize / 2, at.Y - HandleSize / 2, HandleSize, HandleSize);
@@ -760,7 +796,7 @@ public sealed class PageCanvas : Control
 
         foreach (var (grip, code) in Grips(doc, item))
         {
-            if (Math.Abs(p.X - grip.X) <= HandleSize && Math.Abs(p.Y - grip.Y) <= HandleSize)
+            if (OnGrip(p, grip, code))
             {
                 return code;
             }
@@ -774,6 +810,7 @@ public sealed class PageCanvas : Control
         0 or 2 => StandardCursorType.TopLeftCorner,
         1 or 3 => StandardCursorType.TopRightCorner,
         4 or 5 => StandardCursorType.SizeWestEast,
+        MoveGrip => StandardCursorType.SizeAll,
         8 or 9 => StandardCursorType.SizeNorthSouth,
         _ => StandardCursorType.Cross,
     };
@@ -844,9 +881,16 @@ public sealed class PageCanvas : Control
 
         if (IsEditingContent && _selectedItem is { } selected && _editingLine == null)
         {
-            foreach (var (grip, _) in Grips(doc, selected))
+            foreach (var (grip, code) in Grips(doc, selected))
             {
-                DrawGrip(context, grip, HoverLinePen);
+                if (code == MoveGrip)
+                {
+                    DrawMoveGrip(context, grip, HoverLinePen);
+                }
+                else
+                {
+                    DrawGrip(context, grip, HoverLinePen);
+                }
             }
         }
     }
@@ -1008,7 +1052,8 @@ public sealed class PageCanvas : Control
         _selectedItem = item;
         if (item != null)
         {
-            _itemHandle = handle ?? -1;
+            _itemHandle = handle is null or MoveGrip ? -1 : handle.Value;
+            _pressToMove = handle == MoveGrip || OnTextBorder(doc, item, p);
             _itemStart = doc.Session.BoundsOf(item);
             _itemEndsStart = item is AddedShape { IsLine: true } line ? doc.Session.EndsOf(line) : default;
             _dragPage = item.PageIndex;
@@ -1039,7 +1084,7 @@ public sealed class PageCanvas : Control
             doc.Session.MoveItem(item, bounds);
             _held.Add((item, _itemStart, bounds, doc.Session.ContentVersion));
         }
-        else if (!_dragMoved && item.IsText)
+        else if (!_dragMoved && item.IsText && !_pressToMove)
         {
             OpenTextEditor(doc, item, draft: false);
         }
@@ -1126,15 +1171,16 @@ public sealed class PageCanvas : Control
 
         var lineHeight = spare * (_lineEditor != null ? DocumentSession.AddedLineSpacing : TextBoxLayout.LineSpacing) * Scale;
         var r = editor.Bounds;
-        var (left, right) = SideGrips(new Rect(r.Left, r.Top, r.Width, Math.Max(lineHeight, r.Height - lineHeight)));
-        return [(left, -1), (right, 1)];
+        var text = new Rect(r.Left, r.Top, r.Width, Math.Max(lineHeight, r.Height - lineHeight));
+        var (left, right) = SideGrips(text);
+        return [(left, -1), (right, 1), (MoveGripAt(text), 0)];
     }
 
     private int? TypingGripAt(Point p)
     {
         foreach (var (grip, side) in TypingGrips())
         {
-            if (Math.Abs(p.X - grip.X) <= HandleSize && Math.Abs(p.Y - grip.Y) <= HandleSize)
+            if (OnGrip(p, grip, side == 0 ? MoveGrip : 4))
             {
                 return side;
             }
@@ -1145,13 +1191,23 @@ public sealed class PageCanvas : Control
 
     private void DrawTypingGrips(DrawingContext context)
     {
-        foreach (var (grip, _) in TypingGrips())
+        foreach (var (grip, side) in TypingGrips())
         {
-            DrawGrip(context, grip, HoverLinePen);
+            if (side == 0)
+            {
+                DrawMoveGrip(context, grip, HoverLinePen);
+            }
+            else
+            {
+                DrawGrip(context, grip, HoverLinePen);
+            }
         }
     }
 
-    /// <summary>Drags a side of the text being typed: the other side and the top stay put, and the words rewrap as it goes.</summary>
+    /// <summary>
+    /// Drags a side of the text being typed (the other side and the top stay put, and the words
+    /// rewrap as it goes), or its move handle (side 0) to move it.
+    /// </summary>
     private void DragTypingWidth(Point p)
     {
         if (TypingArea() is not { } area || PageRect(area.Page) is not { } pageRect)
@@ -1162,9 +1218,19 @@ public sealed class PageCanvas : Control
         var page = ToUser(area.Page, pageRect);
         var dx = (p.X - _dragStart.X) / Scale;
         var r = _typingStart;
-        var box = _typingSide < 0
-            ? r with { Left = Math.Clamp(r.Left + dx, page.Left, r.Right - 24) }
-            : r with { Right = Math.Clamp(r.Right + dx, r.Left + 24, page.Right) };
+        PdfRect box;
+        if (_typingSide == 0)
+        {
+            var left = Math.Clamp(r.Left + dx, page.Left, page.Right - r.Width);
+            var top = Math.Clamp(r.Top - (p.Y - _dragStart.Y) / Scale, page.Bottom + r.Height, page.Top);
+            box = new PdfRect(left, top - r.Height, left + r.Width, top);
+        }
+        else
+        {
+            box = _typingSide < 0
+                ? r with { Left = Math.Clamp(r.Left + dx, page.Left, r.Right - 24) }
+                : r with { Right = Math.Clamp(r.Right + dx, r.Left + 24, page.Right) };
+        }
         if (_boxDraft is { } draft && _boxEditor != null)
         {
             draft.Rect = box;
@@ -1593,7 +1659,9 @@ public sealed class PageCanvas : Control
     }
 
     private Comment? TextBoxAt(Point p) =>
-        TextBoxes().LastOrDefault(c => !ReferenceEquals(c, _boxTarget) && ToView(c.PageIndex, TextBoxLayout.Bounds(c)).Inflate(2).Contains(p));
+        TextBoxes().LastOrDefault(c => !ReferenceEquals(c, _boxTarget) && ToView(c.PageIndex, TextBoxLayout.Bounds(c)).Inflate(2).Contains(p))
+        ?? (Document?.SelectedComment is { IsTextBox: true } picked && !ReferenceEquals(picked, _boxTarget) && picked.PageIndex < _pageTops.Length
+            && Pages[picked.PageIndex].Geometry.Rotate == 0 && OnGrip(p, MoveGripAt(ToView(picked.PageIndex, TextBoxLayout.Bounds(picked)).Inflate(1)), MoveGrip) ? picked : null);
 
     /// <summary>
     /// Where a text box's first line starts on screen and which way its text runs: the top-left
@@ -1638,6 +1706,7 @@ public sealed class PageCanvas : Control
                     var gripPen = new Pen(MarkupSelectedPen.Brush, 1);
                     DrawGrip(context, leftGrip, gripPen);
                     DrawGrip(context, rightGrip, gripPen);
+                    DrawMoveGrip(context, MoveGripAt(outline), gripPen);
                 }
             }
         }
@@ -2705,9 +2774,9 @@ public sealed class PageCanvas : Control
     private void UpdateCursor(Point p)
     {
         var doc = Document!;
-        if (TypingGripAt(p) != null)
+        if (TypingGripAt(p) is { } typingGrip)
         {
-            Cursor = new Cursor(StandardCursorType.SizeWestEast);
+            Cursor = new Cursor(typingGrip == 0 ? StandardCursorType.SizeAll : StandardCursorType.SizeWestEast);
             return;
         }
 
@@ -2730,7 +2799,7 @@ public sealed class PageCanvas : Control
             }
 
             Cursor = grip is { } code ? new Cursor(GripCursor(code))
-                : hover is { IsText: true } ? new Cursor(StandardCursorType.Ibeam)
+                : hover is { IsText: true } && !OnTextBorder(doc, hover, p) ? new Cursor(StandardCursorType.Ibeam)
                 : hover != null ? new Cursor(StandardCursorType.SizeAll)
                 : Cursor.Default;
         }

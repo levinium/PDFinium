@@ -95,6 +95,7 @@
                     <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
                     <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
                     <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
+                    <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
                   </StackPanel>
 
                   <!-- Replies. -->

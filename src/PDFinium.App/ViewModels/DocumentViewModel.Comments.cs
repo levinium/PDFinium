@@ -70,11 +70,25 @@ public sealed partial class CommentThread : ObservableObject
     /// <summary>Sizes offered for a text box.</summary>
     public static IReadOnlyList<double> FontSizes { get; } = [8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48];
 
+    /// <summary>The full colour picker's colour for a text box or shape.</summary>
+    public Avalonia.Media.Color PickedColor
+    {
+        get => PageItemSettings.ToColor(Note.Color);
+        set
+        {
+            if (PageItemSettings.ToRgb(value) != Note.Color)
+            {
+                SetColor(PageItemSettings.ToRgb(value).ToString("X6"));
+            }
+        }
+    }
+
     /// <summary>Sets a text box's colour from a hex RRGGBB string.</summary>
     [RelayCommand]
     private void SetColor(string rgb)
     {
         Note.Color = Convert.ToUInt32(rgb, 16);
+        OnPropertyChanged(nameof(PickedColor));
         if (Note.IsTextBox)
         {
             _owner.TextBoxColor = Note.Color;

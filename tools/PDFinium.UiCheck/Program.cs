@@ -737,6 +737,38 @@ if (newText != null)
     Check(Math.Abs(textAfter.Width - (textBefore.Width - 80)) < 1 && Math.Abs(textAfter.Top - textBefore.Top) < 0.01 && Math.Abs(textAfter.Left - textBefore.Left) < 0.01 && wrapped > 1
         && Math.Abs(textAfter.Height - wrapped * 12 * 1.15) < 0.1,
         $"dragging added text's right edge narrows it and rewraps it under the same top ({textBefore.Width:0} to {textAfter.Width:0}pt, {wrapped} lines)");
+
+    // The move handle off its top-left corner moves it; pressing its border doesn't start typing.
+    var moveFrom = PagePoint(textAfter.Left, 792 - textAfter.Top);
+    moveFrom = new Point(moveFrom.X - 11.5, moveFrom.Y - 11.5);
+    DragTo(moveFrom, new Point(moveFrom.X + 30 * doc.Zoom * 96 / 72, moveFrom.Y));
+    Pump(600);
+    var moved = doc.Session.BoundsOf(newText);
+    Check(Math.Abs(moved.Left - (textAfter.Left + 30)) < 1 && Math.Abs(moved.Top - textAfter.Top) < 0.5 && !canvas.GetVisualChildren().OfType<TextBox>().Any(),
+        $"dragging the move handle of picked text moves it without starting to type ({textAfter.Left:0} to {moved.Left:0})");
+    var border = PagePoint(moved.Left, 792 - (moved.Top + moved.Bottom) / 2);
+    Click(new Point(border.X - 3, border.Y));
+    Pump();
+    Check(!canvas.GetVisualChildren().OfType<TextBox>().Any() && ReferenceEquals(doc.SelectedItem, newText), "clicking the border of text picks it without starting to type");
+
+    // The full colour picker sets any colour.
+    if (doc.ItemSettings is { } textSettings)
+    {
+        textSettings.PickedColor = Avalonia.Media.Color.FromRgb(0x80, 0x20, 0xA0);
+        Pump();
+        Check(doc.Session.StyleOf(newText).Color == 0x8020A0, $"the colour picker gives text any colour ({doc.Session.StyleOf(newText).Color:X6})");
+        var picker = window.GetVisualDescendants().OfType<ColorPicker>().FirstOrDefault(c => c.IsEffectivelyVisible);
+        if (picker != null)
+        {
+            Click(picker.TranslatePoint(new Point(picker.Bounds.Width / 2, picker.Bounds.Height / 2), window)!.Value);
+            Pump(400);
+            Shot("19c-colour-picker");
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
+        }
+
+        Check(picker != null, "the Properties panel has a full colour picker beside the swatches");
+    }
 }
 
 // An added line moves one end at a time.
@@ -776,13 +808,21 @@ Pump();
 window.KeyTextInput(" more");
 Pump();
 Shot("19b-typing-resize");
+
+// The move handle moves the text while typing, and typing carries on.
+var typingMove = PagePoint(60, 200);
+typingMove = new Point(typingMove.X - 11, typingMove.Y - 11);
+DragTo(typingMove, new Point(typingMove.X, typingMove.Y + 40 * viewScale));
+Pump();
+window.KeyTextInput("!");
+Pump();
 Click(PagePoint(500, 120));
 Pump(600);
 var drawnText = doc.Session.Added.OfType<PDFinium.Core.Text.AddedText>().LastOrDefault();
 var sizedBox = drawnText == null ? default : doc.Session.BoundsOf(drawnText);
-Check(drawnText != null && doc.Session.TextOf(drawnText) == "Drawn to size and it wraps more"
-    && Math.Abs(sizedBox.Left - 60) < 1 && Math.Abs(sizedBox.Top - 592) < 1 && Math.Abs(sizedBox.Width - 220) < 1.5,
-    $"page text takes the dragged width, and the side grip widens it while typing ({sizedBox.Width:0}pt wide, \"{(drawnText == null ? "" : doc.Session.TextOf(drawnText))}\")");
+Check(drawnText != null && doc.Session.TextOf(drawnText) == "Drawn to size and it wraps more!"
+    && Math.Abs(sizedBox.Left - 60) < 1 && Math.Abs(sizedBox.Top - 552) < 1 && Math.Abs(sizedBox.Width - 220) < 1.5,
+    $"page text takes the dragged width, the side grip widens it and the move handle moves it while typing ({sizedBox.Width:0}pt wide, \"{(drawnText == null ? "" : doc.Session.TextOf(drawnText))}\")");
 
 doc.SetToolCommand.Execute(EditorTool.AddText);
 DragTo(PagePoint(60, 280), PagePoint(200, 320));

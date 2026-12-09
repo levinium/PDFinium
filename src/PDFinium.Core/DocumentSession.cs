@@ -170,7 +170,7 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
     public void Record(object target, string property, object? oldValue, object? newValue, Action<object?> apply)
     {
         // Typing into one property of one field or comment merges into a single step.
-        var merge = property is nameof(FormField.Name) or nameof(FormField.Value) or nameof(FormField.Tooltip) or nameof(FormField.DefaultValue) or nameof(Comment.Text)
+        var merge = property is nameof(FormField.Name) or nameof(FormField.Value) or nameof(FormField.Tooltip) or nameof(FormField.DefaultValue) or nameof(Comment.Text) or nameof(Comment.Color)
             ? (target, property)
             : (object?)null;
         var description = target is Comment ? DescribeComment(property) : Describe(property);

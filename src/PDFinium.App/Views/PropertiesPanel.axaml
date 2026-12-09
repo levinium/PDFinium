@@ -54,6 +54,7 @@
               <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
               <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
               <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+              <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
           </StackPanel>
         </StackPanel>
 
@@ -67,6 +68,7 @@
               <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
               <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
               <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+              <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
             </StackPanel>
           </StackPanel>
           <StackPanel IsVisible="{Binding HasStroke}">
@@ -78,6 +80,7 @@
               <Button Classes="swatch" Background="#C62828" Command="{Binding SetStrokeCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
               <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetStrokeCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
               <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetStrokeCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+              <ColorPicker Classes="more" Color="{Binding PickedStroke, Mode=TwoWay}" ToolTip.Tip="More colours" />
             </StackPanel>
             <TextBlock Classes="label" Text="Line thickness (points)" />
             <NumericUpDown Value="{Binding StrokeWidth}" Minimum="0.1" Maximum="72" Increment="0.5" FormatString="0.##" Width="120" HorizontalAlignment="Left" />

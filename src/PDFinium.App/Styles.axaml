@@ -127,6 +127,17 @@
     <Setter Property="BorderBrush" Value="#3C7BD9" />
     <Setter Property="BorderThickness" Value="1" />
   </Style>
+  <!-- The full colour picker beside the swatches: spectrum, hue and hex, no transparency. -->
+  <Style Selector="ColorPicker.more">
+    <Setter Property="IsAlphaEnabled" Value="False" />
+    <Setter Property="IsAlphaVisible" Value="False" />
+    <Setter Property="IsColorPaletteVisible" Value="False" />
+    <Setter Property="IsAccentColorsVisible" Value="False" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="2,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
   <Style Selector="Button.swatch">
     <Setter Property="Width" Value="20" />
     <Setter Property="Height" Value="20" />

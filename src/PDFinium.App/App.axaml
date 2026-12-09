@@ -40,6 +40,7 @@
         <ColorPaletteResources x:Key="Dark" Accent="#E0656A" />
       </FluentTheme.Palettes>
     </FluentTheme>
+    <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml" />
     <StyleInclude Source="avares://PDFinium/Styles.axaml" />
   </Application.Styles>
 </Application>

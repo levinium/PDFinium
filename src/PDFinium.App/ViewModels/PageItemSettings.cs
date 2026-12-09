@@ -50,8 +50,8 @@ public sealed partial class PageItemSettings : ObservableObject
 
     public string Hint => Item switch
     {
-        TextLine => "Click the line to change its words. A new font or size draws the line again in the closest standard font; a new colour keeps its own font.",
-        AddedText => "Click the text to change its words. Drag its left or right edge (also while typing) to change the width it wraps to.",
+        TextLine => "Click the words to change them; drag the four-arrow handle or the edge to move the line. A new font or size draws the line again in the closest standard font; a new colour keeps its own font.",
+        AddedText => "Click the words to change them. Drag the four-arrow handle or the edge to move it, and the side grips to change the width it wraps to (also while typing).",
         AddedShape { IsLine: true } => "Drag it to move it, or drag an end to move just that end (hold Shift to keep it level, upright or at 45 degrees).",
         PageGraphic { IsAdded: false } g when Math.Min(g.Bounds.Width, g.Bounds.Height) < 4 => "Drag it to move it, or drag an end to make it longer or shorter.",
         PagePicture => "Drag the picture to move it and a corner to resize it (hold Shift to stretch it).",
@@ -107,6 +107,24 @@ public sealed partial class PageItemSettings : ObservableObject
     /// <summary>Text colour, or a graphic's fill.</summary>
     [RelayCommand]
     private void SetColor(string rgb) => Change(e => e with { Color = Convert.ToUInt32(rgb, 16) }, IsText ? "Change text colour" : "Change fill");
+
+    /// <summary>The full colour picker's colour: the text's, or a graphic's fill. Dragging through colours is one undo step.</summary>
+    public Avalonia.Media.Color PickedColor
+    {
+        get => ToColor(IsText ? Style.Color : Edit.Color ?? Graphic?.Fill ?? 0xFFFFFF);
+        set => Change(e => e with { Color = ToRgb(value) }, IsText ? "Change text colour" : "Change fill", "color");
+    }
+
+    /// <summary>The full colour picker's line colour.</summary>
+    public Avalonia.Media.Color PickedStroke
+    {
+        get => ToColor(Edit.Stroke ?? Graphic?.Stroke ?? 0);
+        set => Change(e => e with { Stroke = ToRgb(value) }, "Change line colour", "stroke");
+    }
+
+    internal static Avalonia.Media.Color ToColor(uint rgb) => Avalonia.Media.Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+
+    internal static uint ToRgb(Avalonia.Media.Color c) => ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
 
     [RelayCommand]
     private void SetStroke(string rgb) => Change(e => e with { Stroke = Convert.ToUInt32(rgb, 16) }, "Change line colour");
