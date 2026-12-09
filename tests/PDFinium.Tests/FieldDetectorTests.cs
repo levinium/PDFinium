@@ -55,6 +55,22 @@ public class FieldDetectorTests
     }
 
     [Fact]
+    public async Task A_separate_box_takes_the_heading_above_it_not_the_table_above_that()
+    {
+        // A two-row table, then a "Comments" heading line, then a one-cell box: the box is not
+        // part of the table, so its label is the heading, not the table's last row.
+        const string content =
+            "72 499.75 468 0.5 re f 72 475.75 468 0.5 re f 72 451.75 468 0.5 re f " +
+            "71.75 452 0.5 48 re f 251.75 452 0.5 48 re f 539.75 452 0.5 48 re f " +
+            "BT /F1 11 Tf 78 484 Td (Relationship) Tj ET BT /F1 11 Tf 78 460 Td (Phone) Tj ET " +
+            "BT /F1 11 Tf 72 428 Td (Comments) Tj ET " +
+            "72 419.75 468 0.5 re f 72 339.75 468 0.5 re f 71.75 340 0.5 80 re f 539.75 340 0.5 80 re f";
+        var result = await DetectAsync(SamplePdf.Create(content: _ => content));
+        Assert.Equal(["Relationship", "Phone", "Comments"], result.Fields.Select(f => f.Label));
+        Assert.True(result.Fields[2].Multiline);
+    }
+
+    [Fact]
     public async Task Rotated_pages_still_find_the_fields_upright()
     {
         // A landscape media box shown turned 90 degrees, its content drawn turned the other

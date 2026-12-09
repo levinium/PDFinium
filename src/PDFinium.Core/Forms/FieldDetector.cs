@@ -456,14 +456,26 @@ public static partial class FieldDetector
         }
     }
 
-    /// <summary>For an empty table cell: the row's heading cell and the column's heading cell.</summary>
+    /// <summary>
+    /// For an empty table cell: the row's heading and the column's heading, found by walking
+    /// left and up through cells that touch. A separate box nearby is not part of the table,
+    /// so it never lends its heading.
+    /// </summary>
     private static string TableLabel(Cell cell, List<Cell> cells)
     {
-        var r = cell.Rect;
-        var row = cells.Where(c => c.Words.Count > 0 && c.Rect.Right <= r.X + Tol && Math.Abs(c.Rect.CenterY - r.CenterY) < r.Height / 2)
-            .OrderByDescending(c => c.Rect.Right).FirstOrDefault();
-        var col = cells.Where(c => c.Words.Count > 0 && c.Rect.Bottom <= r.Y + Tol && Math.Abs(c.Rect.CenterX - r.CenterX) < r.Width / 2)
-            .OrderByDescending(c => c.Rect.Bottom).FirstOrDefault();
+        Cell? Walk(Func<Cell, Cell?> next)
+        {
+            var cur = next(cell);
+            for (var guard = 0; cur != null && cur.Words.Count == 0 && guard < 200; guard++)
+            {
+                cur = next(cur);
+            }
+
+            return cur is { Words.Count: > 0 } ? cur : null;
+        }
+
+        var row = Walk(c => cells.FirstOrDefault(o => Math.Abs(o.Rect.Right - c.Rect.X) <= Tol && o.Rect.Y < c.Rect.CenterY && o.Rect.Bottom > c.Rect.CenterY));
+        var col = Walk(c => cells.FirstOrDefault(o => Math.Abs(o.Rect.Bottom - c.Rect.Y) <= Tol && o.Rect.X < c.Rect.CenterX && o.Rect.Right > c.Rect.CenterX));
         var parts = new[] { row, col }.Where(c => c != null).Select(c => Join(c!.Words)).Where(t => t.Length > 0);
         return Clean(string.Join(" ", parts));
     }
