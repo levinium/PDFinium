@@ -38,7 +38,29 @@ public sealed class PdfSource : IDisposable
     public bool XrefIsTable =>
         XrefOffset > 0 && XrefOffset < Bytes.Length - 4 && Encoding.ASCII.GetString(Bytes, (int)XrefOffset, 4) == "xref";
 
-    public long XrefOffset => _doc.Structure.XrefOffset;
+    /// <summary>
+    /// Where the newest cross-reference section starts: the number after the file's last
+    /// startxref. PdfPig's own value can be an older section's once a file has been updated
+    /// incrementally, and chaining a new update to that would drop the updates in between.
+    /// </summary>
+    public long XrefOffset => _xrefOffset ??= LastStartXref() ?? _doc.Structure.XrefOffset;
+
+    private long? _xrefOffset;
+
+    private long? LastStartXref()
+    {
+        var tailStart = Math.Max(0, Bytes.Length - 2048);
+        var tail = Encoding.ASCII.GetString(Bytes, tailStart, Bytes.Length - tailStart);
+        var at = tail.LastIndexOf("startxref", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return null;
+        }
+
+        var digits = new string(tail[(at + 9)..].TrimStart().TakeWhile(char.IsDigit).ToArray());
+        return long.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var offset)
+            && offset > 0 && offset < Bytes.Length ? offset : null;
+    }
 
     public IndirectReference RootReference => Trailer.Root;
 
