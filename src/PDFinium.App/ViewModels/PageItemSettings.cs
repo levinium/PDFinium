@@ -129,6 +129,26 @@ public sealed partial class PageItemSettings : ObservableObject
     [RelayCommand]
     private void SetStroke(string rgb) => Change(e => e with { Stroke = Convert.ToUInt32(rgb, 16) }, "Change line colour");
 
+    [RelayCommand(CanExecute = nameof(CanBringToFront))]
+    private Task BringToFront() => _session.ArrangeAsync(Item, Arrange.Front);
+
+    [RelayCommand(CanExecute = nameof(CanBringForward))]
+    private Task BringForward() => _session.ArrangeAsync(Item, Arrange.Forward);
+
+    [RelayCommand(CanExecute = nameof(CanSendBackward))]
+    private Task SendBackward() => _session.ArrangeAsync(Item, Arrange.Backward);
+
+    [RelayCommand(CanExecute = nameof(CanSendToBack))]
+    private Task SendToBack() => _session.ArrangeAsync(Item, Arrange.Back);
+
+    private bool CanBringToFront() => _session.CanArrange(Item, Arrange.Front);
+
+    private bool CanBringForward() => _session.CanArrange(Item, Arrange.Forward);
+
+    private bool CanSendBackward() => _session.CanArrange(Item, Arrange.Backward);
+
+    private bool CanSendToBack() => _session.CanArrange(Item, Arrange.Back);
+
     [RelayCommand]
     private void TurnLeft() => _session.Turn(Item, 1);
 
@@ -151,5 +171,12 @@ public sealed partial class PageItemSettings : ObservableObject
         _session.Edit(Item, change, description, merge == null ? null : (Item, merge));
 
     /// <summary>The item changed (an edit, an undo): every value may differ.</summary>
-    public void Refresh() => OnPropertyChanged(string.Empty);
+    public void Refresh()
+    {
+        OnPropertyChanged(string.Empty);
+        BringToFrontCommand.NotifyCanExecuteChanged();
+        BringForwardCommand.NotifyCanExecuteChanged();
+        SendBackwardCommand.NotifyCanExecuteChanged();
+        SendToBackCommand.NotifyCanExecuteChanged();
+    }
 }

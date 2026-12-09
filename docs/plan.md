@@ -157,6 +157,8 @@ each lands:
 - [ ] Paragraphs: several lines edited as one block that rewraps
 - [ ] Keep the file's own embedded font when it has every letter typed
 - [x] Add new text, pictures and shapes as page content (not comments)
+- [x] Arrange: bring to front, bring forward, send backward, send to back (page content)
+- [ ] Arrange comments (text boxes, shapes, pictures) in front of or behind each other
 - [ ] Added shapes: a "no fill" choice, dashed lines
 - [ ] Rotated text and text inside nested content (Form XObjects)
 

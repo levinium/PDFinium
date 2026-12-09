@@ -241,6 +241,82 @@ public sealed partial class DocumentSession
         Edit(item, e => e with { Bounds = bounds }, resized ? "Resize" : "Move");
     }
 
+    /// <summary>Added items start in front of the file's own content, in the order they were added.</summary>
+    private const double AddedLayers = 1e6;
+
+    /// <summary>Where an item is drawn among the others on its page; higher is in front.</summary>
+    public double LayerOf(PageItem item) =>
+        EditOf(item).Layer ?? (item.IsAdded ? AddedLayers + _added.IndexOf(item) : item.Objects.Count > 0 ? item.Objects.Min() : 0);
+
+    /// <summary>
+    /// Moves an item in front of or behind the others on its page. Forward and backward step past
+    /// the next item that overlaps it (the next one at all if none does); front and back go past
+    /// every item. Returns false when it is already there.
+    /// </summary>
+    public async Task<bool> ArrangeAsync(PageItem item, Arrange step)
+    {
+        if (ArrangedLayer(await PageItemsAsync(item.PageIndex), item, step) is not { } layer)
+        {
+            return false;
+        }
+
+        Edit(item, e => e with { Layer = layer }, step switch
+        {
+            Arrange.Front => "Bring to front",
+            Arrange.Forward => "Bring forward",
+            Arrange.Backward => "Send backward",
+            _ => "Send to back",
+        });
+        return true;
+    }
+
+    /// <summary>Whether <see cref="ArrangeAsync"/> would move the item (true while the page's items are still being read).</summary>
+    public bool CanArrange(PageItem item, Arrange step) =>
+        !_items.TryGetValue(item.PageIndex, out var read) || !read.IsCompletedSuccessfully || ArrangedLayer(read.Result, item, step) != null;
+
+    private double? ArrangedLayer(List<PageItem> fileItems, PageItem item, Arrange step)
+    {
+        var page = item.PageIndex;
+        var others = fileItems.Concat(AddedOn(page))
+            .Where(i => !ReferenceEquals(i, item) && !EditOf(i).Deleted)
+            .Select(i => (Item: i, Key: LayerOf(i)))
+            .OrderBy(x => x.Key)
+            .ToList();
+        var mine = LayerOf(item);
+        var bounds = BoundsOf(item);
+        bool Overlaps(PageItem i) => BoundsOf(i) is var b && b.Left < bounds.Right && bounds.Left < b.Right && b.Bottom < bounds.Top && bounds.Bottom < b.Top;
+        double? key = null;
+        switch (step)
+        {
+            case Arrange.Front when others.Any(o => o.Key >= mine):
+                key = others[^1].Key + 1;
+                break;
+            case Arrange.Back when others.Any(o => o.Key <= mine):
+                key = others[0].Key - 0.5;
+                break;
+            case Arrange.Forward:
+                var above = others.Where(o => o.Key > mine).ToList();
+                if ((above.FirstOrDefault(o => Overlaps(o.Item)) is { Item: not null } next ? next : above.FirstOrDefault()) is { Item: not null } passed)
+                {
+                    var after = others.FirstOrDefault(o => o.Key > passed.Key);
+                    key = after.Item != null ? (passed.Key + after.Key) / 2 : passed.Key + 1;
+                }
+
+                break;
+            case Arrange.Backward:
+                var below = others.Where(o => o.Key < mine).Reverse().ToList();
+                if ((below.FirstOrDefault(o => Overlaps(o.Item)) is { Item: not null } prev ? prev : below.FirstOrDefault()) is { Item: not null } under)
+                {
+                    var before = others.LastOrDefault(o => o.Key < under.Key);
+                    key = before.Item != null ? (under.Key + before.Key) / 2 : under.Key - 0.5;
+                }
+
+                break;
+        }
+
+        return key;
+    }
+
     /// <summary>Puts an added line's ends somewhere new.</summary>
     public void MoveEnds(AddedShape line, PdfRect ends, string description = "Move end") =>
         Edit(line, e => e with { Ends = ends }, description);
@@ -270,7 +346,7 @@ public sealed partial class DocumentSession
 
     private PageObjectEdit ObjectEdit(PageItem item, ItemEdit edit)
     {
-        var result = new PageObjectEdit(item.PageIndex, item.Objects) { Remove = edit.Deleted };
+        var result = new PageObjectEdit(item.PageIndex, item.Objects) { Remove = edit.Deleted, Layer = edit.Layer ?? (item.IsAdded ? LayerOf(item) : null) };
         if (edit.Deleted)
         {
             return result;
@@ -446,7 +522,7 @@ public sealed partial class DocumentSession
     }
 
     /// <summary>Redraws the pages from the file with the edits made.</summary>
-    private async Task ShowContentAsync()
+    internal async Task ShowContentAsync()
     {
         var version = ++ContentVersion;
         await Pdfium.ReloadAsync(_source.Bytes, ObjectEdits());

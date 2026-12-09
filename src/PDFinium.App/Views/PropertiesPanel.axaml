@@ -87,8 +87,14 @@
           </StackPanel>
         </StackPanel>
 
+        <TextBlock Classes="section" Text="Arrange" />
+        <WrapPanel>
+          <Button Content="Bring to front" Command="{Binding BringToFrontCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of everything on the page (Ctrl+Shift+], Cmd on a Mac)" />
+          <Button Content="Bring forward" Command="{Binding BringForwardCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of the next thing it overlaps (Ctrl+], Cmd on a Mac)" />
+          <Button Content="Send backward" Command="{Binding SendBackwardCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind the next thing it overlaps (Ctrl+[, Cmd on a Mac)" />
+          <Button Content="Send to back" Command="{Binding SendToBackCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind everything on the page (Ctrl+Shift+[, Cmd on a Mac)" />
+        </WrapPanel>
         <StackPanel IsVisible="{Binding CanTurn}">
-          <TextBlock Classes="section" Text="Arrange" />
           <WrapPanel>
             <Button Content="Rotate left" Command="{Binding TurnLeftCommand}" Margin="0,0,6,6" />
             <Button Content="Rotate right" Command="{Binding TurnRightCommand}" Margin="0,0,6,6" />

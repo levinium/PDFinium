@@ -118,6 +118,12 @@ public sealed record ItemEdit
 
     public PdfRect? PictureAt { get; init; }
 
+    /// <summary>
+    /// Where the item is drawn among the others on its page: a key compared with the other items'
+    /// keys (an item of the file's own is keyed by its first object's index). Higher is in front.
+    /// </summary>
+    public double? Layer { get; init; }
+
     /// <summary>Added lines and arrows: where their two ends are now.</summary>
     public PdfRect? Ends { get; init; }
 

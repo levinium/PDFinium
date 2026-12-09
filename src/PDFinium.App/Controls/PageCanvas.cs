@@ -3281,6 +3281,17 @@ public sealed class PageCanvas : Control
                 case Key.Delete or Key.Back:
                     DeleteSelectedItem(doc);
                     break;
+                case Key.OemCloseBrackets or Key.OemOpenBrackets when e.KeyModifiers.HasFlag(PlatformKeys.Command) && doc.ItemSettings is { } layered:
+                    var shifted = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+                    var command = e.Key == Key.OemCloseBrackets
+                        ? shifted ? layered.BringToFrontCommand : layered.BringForwardCommand
+                        : shifted ? layered.SendToBackCommand : layered.SendBackwardCommand;
+                    if (command.CanExecute(null))
+                    {
+                        command.Execute(null);
+                    }
+
+                    break;
                 case Key.Left or Key.Right or Key.Up or Key.Down:
                     NudgeSelectedItem(doc, e.Key switch { Key.Left => -nudge, Key.Right => nudge, _ => 0 }, e.Key switch { Key.Up => nudge, Key.Down => -nudge, _ => 0 });
                     break;

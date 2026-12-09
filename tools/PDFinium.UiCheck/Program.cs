@@ -624,6 +624,9 @@ var photo = ImageLoader.Load(jpegPath);
 Check(photo is { Width: 200, Height: 100, Jpeg: not null, Rgba: null }, "a JPEG is kept as it is, not decoded");
 var loaded = ImageLoader.Load(picturePath);
 Check(loaded is { Width: 200, Height: 100, Rgba: not null, HasAlpha: true }, "a PNG loads as pixels with its transparency");
+// Red and blue differ here: Skia decodes to RGBA on a Mac and BGRA on Windows, and a swap must show.
+var probe = loaded.Rgba == null ? (0, 0, 0) : (loaded.Rgba[(80 * 200 + 150) * 4], loaded.Rgba[(80 * 200 + 150) * 4 + 1], loaded.Rgba[(80 * 200 + 150) * 4 + 2]);
+Check(probe == (190, 90, 120), $"a PNG's pixels keep red and blue apart on every platform ({probe})");
 WaitTask(model.InsertImageAsync(picturePath));
 Pump();
 var picture = doc.Session.Comments.LastOrDefault(c => c.IsImage);
@@ -839,6 +842,27 @@ Pump();
 var drawnComment = doc.Session.Comments.LastOrDefault(c => c.IsTextBox);
 Check(drawnComment is { Text: "Comment box drawn wider" } && Math.Abs(drawnComment.Rect.Left - 60) < 1 && Math.Abs(drawnComment.Rect.Right - 260) < 1.5,
     $"a text box comment takes the dragged size, and widens while typing ({drawnComment?.Rect.Left:0} to {drawnComment?.Rect.Right:0}, \"{drawnComment?.Text}\")");
+
+// Arrange: the filled box goes behind everything, then back in front with Ctrl+Shift+].
+if (newBox != null)
+{
+    doc.SetToolCommand.Execute(EditorTool.EditContent);
+    doc.SelectedItem = newBox;
+    Pump();
+    var layered = doc.ItemSettings!;
+    var startLayer = doc.Session.LayerOf(newBox);
+    var canBack = layered.SendToBackCommand.CanExecute(null);
+    layered.SendToBackCommand.Execute(null);
+    Pump(600);
+    var others = doc.Session.AddedOn(0).Where(a => !ReferenceEquals(a, newBox)).Select(doc.Session.LayerOf).ToList();
+    Check(canBack && doc.Session.LayerOf(newBox) < startLayer && others.All(l => l > doc.Session.LayerOf(newBox)) && !doc.ItemSettings!.SendToBackCommand.CanExecute(null),
+        $"Send to back puts the box behind the rest, and then can't go further ({startLayer:0} to {doc.Session.LayerOf(newBox):0.#})");
+    canvas.Focus();
+    window.KeyPress(Key.OemCloseBrackets, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.BracketRight, null);
+    Pump(600);
+    Check(others.All(l => l < doc.Session.LayerOf(newBox)) && !doc.ItemSettings!.BringToFrontCommand.CanExecute(null),
+        $"Ctrl+Shift+] brings it to the front ({doc.Session.LayerOf(newBox):0.#})");
+}
 
 Shot("19-add-to-page");
 doc.SetToolCommand.Execute(EditorTool.Select);

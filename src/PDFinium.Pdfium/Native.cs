@@ -290,6 +290,9 @@ internal static partial class Native
     public static partial void FPDFPage_InsertObject(nint page, nint pageObject);
 
     [LibraryImport(Lib)]
+    public static partial int FPDFPage_InsertObjectAtIndex(nint page, nint pageObject, nuint index);
+
+    [LibraryImport(Lib)]
     [return: MarshalAs(UnmanagedType.I4)]
     public static partial int FPDFPage_RemoveObject(nint page, nint pageObject);
 

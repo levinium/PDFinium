@@ -102,6 +102,14 @@ public sealed record PageObjectEdit(int PageIndex, IReadOnlyList<int> Objects)
     /// <summary>The objects are taken away and the new content below drawn instead.</summary>
     public bool Replace { get; init; }
 
+    /// <summary>
+    /// Where the objects (and any new content) go in the page's drawing order, compared with the
+    /// indexes of the page's other objects: 2.5 draws them after object 2 and before object 3.
+    /// Null keeps them where they are; new content then takes the place of what it replaces, or
+    /// goes in front of everything if it replaces nothing.
+    /// </summary>
+    public double? Layer { get; init; }
+
     public IReadOnlyList<NewText> Texts { get; init; } = [];
 
     public NewPicture? Picture { get; init; }
@@ -333,11 +341,19 @@ public sealed partial class PdfiumDocument
                 // Find every object first: removing one shifts the indexes of those after it.
                 var count = Native.FPDFPage_CountObjects(page);
                 nint ObjectAt(int i) => i >= 0 && i < count ? Native.FPDFPage_GetObject(page, i) : 0;
+                var indexOf = new Dictionary<nint, int>();
+                for (var i = 0; i < count; i++)
+                {
+                    indexOf[Native.FPDFPage_GetObject(page, i)] = i;
+                }
+
                 var old = new List<nint>();
                 var changed = new List<(nint Obj, PageObjectEdit Edit)>();
+                var place = new List<(nint Obj, double Key)>();
+                var front = count;
                 foreach (var edit in onPage)
                 {
-                    var objects = edit.Objects.Select(ObjectAt).Where(o => o != 0);
+                    var objects = edit.Objects.Select(ObjectAt).Where(o => o != 0).ToList();
                     if (edit.Remove || edit.Replace)
                     {
                         old.AddRange(objects);
@@ -345,8 +361,15 @@ public sealed partial class PdfiumDocument
                     else
                     {
                         changed.AddRange(objects.Select(o => (o, edit)));
+                        if (edit.Layer is { } layer)
+                        {
+                            place.AddRange(objects.Select(o => (o, layer)));
+                        }
                     }
                 }
+
+                // New content goes where it was asked to, else where what it replaces was, else in front.
+                double KeyOf(PageObjectEdit e) => e.Layer ?? (e.Objects.Count > 0 ? e.Objects.Min() : front++);
 
                 foreach (var (obj, edit) in changed)
                 {
@@ -372,34 +395,35 @@ public sealed partial class PdfiumDocument
                     }
                 }
 
-                foreach (var picture in onPage.Where(e => !e.Remove).Select(e => e.Picture).OfType<NewPicture>())
+                foreach (var edit in onPage.Where(e => !e.Remove && (e.Picture != null || e.Paths.Count > 0 || e.Texts.Count > 0)))
                 {
-                    if (NewImage(doc, picture) is var image && image != 0)
+                    var key = KeyOf(edit);
+                    if (edit.Picture is { } picture && NewImage(doc, picture) is var image && image != 0)
                     {
-                        Native.FPDFPage_InsertObject(page, image);
-                    }
-                }
-
-                foreach (var path in onPage.Where(e => !e.Remove).SelectMany(e => e.Paths))
-                {
-                    if (NewPathObject(path) is var drawn && drawn != 0)
-                    {
-                        Native.FPDFPage_InsertObject(page, drawn);
-                    }
-                }
-
-                foreach (var r in onPage.Where(e => !e.Remove).SelectMany(e => e.Texts).Where(t => t.Text.Length > 0))
-                {
-                    var text = Native.FPDFPageObj_NewTextObj(doc, r.FontName, (float)r.Size);
-                    if (text == 0)
-                    {
-                        continue;
+                        place.Add((image, key));
                     }
 
-                    Native.FPDFText_SetText(text, r.Text);
-                    Native.FPDFPageObj_SetFillColor(text, (r.Color >> 16) & 0xFF, (r.Color >> 8) & 0xFF, r.Color & 0xFF, 255);
-                    Native.FPDFPageObj_Transform(text, 1, 0, 0, 1, r.X, r.Y);
-                    Native.FPDFPage_InsertObject(page, text);
+                    foreach (var path in edit.Paths)
+                    {
+                        if (NewPathObject(path) is var drawn && drawn != 0)
+                        {
+                            place.Add((drawn, key));
+                        }
+                    }
+
+                    foreach (var r in edit.Texts.Where(t => t.Text.Length > 0))
+                    {
+                        var text = Native.FPDFPageObj_NewTextObj(doc, r.FontName, (float)r.Size);
+                        if (text == 0)
+                        {
+                            continue;
+                        }
+
+                        Native.FPDFText_SetText(text, r.Text);
+                        Native.FPDFPageObj_SetFillColor(text, (r.Color >> 16) & 0xFF, (r.Color >> 8) & 0xFF, r.Color & 0xFF, 255);
+                        Native.FPDFPageObj_Transform(text, 1, 0, 0, 1, r.X, r.Y);
+                        place.Add((text, key));
+                    }
                 }
 
                 foreach (var obj in old.Distinct())
@@ -407,6 +431,34 @@ public sealed partial class PdfiumDocument
                     if (Native.FPDFPage_RemoveObject(page, obj) != 0)
                     {
                         Native.FPDFPageObj_Destroy(obj);
+                    }
+                }
+
+                // Objects moving in the order come off the page, then everything to place goes in
+                // by key: after every object keyed at or below it, so equal keys keep their order.
+                var moving = place.Where(p => indexOf.ContainsKey(p.Obj)).Select(p => p.Obj).ToHashSet();
+                foreach (var obj in moving)
+                {
+                    Native.FPDFPage_RemoveObject(page, obj);
+                }
+
+                var keys = new List<double>();
+                for (var i = 0; i < Native.FPDFPage_CountObjects(page); i++)
+                {
+                    keys.Add(indexOf.TryGetValue(Native.FPDFPage_GetObject(page, i), out var index) ? index : double.MaxValue);
+                }
+
+                foreach (var (obj, key) in place.Select((p, order) => (p, order)).OrderBy(x => x.p.Key).ThenBy(x => x.order).Select(x => x.p))
+                {
+                    var at = keys.FindLastIndex(k => k <= key) + 1;
+                    if (Native.FPDFPage_InsertObjectAtIndex(page, obj, (nuint)at) != 0)
+                    {
+                        keys.Insert(at, key);
+                    }
+                    else
+                    {
+                        Native.FPDFPage_InsertObject(page, obj);
+                        keys.Add(double.MaxValue);
                     }
                 }
 

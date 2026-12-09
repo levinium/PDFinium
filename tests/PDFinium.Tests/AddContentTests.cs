@@ -29,7 +29,9 @@ public class AddContentTests
                 Assert.Equal(600, bounds.Top, 0.01);
                 Assert.Equal(600 - 2 * 14 * 1.15, bounds.Bottom, 0.01);
 
-                var rgba = Enumerable.Range(0, 16).Select(i => (byte)(i % 4 == 3 ? 255 : 200)).ToArray();
+                // Red and blue differ, so a swapped byte order (Skia's native order is RGBA on a
+                // Mac, BGRA on Windows) shows up as a wrong colour instead of passing unseen.
+                var rgba = Enumerable.Range(0, 4).SelectMany(_ => new byte[] { 0xC0, 0x30, 0x20, 0xFF }).ToArray();
                 doc.AddPicture(0, new ImageData(2, 2, rgba, null), new PdfRect(300, 300, 400, 400));
                 doc.AddShape(0, CommentKind.Rectangle, new PdfRect(72, 200, 172, 250), 0x000000, 2);
                 var arrow = doc.AddShape(0, CommentKind.Arrow, new PdfRect(300, 100, 450, 150), 0xC62828, 1.5);
@@ -61,6 +63,12 @@ public class AddContentTests
                 Assert.Equal(72, box.Bounds.Left, 1.5);
                 Assert.Equal(172, box.Bounds.Right, 1.5);
                 Assert.Equal(2, graphics.Count(g => g.Stroke == 0xC62828)); // the arrow's line and its head
+
+                // The picture draws in its own colour: PDFium renders BGRA, page origin at the top.
+                var pixels = new byte[612 * 792 * 4];
+                await doc.Pdfium.RenderAsync(0, 612, 792, pixels, 612 * 4, TestContext.Current.CancellationToken);
+                var at = ((792 - 350) * 612 + 350) * 4;
+                Assert.Equal((0xC0, 0x30, 0x20), (pixels[at + 2] / 8 * 8, pixels[at + 1] / 8 * 8, pixels[at] / 8 * 8));
             }
         }
         finally
