@@ -149,6 +149,21 @@ public sealed record TextLine(
 {
     public override bool CanResize => false;
 
+    /// <summary>The name of the file's own font it is drawn in.</summary>
+    public string OwnFont { get; init; } = "";
+
+    /// <summary>
+    /// How far each character advances in that font at size 1: the characters drawn in it on this
+    /// page, so the font is known to have them (an embedded font often has no others).
+    /// </summary>
+    public IReadOnlyDictionary<char, double> Advances { get; init; } = new Dictionary<char, double>();
+
+    /// <summary>Whether its own font has every character of <paramref name="text"/>.</summary>
+    public bool FontHas(string text) => Advances.Count > 0 && text.All(c => c == '\n' || Advances.ContainsKey(c));
+
+    /// <summary>The width of <paramref name="text"/> in its own font at <paramref name="size"/>.</summary>
+    public double MeasureOwn(string text, double size) => text.Sum(c => Advances.GetValueOrDefault(c)) * size;
+
     /// <summary>The standard PDF font the edited words are drawn in.</summary>
     public string StandardFont => FontName(Family, Bold, Italic);
 
@@ -176,13 +191,30 @@ public sealed record TextLine(
     /// </summary>
     public static List<TextLine> Group(int pageIndex, IReadOnlyList<TextRun> runs)
     {
+        // Every character drawn in each font on the page, with how far it advances.
+        var advances = new Dictionary<string, Dictionary<char, double>>();
+        foreach (var run in runs)
+        {
+            if (!advances.TryGetValue(run.FontName, out var known))
+            {
+                advances[run.FontName] = known = [];
+            }
+
+            foreach (var (c, width) in run.Advances)
+            {
+                known.TryAdd(c, width);
+            }
+        }
+
+        TextLine Line(List<TextRun> current) => Make(pageIndex, current) with { OwnFont = current[0].FontName, Advances = advances[current[0].FontName] };
+
         var lines = new List<TextLine>();
         List<TextRun> current = [];
         foreach (var run in runs.Where(r => r.Upright && r.RenderMode == 0 && r.Size > 0.5 && r.Text.Trim().Length > 0))
         {
             if (current.Count > 0 && !Continues(current[^1], run))
             {
-                lines.Add(Make(pageIndex, current));
+                lines.Add(Line(current));
                 current = [];
             }
 
@@ -191,7 +223,7 @@ public sealed record TextLine(
 
         if (current.Count > 0)
         {
-            lines.Add(Make(pageIndex, current));
+            lines.Add(Line(current));
         }
 
         return lines;
@@ -274,7 +306,7 @@ public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, Pd
     private static bool Follows(List<TextLine> run, TextLine next)
     {
         var first = run[0];
-        if (next.Family != first.Family || next.Bold != first.Bold || next.Italic != first.Italic || next.Color != first.Color
+        if (next.OwnFont != first.OwnFont || next.Family != first.Family || next.Bold != first.Bold || next.Italic != first.Italic || next.Color != first.Color
             || Math.Abs(next.Size - first.Size) > 0.05 * first.Size || Math.Abs(next.X - first.X) > 0.5 * first.Size)
         {
             return false;

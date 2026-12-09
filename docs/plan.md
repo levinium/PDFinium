@@ -154,8 +154,8 @@ each lands:
 - [x] Existing lines, boxes and fills: recolour, change line thickness, rotate, flip
 - [x] Text: move, delete
 - [x] Text: change font, size, colour, bold, italic
-- [x] Paragraphs: several lines edited as one block that rewraps (moving keeps the file's font; new words, font, size or width redraw it in the closest standard font; the caret goes where the words were clicked)
-- [ ] Keep the file's own embedded font when it has every letter typed
+- [x] Paragraphs: several lines edited as one block that rewraps (the caret goes where the words were clicked)
+- [x] Keep the file's own embedded font when it has every letter typed (letters already drawn in that font on the page; measured with its own widths)
 - [x] Add new text, pictures and shapes as page content (not comments)
 - [x] Arrange: bring to front, bring forward, send backward, send to back (page content)
 - [ ] Arrange comments (text boxes, shapes, pictures) in front of or behind each other

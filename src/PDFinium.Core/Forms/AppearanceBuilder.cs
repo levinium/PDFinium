@@ -172,7 +172,11 @@ public static class AppearanceBuilder
         return Math.Max(4, size);
     }
 
-    public static List<string> Wrap(FieldFont font, string text, double size, double width)
+    public static List<string> Wrap(FieldFont font, string text, double size, double width) =>
+        Wrap(t => FontMetrics.Measure(font, t, size), text, width);
+
+    /// <summary>Words wrapped to <paramref name="width"/> as <paramref name="measure"/> measures them; a newline always breaks.</summary>
+    public static List<string> Wrap(Func<string, double> measure, string text, double width)
     {
         var lines = new List<string>();
         foreach (var paragraph in text.Replace("\r\n", "\n").Split('\n'))
@@ -181,7 +185,7 @@ public static class AppearanceBuilder
             foreach (var word in paragraph.Split(' '))
             {
                 var candidate = line.Length == 0 ? word : line + " " + word;
-                if (line.Length > 0 && FontMetrics.Measure(font, candidate, size) > width)
+                if (line.Length > 0 && measure(candidate) > width)
                 {
                     lines.Add(line.ToString());
                     line.Clear().Append(word);

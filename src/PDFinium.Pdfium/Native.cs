@@ -279,6 +279,15 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     public static partial nint FPDFPageObj_NewTextObj(nint document, string font, float size);
 
+    /// <summary>A text object in a font the document already has.</summary>
+    [LibraryImport(Lib)]
+    public static partial nint FPDFPageObj_CreateTextObj(nint document, nint font, float size);
+
+    /// <summary>How far a character (by its Unicode value) advances, at <paramref name="size"/>.</summary>
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFFont_GetGlyphWidth(nint font, uint glyph, float size, out float width);
+
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.I4)]
     public static partial int FPDFText_SetText(nint textObject, string text);

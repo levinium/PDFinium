@@ -75,6 +75,22 @@ public sealed partial class DocumentSession
     }
 
     /// <summary>
+    /// The file's own line of text whose font draws an item's words: a line or paragraph whose
+    /// font, weight and slant are unchanged, and whose font has every character it shows now.
+    /// </summary>
+    public TextLine? OwnFontOf(PageItem item)
+    {
+        var line = item as TextLine ?? (item as TextParagraph)?.First;
+        var e = EditOf(item);
+        return line != null && (e.Family ?? line.Family) == line.Family && (e.Bold ?? line.Bold) == line.Bold
+            && (e.Italic ?? line.Italic) == line.Italic && line.FontHas(TextOf(item)) ? line : null;
+    }
+
+    /// <summary>How wide words are when an item draws them at <paramref name="size"/>: in its own font if it keeps it.</summary>
+    public double Measure(PageItem item, string text, double size) =>
+        OwnFontOf(item) is { } own ? own.MeasureOwn(text, size) : FontMetrics.Measure(StyleOf(item).Family, text, size);
+
+    /// <summary>
     /// Wrapping text's lines: wrapped to its width (or to the width of <paramref name="box"/>),
     /// or a paragraph's own lines while nothing has made it rewrap.
     /// </summary>
@@ -87,7 +103,7 @@ public sealed partial class DocumentSession
 
         var style = StyleOf(item);
         var width = (box ?? EditOf(item).Bounds ?? item.Bounds).Width;
-        return AppearanceBuilder.Wrap(style.Family, TextOf(item), style.Size, Math.Max(style.Size, width));
+        return AppearanceBuilder.Wrap(t => Measure(item, t, style.Size), TextOf(item), Math.Max(style.Size, width));
     }
 
     /// <summary>A paragraph is drawn again, wrapped, once its words, style or width change; added text always is.</summary>
@@ -166,7 +182,7 @@ public sealed partial class DocumentSession
         {
             var size = edit.Size ?? line.Size;
             var k = size / line.Size;
-            var width = Math.Max(4, FontMetrics.Measure(edit.Family ?? line.Family, TextOf(line), size));
+            var width = Math.Max(4, Measure(line, TextOf(line), size));
             bounds = new PdfRect(bounds.Left, line.Y - (line.Y - bounds.Bottom) * k, bounds.Left + width, line.Y + (bounds.Top - line.Y) * k);
         }
 
@@ -410,7 +426,7 @@ public sealed partial class DocumentSession
             var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
             var style = StyleOf(line);
             return edit.Redraws
-                ? result with { Replace = true, Texts = [new NewText(TextOf(line), style.StandardFont, style.Size, line.X + dx, line.Y + dy, style.Color)] }
+                ? result with { Replace = true, Texts = [new NewText(TextOf(line), style.StandardFont, style.Size, line.X + dx, line.Y + dy, style.Color) { FontOf = OwnFontOf(line)?.Objects[0] }] }
                 : result with { Transform = ObjectMatrix.Translate(dx, dy), Fill = edit.Color };
         }
 
@@ -430,7 +446,7 @@ public sealed partial class DocumentSession
             return result with
             {
                 Replace = true,
-                Texts = [.. LinesOf(para, box).Select((text, i) => new NewText(text, style.StandardFont, style.Size, x, first - i * step, style.Color))],
+                Texts = [.. LinesOf(para, box).Select((text, i) => new NewText(text, style.StandardFont, style.Size, x, first - i * step, style.Color) { FontOf = OwnFontOf(para)?.Objects[0] })],
             };
         }
 

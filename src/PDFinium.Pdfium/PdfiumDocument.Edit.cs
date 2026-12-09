@@ -12,9 +12,13 @@ namespace PDFinium.Pdfium;
 /// <param name="X">Where its first letter's baseline starts, in PDF user space.</param>
 /// <param name="Color">Its fill colour as 0xRRGGBB.</param>
 /// <param name="Upright">False for rotated, skewed or mirrored text.</param>
+/// <param name="Advances">How far each of its characters (and a space) advances in its own font at size 1.</param>
 public sealed record TextRun(
     int Index, string Text, PdfRect Bounds, double X, double Y, double Size,
-    string FontName, int FontFlags, int FontWeight, int ItalicAngle, uint Color, int RenderMode, bool Upright);
+    string FontName, int FontFlags, int FontWeight, int ItalicAngle, uint Color, int RenderMode, bool Upright)
+{
+    public IReadOnlyDictionary<char, double> Advances { get; init; } = new Dictionary<char, double>();
+}
 
 /// <summary>A picture or a drawn path (line, box, fill) at the top level of a page.</summary>
 /// <param name="Fill">Its fill colour as 0xRRGGBB, or null when it isn't filled (pictures: null).</param>
@@ -80,8 +84,15 @@ public readonly record struct PathSegment(SegmentKind Kind, double X, double Y, 
 /// <summary>A drawn path to put on the page. It starts with a move.</summary>
 public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, uint? Stroke, double Width);
 
-/// <summary>New words drawn in one of the standard PDF fonts, with their baseline starting at (X, Y).</summary>
-public sealed record NewText(string Text, string FontName, double Size, double X, double Y, uint Color);
+/// <summary>
+/// New words drawn in one of the standard PDF fonts, with their baseline starting at (X, Y); or,
+/// when <see cref="FontOf"/> is set, in the font of that text object on the page (by its index in
+/// the file as it is), which must have every character.
+/// </summary>
+public sealed record NewText(string Text, string FontName, double Size, double X, double Y, uint Color)
+{
+    public int? FontOf { get; init; }
+}
 
 /// <summary>
 /// A change to some objects at the top level of a page, by their index in the file as it is:
@@ -212,11 +223,21 @@ public sealed partial class PdfiumDocument
         // matrix's vertical scale.
         var scaleY = Math.Sqrt(m.C * m.C + m.D * m.D);
         var upright = Math.Abs(m.B) < 0.01 * Math.Abs(m.A) && Math.Abs(m.C) < 0.01 * Math.Abs(m.D) && m.A > 0 && m.D > 0;
+        var advances = new Dictionary<char, double>();
+        foreach (var c in text.Append(' ').Distinct())
+        {
+            if (font != 0 && Native.FPDFFont_GetGlyphWidth(font, c, 1, out var width) != 0 && width > 0 && width < 10)
+            {
+                advances[c] = width;
+            }
+        }
+
         return new TextRun(
             index, text, new PdfRect(l, b, r, t), m.E, m.F, size * scaleY,
             FontName(font), Native.FPDFFont_GetFlags(font), Native.FPDFFont_GetWeight(font), angle,
             Rgb(red, green, blue),
-            Native.FPDFTextObj_GetTextRenderMode(obj), upright);
+            Native.FPDFTextObj_GetTextRenderMode(obj), upright)
+        { Advances = advances };
     }
 
     private static unsafe string ObjectText(nint obj, nint textPage)
@@ -413,7 +434,14 @@ public sealed partial class PdfiumDocument
 
                     foreach (var r in edit.Texts.Where(t => t.Text.Length > 0))
                     {
-                        var text = Native.FPDFPageObj_NewTextObj(doc, r.FontName, (float)r.Size);
+                        // The words' own font when they keep it; it stays alive while a text object uses it.
+                        var own = r.FontOf is { } source && ObjectAt(source) is var from && from != 0 ? Native.FPDFTextObj_GetFont(from) : 0;
+                        var text = own != 0 ? Native.FPDFPageObj_CreateTextObj(doc, own, (float)r.Size) : 0;
+                        if (text == 0)
+                        {
+                            text = Native.FPDFPageObj_NewTextObj(doc, r.FontName, (float)r.Size);
+                        }
+
                         if (text == 0)
                         {
                             continue;
