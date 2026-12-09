@@ -51,7 +51,9 @@ public sealed partial class PageItemSettings : ObservableObject
     public string Hint => Item switch
     {
         TextLine => "Click the line to change its words. A new font or size draws the line again in the closest standard font; a new colour keeps its own font.",
-        AddedText => "Click the text to change its words. Drag a corner to change the width it wraps to.",
+        AddedText => "Click the text to change its words. Drag its left or right edge to change the width it wraps to.",
+        AddedShape { IsLine: true } => "Drag it to move it, or drag an end to move just that end (hold Shift to keep it level, upright or at 45 degrees).",
+        PageGraphic { IsAdded: false } g when Math.Min(g.Bounds.Width, g.Bounds.Height) < 4 => "Drag it to move it, or drag an end to make it longer or shorter.",
         PagePicture => "Drag the picture to move it and a corner to resize it (hold Shift to stretch it).",
         _ => "Drag it to move it and a corner to resize it (hold Shift to keep its shape).",
     };
@@ -116,10 +118,10 @@ public sealed partial class PageItemSettings : ObservableObject
     private void TurnRight() => _session.Turn(Item, -1);
 
     [RelayCommand]
-    private void FlipAcross() => Change(e => e with { FlipX = !e.FlipX }, "Flip");
+    private void FlipAcross() => _session.Flip(Item, across: true);
 
     [RelayCommand]
-    private void FlipDown() => Change(e => e with { FlipY = !e.FlipY }, "Flip");
+    private void FlipDown() => _session.Flip(Item, across: false);
 
     /// <summary>Puts the item back as the file has it (or as it was added).</summary>
     public bool CanReset => !Item.IsAdded;

@@ -358,7 +358,7 @@ public sealed class PageCanvas : Control
                 var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(style.Family, _lineEditor.Text ?? "", style.Size, Math.Max(style.Size, box.Width)).Count;
                 var step = style.Size * DocumentSession.AddedLineSpacing;
                 var corner = ViewPoint(editingLine.PageIndex, box.Left, box.Top);
-                _lineEditor.Arrange(new Rect(corner.X - 2, corner.Y - 2, box.Width * s + 4, (Math.Max(1, lines) + 1) * step * s + 4));
+                _lineEditor.Arrange(new Rect(corner.X - 1, corner.Y - 1, box.Width * s + 2, (Math.Max(1, lines) + 1) * step * s + 2));
             }
             else
             {
@@ -645,8 +645,11 @@ public sealed class PageCanvas : Control
     private PdfRect _itemStart;
     private int _itemHandle;
     private PdfRect? _itemPreview;
+    private PdfRect? _endsPreview;
+    private PdfRect _itemEndsStart;
     private PageItem? _editingLine;
     private bool _editingDraft;
+    private bool _finishedText;
     private TextBox? _lineEditor;
 
     // A move or delete the page picture doesn't show yet: drawn over it until a picture made
@@ -679,43 +682,114 @@ public sealed class PageCanvas : Control
                 .MinBy(i => doc.Session.BoundsOf(i).Width * doc.Session.BoundsOf(i).Height);
     }
 
-    /// <summary>The corner grip of the selected item under the point: 0 top left, 1 top right, 2 bottom right, 3 bottom left.</summary>
+    // Grips: 0-3 corners (top left, top right, bottom right, bottom left), 4 and 5 the left and
+    // right edges, 8 and 9 the top and bottom edges, 6 and 7 a line's start and end.
+    private const int StartGrip = 6, EndGrip = 7;
+
+    /// <summary>
+    /// The grips an item has: added text only gets wider or narrower, lines move by their ends,
+    /// thin rules stretch along their length, everything else by its corners.
+    /// </summary>
+    private List<(Point P, int Code)> Grips(DocumentViewModel doc, PageItem item)
+    {
+        var page = item.PageIndex;
+        if (item is AddedShape { IsLine: true } line)
+        {
+            var e = _endsPreview ?? doc.Session.EndsOf(line);
+            return [(ViewPoint(page, e.Left, e.Bottom), StartGrip), (ViewPoint(page, e.Right, e.Top), EndGrip)];
+        }
+
+        if (!item.CanResize)
+        {
+            return [];
+        }
+
+        var bounds = ReferenceEquals(item, _selectedItem) && _itemPreview is { } preview ? preview : doc.Session.BoundsOf(item);
+        var r = ToView(page, bounds).Inflate(1.5);
+        var (cx, cy) = ((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+        if (item is AddedText)
+        {
+            return [(new Point(r.Left, cy), 4), (new Point(r.Right, cy), 5)];
+        }
+
+        if (IsRule(item))
+        {
+            return item.Bounds.Height <= item.Bounds.Width
+                ? [(new Point(r.Left, cy), 4), (new Point(r.Right, cy), 5)]
+                : [(new Point(cx, r.Top), 8), (new Point(cx, r.Bottom), 9)];
+        }
+
+        return [(r.TopLeft, 0), (r.TopRight, 1), (r.BottomRight, 2), (r.BottomLeft, 3)];
+    }
+
+    /// <summary>A line drawn by the file (a rule, an underline): thinner than 4 points one way.</summary>
+    private static bool IsRule(PageItem item) => item is PageGraphic { IsAdded: false } && Math.Min(item.Bounds.Width, item.Bounds.Height) < 4;
+
+    /// <summary>The grip of the selected item under the point.</summary>
     private int? ItemHandleAt(DocumentViewModel doc, Point p)
     {
-        if (_selectedItem is not { CanResize: true } item)
+        if (_selectedItem is not { } item)
         {
             return null;
         }
 
-        var corners = Corners(ToView(item.PageIndex, doc.Session.BoundsOf(item)));
-        for (var i = 0; i < 4; i++)
+        foreach (var (grip, code) in Grips(doc, item))
         {
-            if (Math.Abs(p.X - corners[i].X) <= HandleSize && Math.Abs(p.Y - corners[i].Y) <= HandleSize)
+            if (Math.Abs(p.X - grip.X) <= HandleSize && Math.Abs(p.Y - grip.Y) <= HandleSize)
             {
-                return i;
+                return code;
             }
         }
 
         return null;
     }
 
-    private static Point[] Corners(Rect r) => [r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft];
+    private static StandardCursorType GripCursor(int code) => code switch
+    {
+        0 or 2 => StandardCursorType.TopLeftCorner,
+        1 or 3 => StandardCursorType.TopRightCorner,
+        4 or 5 => StandardCursorType.SizeWestEast,
+        8 or 9 => StandardCursorType.SizeNorthSouth,
+        _ => StandardCursorType.Cross,
+    };
+
+    /// <summary>Drawn from the model, not from the page picture: stretching a picture of them would distort them.</summary>
+    private static bool DrawsFromModel(PageItem item) => item is AddedText or AddedShape;
 
     /// <summary>
     /// In Edit: a faint outline round the text and pictures that can be edited, a stronger one
-    /// under the pointer, grips on the selected item, and moves the page picture doesn't show yet.
+    /// under the pointer, grips on the selected item, and changes the page picture doesn't show yet.
     /// </summary>
     private void DrawEditableItems(DrawingContext context, DocumentViewModel doc, List<int> visible)
     {
         _held.RemoveAll(h => _bitmapVersions.GetValueOrDefault(h.Item.PageIndex) >= h.Version);
         foreach (var held in _held.Where(h => visible.Contains(h.Item.PageIndex)))
         {
-            DrawMoved(context, held.Item.PageIndex, held.From, held.To);
+            if (DrawsFromModel(held.Item))
+            {
+                FillWhite(context, held.Item.PageIndex, held.From);
+                if (!doc.Session.EditOf(held.Item).Deleted && (!held.Item.IsAdded || doc.Session.Added.Contains(held.Item)))
+                {
+                    DrawFromModel(context, doc, held.Item, doc.Session.BoundsOf(held.Item), null);
+                }
+            }
+            else
+            {
+                DrawMoved(context, held.Item.PageIndex, held.From, held.To);
+            }
         }
 
         if (_itemPreview is { } preview && _selectedItem is { } dragged)
         {
-            DrawMoved(context, dragged.PageIndex, _itemStart, preview);
+            if (DrawsFromModel(dragged))
+            {
+                FillWhite(context, dragged.PageIndex, _itemStart);
+                DrawFromModel(context, doc, dragged, preview, _endsPreview);
+            }
+            else
+            {
+                DrawMoved(context, dragged.PageIndex, _itemStart, preview);
+            }
         }
 
         foreach (var page in visible)
@@ -731,7 +805,10 @@ public sealed class PageCanvas : Control
                 }
                 else if (ReferenceEquals(item, _selectedItem) || ReferenceEquals(item, _hoverItem))
                 {
-                    context.DrawRectangle(null, HoverLinePen, r);
+                    if (item is not AddedShape { IsLine: true })
+                    {
+                        context.DrawRectangle(null, HoverLinePen, r);
+                    }
                 }
                 else if (IsEditingContent && (item is not PageGraphic || item.IsAdded))
                 {
@@ -740,15 +817,86 @@ public sealed class PageCanvas : Control
             }
         }
 
-        if (IsEditingContent && _selectedItem is { CanResize: true } selected && _editingLine == null)
+        if (IsEditingContent && _selectedItem is { } selected && _editingLine == null)
         {
-            var bounds = _itemPreview ?? doc.Session.BoundsOf(selected);
-            foreach (var corner in Corners(ToView(selected.PageIndex, bounds).Inflate(1.5)))
+            foreach (var (grip, _) in Grips(doc, selected))
             {
-                var grip = new Rect(corner.X - HandleSize / 2, corner.Y - HandleSize / 2, HandleSize, HandleSize);
-                context.FillRectangle(Brushes.White, grip);
-                context.DrawRectangle(null, HoverLinePen, grip);
+                var box = new Rect(grip.X - HandleSize / 2, grip.Y - HandleSize / 2, HandleSize, HandleSize);
+                context.FillRectangle(Brushes.White, box);
+                context.DrawRectangle(null, HoverLinePen, box);
             }
+        }
+    }
+
+    private void FillWhite(DrawingContext context, int page, PdfRect area) => context.FillRectangle(Brushes.White, ToView(page, area).Inflate(0.5));
+
+    /// <summary>
+    /// Draws added text or an added shape as it will be saved, at <paramref name="box"/>: text
+    /// wrapped to the box's width under its top, a shape filling it (a line between its ends).
+    /// </summary>
+    private void DrawFromModel(DrawingContext context, DocumentViewModel doc, PageItem item, PdfRect box, PdfRect? ends)
+    {
+        var s = Scale;
+        var page = item.PageIndex;
+        var session = doc.Session;
+        if (item is AddedText)
+        {
+            var style = session.StyleOf(item);
+            var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(style.Family, session.TextOf(item), style.Size, Math.Max(style.Size, box.Width));
+            var (ascent, _) = PDFinium.Core.Forms.FontMetrics.Vertical(style.Family);
+            var step = style.Size * DocumentSession.AddedLineSpacing;
+            var baseline = box.Top - (step - style.Size) / 2 - style.Size * ascent;
+            var typeface = new Typeface(FontFamilyFor(style.Family), style.Italic ? FontStyle.Italic : FontStyle.Normal, style.Bold ? FontWeight.Bold : FontWeight.Normal);
+            var brush = new SolidColorBrush(Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color));
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var text = new FormattedText(lines[i], CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, style.Size * s), brush);
+                var at = ViewPoint(page, box.Left, baseline - i * step);
+                context.DrawText(text, new Point(at.X, at.Y - text.Baseline));
+            }
+
+            return;
+        }
+
+        if (item is not AddedShape shape)
+        {
+            return;
+        }
+
+        var edit = session.EditOf(shape);
+        var width = edit.StrokeWidth ?? shape.StrokeWidth;
+        var stroke = edit.Stroke ?? shape.Stroke;
+        var fill = edit.Color ?? shape.Fill;
+        IBrush? Brush(uint? c) => c is { } v ? new SolidColorBrush(Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v)) : null;
+        var pen = Brush(stroke) is { } strokeBrush ? new Pen(strokeBrush, Math.Max(0.5, width * s)) : null;
+        if (shape.IsLine)
+        {
+            var e = ends ?? session.EndsOf(shape);
+            if (pen == null)
+            {
+                return;
+            }
+
+            context.DrawLine(pen, ViewPoint(page, e.Left, e.Bottom), ViewPoint(page, e.Right, e.Top));
+            if (shape.Kind == CommentKind.Arrow && CommentWriter.ArrowHead(e, width) is { } head)
+            {
+                var tip = ViewPoint(page, e.Right, e.Top);
+                context.DrawLine(pen, ViewPoint(page, head.A.X, head.A.Y), tip);
+                context.DrawLine(pen, ViewPoint(page, head.B.X, head.B.Y), tip);
+            }
+
+            return;
+        }
+
+        var inset = pen != null ? width / 2 : 0;
+        var r = ToView(page, new PdfRect(box.Left + inset, box.Bottom + inset, box.Right - inset, box.Top - inset));
+        if (shape.Kind == CommentKind.Ellipse)
+        {
+            context.DrawEllipse(Brush(fill), pen, r.Center, r.Width / 2, r.Height / 2);
+        }
+        else
+        {
+            context.DrawRectangle(Brush(fill), pen, r);
         }
     }
 
@@ -783,13 +931,23 @@ public sealed class PageCanvas : Control
             return new PdfRect(r.Left + dx, r.Bottom + dy, r.Right + dx, r.Top + dy);
         }
 
-        // The corner opposite the grip stays put.
-        var (left, right) = _itemHandle is 0 or 3 ? (r.Left + dx, r.Right) : (r.Left, r.Right + dx);
-        var (bottom, top) = _itemHandle is 2 or 3 ? (r.Bottom + dy, r.Top) : (r.Bottom, r.Top + dy);
-        left = Math.Min(left, right - 4);
-        right = Math.Max(right, left + 4);
-        bottom = Math.Min(bottom, top - 4);
-        top = Math.Max(top, bottom + 4);
+        // Never smaller than 4 points, but never thicker than it was: a thin rule stays thin.
+        var (minW, minH) = (Math.Min(4, r.Width), Math.Min(4, r.Height));
+        if (_itemHandle is 4 or 5)
+        {
+            return _itemHandle == 4
+                ? r with { Left = Math.Min(r.Left + dx, r.Right - Math.Max(minW, _selectedItem is AddedText ? 24 : 0)) }
+                : r with { Right = Math.Max(r.Right + dx, r.Left + Math.Max(minW, _selectedItem is AddedText ? 24 : 0)) };
+        }
+
+        if (_itemHandle is 8 or 9)
+        {
+            return _itemHandle == 8 ? r with { Top = Math.Max(r.Top + dy, r.Bottom + minH) } : r with { Bottom = Math.Min(r.Bottom + dy, r.Top - minH) };
+        }
+
+        // A corner: the opposite corner stays put.
+        var (left, right) = _itemHandle is 0 or 3 ? (Math.Min(r.Left + dx, r.Right - minW), r.Right) : (r.Left, Math.Max(r.Right + dx, r.Left + minW));
+        var (bottom, top) = _itemHandle is 2 or 3 ? (Math.Min(r.Bottom + dy, r.Top - minH), r.Top) : (r.Bottom, Math.Max(r.Top + dy, r.Bottom + minH));
 
         // Pictures keep their proportions unless Shift is held (graphics the other way round).
         if (_selectedItem is PagePicture != shift && r.Width > 0.01 && r.Height > 0.01)
@@ -803,6 +961,22 @@ public sealed class PageCanvas : Control
         return new PdfRect(left, bottom, right, top);
     }
 
+    /// <summary>A line's ends with the dragged one at the pointer; Shift keeps it level, upright or at 45 degrees.</summary>
+    private PdfRect DraggedEnds(Point p, bool shift)
+    {
+        var e = _itemEndsStart;
+        var (x, y) = UserPoint(_dragPage, Clamp(p, PageRect(_dragPage)!.Value));
+        var (fx, fy) = _itemHandle == StartGrip ? (e.Right, e.Top) : (e.Left, e.Bottom);
+        if (shift)
+        {
+            var angle = Math.Round(Math.Atan2(y - fy, x - fx) / (Math.PI / 4)) * (Math.PI / 4);
+            var length = Math.Sqrt((x - fx) * (x - fx) + (y - fy) * (y - fy));
+            (x, y) = (fx + length * Math.Cos(angle), fy + length * Math.Sin(angle));
+        }
+
+        return _itemHandle == StartGrip ? e with { Left = x, Bottom = y } : e with { Right = x, Top = y };
+    }
+
     private void PressEditContent(DocumentViewModel doc, Point p, PointerPressedEventArgs e)
     {
         CloseEditor(commit: true);
@@ -813,6 +987,7 @@ public sealed class PageCanvas : Control
         {
             _itemHandle = handle ?? -1;
             _itemStart = doc.Session.BoundsOf(item);
+            _itemEndsStart = item is AddedShape { IsLine: true } line ? doc.Session.EndsOf(line) : default;
             _dragPage = item.PageIndex;
             _drag = Drag.Item;
             e.Pointer.Capture(this);
@@ -828,7 +1003,14 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (_itemPreview is { } bounds)
+        if (_endsPreview is { } ends && item is AddedShape line)
+        {
+            _endsPreview = null;
+            _itemPreview = null;
+            doc.Session.MoveEnds(line, ends);
+            _held.Add((item, _itemStart, doc.Session.BoundsOf(item), doc.Session.ContentVersion));
+        }
+        else if (_itemPreview is { } bounds)
         {
             _itemPreview = null;
             doc.Session.MoveItem(item, bounds);
@@ -914,7 +1096,19 @@ public sealed class PageCanvas : Control
                 e.Handled = true;
             }
         };
-        box.LostFocus += (_, _) => { if (_lineEditor == box) CloseLineEditor(commit: true); };
+        box.LostFocus += (_, _) =>
+        {
+            if (_lineEditor == box)
+            {
+                CloseLineEditor(commit: true);
+                if (multi)
+                {
+                    // If a click on the page took the focus, that click only finishes the text.
+                    _finishedText = true;
+                    Dispatcher.UIThread.Post(() => _finishedText = false, DispatcherPriority.Background);
+                }
+            }
+        };
         if (!draft)
         {
             _selectedItem = item;
@@ -1871,6 +2065,18 @@ public sealed class PageCanvas : Control
         }
 
         var p = e.GetPosition(this);
+        if (_finishedText || (_lineEditor != null && _editingLine is AddedText))
+        {
+            // A click away from added text being typed finishes it, and nothing else: the
+            // click mustn't also pick or start something with the tool the text switched to.
+            // (The click's focus change may already have finished it.)
+            _finishedText = false;
+            CloseEditor(commit: true);
+            Focus();
+            e.Handled = true;
+            return;
+        }
+
         Focus();
         if (doc.IsFillMode)
         {
@@ -1893,14 +2099,6 @@ public sealed class PageCanvas : Control
 
         if (doc.Tool == EditorTool.PageText)
         {
-            if (_lineEditor != null)
-            {
-                // A click away from text being typed finishes it.
-                CloseEditor(commit: true);
-                e.Handled = true;
-                return;
-            }
-
             var page = PageAt(p);
             if (page >= 0 && Pages[page].Geometry.Rotate == 0)
             {
@@ -2207,8 +2405,17 @@ public sealed class PageCanvas : Control
             case Drag.DrawShape:
                 _shapeEnd = Clamp(p, PageRect(_dragPage)!.Value);
                 break;
+            case Drag.Item when _itemHandle is StartGrip or EndGrip && _selectedItem is AddedShape draggedLine:
+                _endsPreview = DraggedEnds(p, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                _itemPreview = Comment.LineBounds(_endsPreview.Value, doc.Session.EditOf(draggedLine).StrokeWidth ?? draggedLine.StrokeWidth, draggedLine.Kind == CommentKind.Arrow);
+                break;
             case Drag.Item:
                 _itemPreview = DraggedBounds(p, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                if (_selectedItem is AddedText typed)
+                {
+                    _itemPreview = doc.Session.TextBoundsAt(typed, _itemPreview.Value);
+                }
+
                 break;
             case Drag.ShapeHandle when _movingNote is { } gripped:
                 ResizeShape(gripped, Clamp(p, PageRect(_dragPage)!.Value));
@@ -2327,8 +2534,8 @@ public sealed class PageCanvas : Control
                 InvalidateVisual();
             }
 
-            Cursor = grip is { } corner ? new Cursor(corner is 0 or 2 ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner)
-                : hover is TextLine ? new Cursor(StandardCursorType.Ibeam)
+            Cursor = grip is { } code ? new Cursor(GripCursor(code))
+                : hover is { IsText: true } ? new Cursor(StandardCursorType.Ibeam)
                 : hover != null ? new Cursor(StandardCursorType.SizeAll)
                 : Cursor.Default;
         }

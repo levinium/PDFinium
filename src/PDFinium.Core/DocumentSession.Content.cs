@@ -74,12 +74,19 @@ public sealed partial class DocumentSession
             e.Color ?? line?.Color ?? 0);
     }
 
-    /// <summary>Added text, wrapped to its width.</summary>
-    public List<string> LinesOf(AddedText item)
+    /// <summary>Added text, wrapped to its width (or to the width of <paramref name="box"/>).</summary>
+    public List<string> LinesOf(AddedText item, PdfRect? box = null)
     {
         var style = StyleOf(item);
-        var box = EditOf(item).Bounds ?? item.Bounds;
-        return AppearanceBuilder.Wrap(style.Family, TextOf(item), style.Size, Math.Max(style.Size, box.Width));
+        var width = (box ?? EditOf(item).Bounds ?? item.Bounds).Width;
+        return AppearanceBuilder.Wrap(style.Family, TextOf(item), style.Size, Math.Max(style.Size, width));
+    }
+
+    /// <summary>Where added text sits if its box is <paramref name="box"/>: that top, left and width, as tall as its lines.</summary>
+    public PdfRect TextBoundsAt(AddedText item, PdfRect box)
+    {
+        var height = Math.Max(1, LinesOf(item, box).Count) * StyleOf(item).Size * AddedLineSpacing;
+        return new PdfRect(box.Left, box.Top - height, box.Right, box.Top);
     }
 
     /// <summary>Where an item is now: moved, stretched, or as large as its words.</summary>
@@ -88,10 +95,12 @@ public sealed partial class DocumentSession
         var edit = EditOf(item);
         if (item is AddedText added)
         {
-            var box = edit.Bounds ?? added.Bounds;
-            var style = StyleOf(added);
-            var height = Math.Max(1, LinesOf(added).Count) * style.Size * AddedLineSpacing;
-            return new PdfRect(box.Left, box.Top - height, box.Right, box.Top);
+            return TextBoundsAt(added, edit.Bounds ?? added.Bounds);
+        }
+
+        if (item is AddedShape { IsLine: true } drawnLine)
+        {
+            return Comment.LineBounds(EndsOf(drawnLine), edit.StrokeWidth ?? drawnLine.StrokeWidth, drawnLine.Kind == CommentKind.Arrow);
         }
 
         if (item is not TextLine line)
@@ -116,6 +125,9 @@ public sealed partial class DocumentSession
 
         return bounds;
     }
+
+    /// <summary>Where an added line's ends are now: start at (Left, Bottom), end at (Right, Top).</summary>
+    public PdfRect EndsOf(AddedShape line) => EditOf(line).Ends ?? line.Ends;
 
     /// <summary>Changes an item as one undo step.</summary>
     public void Edit(PageItem item, Func<ItemEdit, ItemEdit> change, string description, object? mergeKey = null)
@@ -214,8 +226,41 @@ public sealed partial class DocumentSession
     public void EditText(PageItem item, string text) =>
         Edit(item, e => e with { Text = item is TextLine ? text.ReplaceLineEndings(" ").TrimEnd() : text.TrimEnd() }, "Edit text");
 
-    public void MoveItem(PageItem item, PdfRect bounds) =>
-        Edit(item, e => e with { Bounds = bounds }, item.CanResize && Math.Abs(bounds.Width - BoundsOf(item).Width) > 0.01 ? "Resize" : "Move");
+    public void MoveItem(PageItem item, PdfRect bounds)
+    {
+        if (item is AddedShape { IsLine: true } line)
+        {
+            var (dx, dy) = (bounds.Left - BoundsOf(line).Left, bounds.Bottom - BoundsOf(line).Bottom);
+            var e = EndsOf(line);
+            MoveEnds(line, new PdfRect(e.Left + dx, e.Bottom + dy, e.Right + dx, e.Top + dy), "Move");
+            return;
+        }
+
+        var now = BoundsOf(item);
+        var resized = Math.Abs(bounds.Width - now.Width) > 0.01 || (item is not AddedText && Math.Abs(bounds.Height - now.Height) > 0.01);
+        Edit(item, e => e with { Bounds = bounds }, resized ? "Resize" : "Move");
+    }
+
+    /// <summary>Puts an added line's ends somewhere new.</summary>
+    public void MoveEnds(AddedShape line, PdfRect ends, string description = "Move end") =>
+        Edit(line, e => e with { Ends = ends }, description);
+
+    /// <summary>Mirrors an item across its middle: left to right, or upside down.</summary>
+    public void Flip(PageItem item, bool across)
+    {
+        if (item is AddedShape { IsLine: true } line)
+        {
+            var b = BoundsOf(line);
+            var (cx, cy) = ((b.Left + b.Right) / 2, (b.Bottom + b.Top) / 2);
+            var e = EndsOf(line);
+            MoveEnds(line, across
+                ? new PdfRect(2 * cx - e.Left, e.Bottom, 2 * cx - e.Right, e.Top)
+                : new PdfRect(e.Left, 2 * cy - e.Bottom, e.Right, 2 * cy - e.Top), "Flip");
+            return;
+        }
+
+        Edit(item, e => across ? e with { FlipX = !e.FlipX } : e with { FlipY = !e.FlipY }, "Flip");
+    }
 
     public void DeleteItem(PageItem item) => Edit(item, e => e with { Deleted = true }, "Delete");
 
@@ -264,7 +309,9 @@ public sealed partial class DocumentSession
 
         if (item is AddedShape shape)
         {
-            return result with { Replace = true, Paths = ShapePaths(shape, edit, Placement(shape.Bounds, to, edit.Turns, edit.FlipX, edit.FlipY)) };
+            // Lines are drawn from their ends; boxes and ellipses are fitted to their place.
+            var m = shape.IsLine ? ObjectMatrix.Identity : Placement(shape.Bounds, to, edit.Turns, edit.FlipX, edit.FlipY);
+            return result with { Replace = true, Paths = ShapePaths(shape, edit, m) };
         }
 
         return result with
@@ -291,7 +338,7 @@ public sealed partial class DocumentSession
         var width = edit.StrokeWidth ?? shape.StrokeWidth;
         if (shape.IsLine)
         {
-            var e = shape.Ends;
+            var e = edit.Ends ?? shape.Ends;
             var paths = new List<NewPath> { new([Seg(SegmentKind.Move, e.Left, e.Bottom), Seg(SegmentKind.Line, e.Right, e.Top)], null, stroke, width) };
             if (shape.Kind == CommentKind.Arrow && CommentWriter.ArrowHead(e, width) is { } head)
             {
@@ -372,6 +419,17 @@ public sealed partial class DocumentSession
     {
         var b = BoundsOf(item);
         var (cx, cy) = ((b.Left + b.Right) / 2, (b.Bottom + b.Top) / 2);
+        if (item is AddedShape { IsLine: true } line)
+        {
+            var e = EndsOf(line);
+            var k = turns > 0 ? 1 : -1;
+            (double X, double Y) Rotate(double x, double y) => (cx - k * (y - cy), cy + k * (x - cx));
+            var (sx, sy) = Rotate(e.Left, e.Bottom);
+            var (ex, ey) = Rotate(e.Right, e.Top);
+            MoveEnds(line, new PdfRect(sx, sy, ex, ey), "Rotate");
+            return;
+        }
+
         var turned = turns % 2 == 0 ? b : new PdfRect(cx - b.Height / 2, cy - b.Width / 2, cx + b.Height / 2, cy + b.Width / 2);
         Edit(item, e => e with { Turns = ((e.Turns + turns) % 4 + 4) % 4, Bounds = turned }, "Rotate");
     }

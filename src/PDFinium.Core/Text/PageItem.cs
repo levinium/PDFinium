@@ -118,6 +118,9 @@ public sealed record ItemEdit
 
     public PdfRect? PictureAt { get; init; }
 
+    /// <summary>Added lines and arrows: where their two ends are now.</summary>
+    public PdfRect? Ends { get; init; }
+
     /// <summary>Text drawn again in a standard font (rather than kept and moved or recoloured).</summary>
     public bool Redraws => Text != null || Size != null || Family != null || Bold != null || Italic != null;
 

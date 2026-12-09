@@ -705,13 +705,55 @@ doc.ItemSettings?.SetColorCommand.Execute("1565C0");
 doc.SetToolCommand.Execute(EditorTool.PageText);
 Click(PagePoint(420, 40));
 Pump();
-window.KeyTextInput("Hello page");
+window.KeyTextInput("Hello page, this wraps");
 Pump();
 Click(PagePoint(500, 70));
 Pump(600);
 var newText = doc.Session.Added.OfType<PDFinium.Core.Text.AddedText>().LastOrDefault();
-Check(newText != null && doc.Session.TextOf(newText) == "Hello page" && doc.Tool == EditorTool.EditContent,
+Check(newText != null && doc.Session.TextOf(newText) == "Hello page, this wraps" && doc.Tool == EditorTool.EditContent && ReferenceEquals(doc.SelectedItem, newText),
     $"clicking with the page Text tool and typing adds text to the page ({(newText == null ? "none" : doc.Session.TextOf(newText))})");
+if (newText != null)
+{
+    // Added text resizes from its side edges only: narrower wraps it, the top stays put.
+    var textBefore = doc.Session.BoundsOf(newText);
+    var textMid = 792 - (textBefore.Top + textBefore.Bottom) / 2;
+    // Mid-drag the preview shows the words rewrapped, not a stretched picture of them.
+    window.MouseMove(PagePoint(textBefore.Right, textMid));
+    window.MouseDown(PagePoint(textBefore.Right, textMid), MouseButton.Left, RawInputModifiers.LeftMouseButton);
+    for (var i = 1; i <= 6; i++)
+    {
+        window.MouseMove(PagePoint(textBefore.Right - 80 * i / 6.0, textMid), RawInputModifiers.LeftMouseButton);
+        Pump(20);
+    }
+
+    Shot("19a-text-resizing");
+    window.MouseUp(PagePoint(textBefore.Right - 80, textMid), MouseButton.Left);
+    Pump(150);
+    Pump(600);
+    var textAfter = doc.Session.BoundsOf(newText);
+    var wrapped = doc.Session.LinesOf(newText).Count;
+    Check(Math.Abs(textAfter.Width - (textBefore.Width - 80)) < 1 && Math.Abs(textAfter.Top - textBefore.Top) < 0.01 && Math.Abs(textAfter.Left - textBefore.Left) < 0.01 && wrapped > 1
+        && Math.Abs(textAfter.Height - wrapped * 12 * 1.15) < 0.1,
+        $"dragging added text's right edge narrows it and rewraps it under the same top ({textBefore.Width:0} to {textAfter.Width:0}pt, {wrapped} lines)");
+}
+
+// An added line moves one end at a time.
+doc.SetToolCommand.Execute(EditorTool.PageLine);
+DragTo(PagePoint(430, 300), PagePoint(540, 300));
+var newLine = doc.Session.Added.OfType<PDFinium.Core.Text.AddedShape>().LastOrDefault(a => a.IsLine);
+if (newLine != null)
+{
+    DragTo(PagePoint(540, 300), PagePoint(540, 340));
+    Pump(600);
+    var ends = doc.Session.EndsOf(newLine);
+    Check(Math.Abs(ends.Left - 430) < 1 && Math.Abs(ends.Bottom - 492) < 1 && Math.Abs(ends.Right - 540) < 1 && Math.Abs(ends.Top - 452) < 1,
+        $"dragging an added line's end moves only that end ({ends.Left:0},{ends.Bottom:0} to {ends.Right:0},{ends.Top:0})");
+}
+else
+{
+    Check(false, "dragging with the page Line adds a line");
+}
+
 Shot("19-add-to-page");
 doc.SetToolCommand.Execute(EditorTool.Select);
 doc.SetToolCommand.Execute(EditorTool.Select);
@@ -733,7 +775,7 @@ var savedLines = Wait(reread.TextLinesAsync(0));
 Check(savedLines.Any(l => l.Text == "Name" && Math.Abs(l.X - nameLine.X - 40) < 1) && savedLines.All(l => l.Text != "Email"),
     "and the moved line, without the deleted one");
 var savedItems = Wait(reread.PageItemsAsync(0));
-Check(savedItems.OfType<PDFinium.Core.Text.TextLine>().Any(l => l.Text == "Hello page")
+Check(savedItems.OfType<PDFinium.Core.Text.TextLine>().Any(l => l.Text.StartsWith("Hello page", StringComparison.Ordinal))
     && savedItems.OfType<PDFinium.Core.Text.PageGraphic>().Any(g => g.Fill == 0x1565C0),
     "and the text and filled rectangle added to the page");
 WaitTask(reread.DisposeAsync().AsTask());
