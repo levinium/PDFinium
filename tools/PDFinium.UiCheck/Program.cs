@@ -754,6 +754,49 @@ else
     Check(false, "dragging with the page Line adds a line");
 }
 
+// Text drawn to a size, and made wider while still typing in it.
+Point GripRightOf(double x, double top)
+{
+    var at = PagePoint(x, top);
+    return new Point(at.X + 6, at.Y + 15);
+}
+
+var viewScale = doc.Zoom * 96 / 72;
+doc.SetToolCommand.Execute(EditorTool.PageText);
+DragTo(PagePoint(60, 200), PagePoint(180, 230));
+Pump();
+window.KeyTextInput("Drawn to size and it wraps");
+Pump();
+var typingGrip = GripRightOf(180, 200);
+DragTo(typingGrip, new Point(typingGrip.X + 100 * viewScale, typingGrip.Y));
+Pump();
+window.KeyTextInput(" more");
+Pump();
+Shot("19b-typing-resize");
+Click(PagePoint(500, 120));
+Pump(600);
+var drawnText = doc.Session.Added.OfType<PDFinium.Core.Text.AddedText>().LastOrDefault();
+var sizedBox = drawnText == null ? default : doc.Session.BoundsOf(drawnText);
+Check(drawnText != null && doc.Session.TextOf(drawnText) == "Drawn to size and it wraps more"
+    && Math.Abs(sizedBox.Left - 60) < 1 && Math.Abs(sizedBox.Top - 592) < 1 && Math.Abs(sizedBox.Width - 220) < 1.5,
+    $"page text takes the dragged width, and the side grip widens it while typing ({sizedBox.Width:0}pt wide, \"{(drawnText == null ? "" : doc.Session.TextOf(drawnText))}\")");
+
+doc.SetToolCommand.Execute(EditorTool.AddText);
+DragTo(PagePoint(60, 280), PagePoint(200, 320));
+Pump();
+window.KeyTextInput("Comment box drawn");
+Pump();
+var boxGrip = GripRightOf(200, 280);
+DragTo(boxGrip, new Point(boxGrip.X + 60 * viewScale, boxGrip.Y));
+Pump();
+window.KeyTextInput(" wider");
+Pump();
+Click(PagePoint(500, 120));
+Pump();
+var drawnComment = doc.Session.Comments.LastOrDefault(c => c.IsTextBox);
+Check(drawnComment is { Text: "Comment box drawn wider" } && Math.Abs(drawnComment.Rect.Left - 60) < 1 && Math.Abs(drawnComment.Rect.Right - 260) < 1.5,
+    $"a text box comment takes the dragged size, and widens while typing ({drawnComment?.Rect.Left:0} to {drawnComment?.Rect.Right:0}, \"{drawnComment?.Text}\")");
+
 Shot("19-add-to-page");
 doc.SetToolCommand.Execute(EditorTool.Select);
 doc.SetToolCommand.Execute(EditorTool.Select);

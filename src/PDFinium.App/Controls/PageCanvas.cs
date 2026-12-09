@@ -82,7 +82,7 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle, Item }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle, Item, TypingWidth }
     private Drag _drag;
     private Point _dragStart;
     private int _dragPage;
@@ -354,7 +354,7 @@ public sealed class PageCanvas : Control
             {
                 var s = Scale;
                 var style = _editingDraft ? lineDoc.PageTextStyle : lineDoc.Session.StyleOf(editingLine);
-                var box = _editingDraft ? editingLine.Bounds : lineDoc.Session.EditOf(editingLine).Bounds ?? editingLine.Bounds;
+                var box = TypingBox(lineDoc, editingLine);
                 var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(style.Family, _lineEditor.Text ?? "", style.Size, Math.Max(style.Size, box.Width)).Count;
                 var step = style.Size * DocumentSession.AddedLineSpacing;
                 var corner = ViewPoint(editingLine.PageIndex, box.Left, box.Top);
@@ -610,6 +610,8 @@ public sealed class PageCanvas : Control
         {
             context.DrawRectangle(FieldFill, FieldPen, p);
         }
+
+        DrawTypingGrips(context);
     }
 
     private Rect NoteViewRect(Comment c) => new(ToView(c.PageIndex, c.Rect).TopLeft, new Size(NoteIcon, NoteIcon));
@@ -649,7 +651,10 @@ public sealed class PageCanvas : Control
     private PdfRect _itemEndsStart;
     private PageItem? _editingLine;
     private bool _editingDraft;
-    private bool _finishedText;
+    // Changing the width of the text being typed, from the grip on one side of its editor.
+    private PdfRect? _typingBounds;
+    private int _typingSide;
+    private PdfRect _typingStart;
     private TextBox? _lineEditor;
 
     // A move or delete the page picture doesn't show yet: drawn over it until a picture made
@@ -1052,6 +1057,94 @@ public sealed class PageCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>The box added text being typed wraps in: the width being dragged, else its own.</summary>
+    private PdfRect TypingBox(DocumentViewModel doc, PageItem item) =>
+        _typingBounds ?? (_editingDraft ? item.Bounds : doc.Session.EditOf(item).Bounds ?? item.Bounds);
+
+    /// <summary>The page and the user-space box of the wrapping text being typed, if any: added text or a text box comment.</summary>
+    private (int Page, PdfRect Box)? TypingArea()
+    {
+        if (Document is not { } doc)
+        {
+            return null;
+        }
+
+        if (_lineEditor != null && _editingLine is AddedText added)
+        {
+            return (added.PageIndex, TypingBox(doc, added));
+        }
+
+        if (_boxEditor != null && _boxDraft is { } draft && Pages[draft.PageIndex].Geometry.Rotate == 0)
+        {
+            return (draft.PageIndex, draft.Rect);
+        }
+
+        return null;
+    }
+
+    /// <summary>The grips on the sides of the editor being typed in, just outside it so a press reaches the page, not the editor.</summary>
+    private List<(Point P, int Side)> TypingGrips()
+    {
+        var editor = (Control?)_lineEditor ?? _boxEditor;
+        if (TypingArea() is not { } area || editor == null)
+        {
+            return [];
+        }
+
+        var r = editor.Bounds;
+        var (x0, x1) = (r.Left - HandleSize / 2 - 1, r.Right + HandleSize / 2 + 1);
+        var y = r.Top + Math.Min(r.Height / 2, 12 * Scale);
+        return [(new Point(x0, y), -1), (new Point(x1, y), 1)];
+    }
+
+    private int? TypingGripAt(Point p)
+    {
+        foreach (var (grip, side) in TypingGrips())
+        {
+            if (Math.Abs(p.X - grip.X) <= HandleSize && Math.Abs(p.Y - grip.Y) <= HandleSize)
+            {
+                return side;
+            }
+        }
+
+        return null;
+    }
+
+    private void DrawTypingGrips(DrawingContext context)
+    {
+        foreach (var (grip, _) in TypingGrips())
+        {
+            var box = new Rect(grip.X - 3, grip.Y - 7, 6, 14);
+            context.DrawRectangle(Brushes.White, HoverLinePen, box, 2, 2);
+        }
+    }
+
+    /// <summary>Drags a side of the text being typed: the other side and the top stay put, and the words rewrap as it goes.</summary>
+    private void DragTypingWidth(Point p)
+    {
+        if (TypingArea() is not { } area || PageRect(area.Page) is not { } pageRect)
+        {
+            return;
+        }
+
+        var page = ToUser(area.Page, pageRect);
+        var dx = (p.X - _dragStart.X) / Scale;
+        var r = _typingStart;
+        var box = _typingSide < 0
+            ? r with { Left = Math.Clamp(r.Left + dx, page.Left, r.Right - 24) }
+            : r with { Right = Math.Clamp(r.Right + dx, r.Left + 24, page.Right) };
+        if (_boxDraft is { } draft && _boxEditor != null)
+        {
+            draft.Rect = box;
+        }
+        else
+        {
+            _typingBounds = box;
+        }
+
+        InvalidateArrange();
+    }
+
     /// <summary>
     /// Opens the editor on text: one line for a line of the file's text, wrapping lines for
     /// added text. A draft is new text, put on the page only once it has words.
@@ -1096,19 +1189,15 @@ public sealed class PageCanvas : Control
                 e.Handled = true;
             }
         };
-        box.LostFocus += (_, _) =>
+        // Losing the focus finishes the text, but only after the click that took it is handled:
+        // a press on one of the editor's grips resizes it and gives the focus back.
+        box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            if (_lineEditor == box)
+            if (_lineEditor == box && !box.IsFocused && _drag != Drag.TypingWidth)
             {
                 CloseLineEditor(commit: true);
-                if (multi)
-                {
-                    // If a click on the page took the focus, that click only finishes the text.
-                    _finishedText = true;
-                    Dispatcher.UIThread.Post(() => _finishedText = false, DispatcherPriority.Background);
-                }
             }
-        };
+        }, DispatcherPriority.Background);
         if (!draft)
         {
             _selectedItem = item;
@@ -1116,6 +1205,7 @@ public sealed class PageCanvas : Control
 
         _editingLine = item;
         _editingDraft = draft;
+        _typingBounds = null;
         _lineEditor = box;
         VisualChildren.Add(box);
         LogicalChildren.Add(box);
@@ -1143,6 +1233,8 @@ public sealed class PageCanvas : Control
         }
 
         var draft = _editingDraft;
+        var typedBox = _typingBounds;
+        _typingBounds = null;
         _lineEditor = null;
         _editingLine = null;
         _editingDraft = false;
@@ -1153,7 +1245,7 @@ public sealed class PageCanvas : Control
         {
             if (text.Trim().Length > 0)
             {
-                var b = item.Bounds;
+                var b = typedBox ?? item.Bounds;
                 doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, text.TrimEnd());
             }
         }
@@ -1164,7 +1256,16 @@ public sealed class PageCanvas : Control
         }
         else if (commit)
         {
-            doc.Session.EditText(item, text);
+            // A new width and new words are one step to undo.
+            using (doc.Session.Undo.Group("Edit text"))
+            {
+                if (typedBox is { } resized && item is AddedText && !resized.Equals(doc.Session.EditOf(item).Bounds ?? item.Bounds))
+                {
+                    doc.Session.MoveItem(item, resized);
+                }
+
+                doc.Session.EditText(item, text);
+            }
         }
 
         InvalidateVisual();
@@ -1435,8 +1536,10 @@ public sealed class PageCanvas : Control
     private IEnumerable<Comment> TextBoxes() =>
         Document!.Session.Comments.Where(c => c.IsTextBox && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
 
-    /// <summary>The selected text box whose right edge is under the pointer: dragging it sets the width the text wraps to.</summary>
-    private Comment? TextBoxEdgeAt(Point p)
+    /// <summary>The selected text box whose left or right edge is under the pointer: dragging it sets the width the text wraps to.</summary>
+    private Comment? TextBoxEdgeAt(Point p) => TextBoxSideAt(p)?.Box;
+
+    private (Comment Box, int Side)? TextBoxSideAt(Point p)
     {
         if (Document?.SelectedComment is not { IsTextBox: true } c || ReferenceEquals(c, _boxTarget) || c.PageIndex >= _pageTops.Length
             || Pages[c.PageIndex].Geometry.Rotate != 0)
@@ -1445,7 +1548,12 @@ public sealed class PageCanvas : Control
         }
 
         var r = ToView(c.PageIndex, TextBoxLayout.Bounds(c));
-        return Math.Abs(p.X - r.Right) <= 5 && p.Y >= r.Top - 2 && p.Y <= r.Bottom + 2 ? c : null;
+        if (p.Y < r.Top - 2 || p.Y > r.Bottom + 2)
+        {
+            return null;
+        }
+
+        return Math.Abs(p.X - r.Right) <= 5 ? (c, 1) : Math.Abs(p.X - r.Left) <= 5 ? (c, -1) : null;
     }
 
     private Comment? TextBoxAt(Point p) =>
@@ -1489,8 +1597,9 @@ public sealed class PageCanvas : Control
                     var outline = new Rect(0, 0, (bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom) * s).Inflate(1);
                     context.DrawRectangle(null, MarkupSelectedPen, outline);
 
-                    // The grip on the right edge for setting the width.
+                    // The grips on the left and right edges for setting the width.
                     context.DrawRectangle(Brushes.White, new Pen(MarkupSelectedPen.Brush, 1), new Rect(outline.Right - 3, outline.Center.Y - 6, 6, 12), 2, 2);
+                    context.DrawRectangle(Brushes.White, new Pen(MarkupSelectedPen.Brush, 1), new Rect(outline.Left - 3, outline.Center.Y - 6, 6, 12), 2, 2);
                 }
             }
         }
@@ -1540,7 +1649,13 @@ public sealed class PageCanvas : Control
                 e.Handled = true;
             }
         };
-        box.LostFocus += (_, _) => { if (_boxEditor == box) CloseBoxEditor(commit: true); };
+        box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_boxEditor == box && !box.IsFocused && _drag != Drag.TypingWidth)
+            {
+                CloseBoxEditor(commit: true);
+            }
+        }, DispatcherPriority.Background);
         _boxEditor = box;
         if (existing != null)
         {
@@ -1584,9 +1699,20 @@ public sealed class PageCanvas : Control
             {
                 doc.DeleteComment(target);
             }
-            else if (target != null && target.Text != text)
+            else if (target != null)
             {
-                target.Text = text;
+                using (doc.Session.Undo.Group("Edit text"))
+                {
+                    if (!target.Rect.Equals(draft.Rect))
+                    {
+                        target.Rect = draft.Rect;
+                    }
+
+                    if (target.Text != text)
+                    {
+                        target.Text = text;
+                    }
+                }
             }
         }
 
@@ -2065,16 +2191,32 @@ public sealed class PageCanvas : Control
         }
 
         var p = e.GetPosition(this);
-        if (_finishedText || (_lineEditor != null && _editingLine is AddedText))
+        if (TypingGripAt(p) is { } side && TypingArea() is { } typing)
+        {
+            // A side of the text being typed: drag it to change the width, then keep typing.
+            _drag = Drag.TypingWidth;
+            _dragStart = p;
+            _dragMoved = false;
+            _typingSide = side;
+            _typingStart = typing.Box;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (_lineEditor != null && _editingLine is AddedText)
         {
             // A click away from added text being typed finishes it, and nothing else: the
             // click mustn't also pick or start something with the tool the text switched to.
-            // (The click's focus change may already have finished it.)
-            _finishedText = false;
             CloseEditor(commit: true);
             Focus();
             e.Handled = true;
             return;
+        }
+
+        if (_boxEditor != null)
+        {
+            CloseBoxEditor(commit: true);
         }
 
         Focus();
@@ -2099,14 +2241,13 @@ public sealed class PageCanvas : Control
 
         if (doc.Tool == EditorTool.PageText)
         {
-            var page = PageAt(p);
-            if (page >= 0 && Pages[page].Geometry.Rotate == 0)
+            // Drag out the box the text wraps in, or click for one of a usual width.
+            _dragPage = PageAt(p);
+            if (_dragPage >= 0 && Pages[_dragPage].Geometry.Rotate == 0)
             {
-                var (x, y) = UserPoint(page, p);
-                var right = ToUser(page, PageRect(page)!.Value).Right - 36;
-                var width = Math.Max(72, Math.Min(300, right - x));
-                var size = doc.PageTextStyle.Size;
-                OpenTextEditor(doc, new AddedText(page, new PdfRect(x, y + size * 0.6 - size, x + width, y + size * 0.6)), draft: true);
+                _drag = Drag.Place;
+                _placing = new Rect(p, p);
+                e.Pointer.Capture(this);
             }
 
             e.Handled = true;
@@ -2218,8 +2359,10 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (TextBoxEdgeAt(p) is { } widening)
+        if (TextBoxSideAt(p) is { } edge)
         {
+            var widening = edge.Box;
+            _typingSide = edge.Side;
             _drag = Drag.WidenText;
             _dragPage = widening.PageIndex;
             _movingNote = widening;
@@ -2417,13 +2560,19 @@ public sealed class PageCanvas : Control
                 }
 
                 break;
+            case Drag.TypingWidth:
+                DragTypingWidth(p);
+                break;
             case Drag.ShapeHandle when _movingNote is { } gripped:
                 ResizeShape(gripped, Clamp(p, PageRect(_dragPage)!.Value));
                 break;
             case Drag.WidenText when _movingNote is { } widened:
                 var pageRight = ToUser(_dragPage, PageRect(_dragPage)!.Value).Right;
-                var right = Math.Clamp(_noteStart.Right + (p.X - _dragStart.X) / Scale, _noteStart.Left + 24, pageRight);
-                widened.Rect = new PdfRect(_noteStart.Left, _noteStart.Bottom, right, _noteStart.Top);
+                var pageLeft = ToUser(_dragPage, PageRect(_dragPage)!.Value).Left;
+                var shift = (p.X - _dragStart.X) / Scale;
+                widened.Rect = _typingSide < 0
+                    ? _noteStart with { Left = Math.Clamp(_noteStart.Left + shift, pageLeft, _noteStart.Right - 24) }
+                    : _noteStart with { Right = Math.Clamp(_noteStart.Right + shift, _noteStart.Left + 24, pageRight) };
                 break;
             case Drag.MoveNote when _movingNote is { } moving:
                 var bounds = PageRect(_dragPage)!.Value;
@@ -2516,6 +2665,12 @@ public sealed class PageCanvas : Control
     private void UpdateCursor(Point p)
     {
         var doc = Document!;
+        if (TypingGripAt(p) != null)
+        {
+            Cursor = new Cursor(StandardCursorType.SizeWestEast);
+            return;
+        }
+
         if (doc.IsFillMode)
         {
             Cursor = FieldAt(p) is { ReadOnly: false, Kind: not FieldKind.Signature } f
@@ -2585,6 +2740,9 @@ public sealed class PageCanvas : Control
                 // Shift keeps the tool for placing several fields in a row.
                 PlaceField(doc, keepTool: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
                 break;
+            case Drag.TypingWidth:
+                ((Control?)_lineEditor ?? _boxEditor)?.Focus();
+                break;
             case Drag.Pan:
                 Cursor = ToolCursor();
                 break;
@@ -2649,13 +2807,44 @@ public sealed class PageCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>The box dragged out for text, if the drag was wide enough to mean one (a click otherwise).</summary>
+    private Rect? DrawnTextBox() => _dragMoved && _placing is { Width: >= 12 } drawn ? drawn : null;
+
     private void PlaceField(DocumentViewModel doc, bool keepTool)
     {
         var page = PageRect(_dragPage)!.Value;
+        if (doc.Tool == EditorTool.PageText)
+        {
+            AddedText text;
+            if (DrawnTextBox() is { } textArea)
+            {
+                // The drawn width is the wrap width; the text grows down from the drawn top.
+                var box = ToUser(_dragPage, textArea);
+                text = new AddedText(_dragPage, box with { Bottom = box.Top - doc.PageTextStyle.Size * DocumentSession.AddedLineSpacing });
+            }
+            else
+            {
+                var (x, y) = UserPoint(_dragPage, _dragStart);
+                var right = ToUser(_dragPage, page).Right - 36;
+                var width = Math.Max(72, Math.Min(300, right - x));
+                var size = doc.PageTextStyle.Size;
+                text = new AddedText(_dragPage, new PdfRect(x, y + size * 0.6 - size, x + width, y + size * 0.6));
+            }
+
+            OpenTextEditor(doc, text, draft: true);
+            return;
+        }
+
         if (doc.Tool == EditorTool.AddText)
         {
             var corner = ToUser(_dragPage, new Rect(Clamp(_dragStart, page), new Size(0, 0)));
             var draft = doc.NewTextBox(_dragPage, corner.Left, corner.Top, ToUser(_dragPage, page).Right);
+            if (DrawnTextBox() is { } boxArea)
+            {
+                // The drawn box: its width to wrap in, its height the least the box will be.
+                draft.Rect = ToUser(_dragPage, boxArea);
+            }
+
             if (!keepTool)
             {
                 doc.Tool = EditorTool.Select;
