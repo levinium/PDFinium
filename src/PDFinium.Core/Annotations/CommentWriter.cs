@@ -120,6 +120,45 @@ public static class CommentWriter
                 continue;
             }
 
+            if (c.IsImage && !c.IsReply && c.Image is { } picture)
+            {
+                var stamp = new PdfDict()
+                    .Name("Type", "Annot")
+                    .Name("Subtype", "Stamp")
+                    .Set("Subj", new PdfTextString("Image"))
+                    .Set("NM", new PdfTextString(Guid.NewGuid().ToString()))
+                    .Set("CreationDate", new PdfTextString(CommentReader.FormatDate(c.Modified)))
+                    .Set("F", PdfNumber.Int(4))
+                    .Set("P", pageRef);
+                Fill(stamp, c, now);
+                stamp["C"] = null;
+
+                // The image fills a unit box; viewers stretch the appearance to /Rect, so moving
+                // or resizing later only changes /Rect.
+                var (pixels, mask) = picture.ToPdf();
+                if (mask != null)
+                {
+                    pixels.Dict.Set("SMask", writer.Add(mask));
+                }
+
+                var appearance = new PdfStream(
+                    new PdfDict()
+                        .Name("Type", "XObject")
+                        .Name("Subtype", "Form")
+                        .Set("BBox", PdfArray.Numbers(0, 0, 1, 1))
+                        .Set("Resources", new PdfDict().Set("XObject", new PdfDict().Set("Im0", writer.Add(pixels)))),
+                    "q 1 0 0 1 0 0 cm /Im0 Do Q"u8.ToArray());
+                stamp.Set("AP", new PdfDict().Set("N", writer.Add(appearance)));
+                edits.Append(c.PageIndex, reference);
+                if (c.Resolved)
+                {
+                    edits.Append(c.PageIndex, writer.Add(State(c, reference, pageRef, now)));
+                }
+
+                writer.Set(reference, stamp);
+                continue;
+            }
+
             if (c.IsShape && !c.IsReply)
             {
                 var shape = new PdfDict()

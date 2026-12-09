@@ -23,6 +23,8 @@ public interface IShell
 
     Task<IReadOnlyList<string>> PickWordDocumentsAsync();
 
+    Task<string?> PickImageAsync();
+
     void OpenUrl(string url);
 
     Task<string?> PickSavePathAsync(string suggestedName);
@@ -175,6 +177,34 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Puts a picture on the current page: picked from a file, or a file dropped on the window.</summary>
+    [RelayCommand]
+    private async Task InsertImage()
+    {
+        if (Current != null && await _shell.PickImageAsync() is { } path)
+        {
+            await InsertImageAsync(path);
+        }
+    }
+
+    public async Task InsertImageAsync(string path)
+    {
+        if (Current is not { } doc)
+        {
+            return;
+        }
+
+        try
+        {
+            var image = await Task.Run(() => ImageLoader.Load(path));
+            doc.AddImage(image);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await _shell.ShowMessageAsync("Can't add this picture", e.Message);
+        }
+    }
+
     [RelayCommand]
     private async Task ImportWord()
     {
@@ -265,6 +295,12 @@ public sealed partial class MainViewModel : ObservableObject
             Recent.Remove(path);
             Settings.RecentFiles.Remove(path);
             Settings.Save();
+            return;
+        }
+
+        if (ImageLoader.CanLoad(full) && Current != null)
+        {
+            await InsertImageAsync(full);
             return;
         }
 

@@ -35,6 +35,13 @@ public static class CommentReader
                     continue;
                 }
 
+                // Only pictures PDFinium placed are edited as images; other stamps (Acrobat's
+                // "Approved" and the like) are left as they are and drawn by PDFium.
+                if (kind == CommentKind.Image && Text(source, dict, "Subj") != "Image")
+                {
+                    continue;
+                }
+
                 var reference = new PdfRef(r.Data.ObjectNumber, r.Data.Generation);
                 var parent = dict.Data.TryGetValue("IRT", out var irt) && irt is IndirectReferenceToken p ? p.Data.ObjectNumber : (long?)null;
                 if (kind != CommentKind.Note && (dict.Data.ContainsKey("IRT") || (Flags(source, dict) & Hidden) != 0))
@@ -145,6 +152,7 @@ public static class CommentReader
         "Square" => CommentKind.Rectangle,
         "Circle" => CommentKind.Ellipse,
         "Line" => CommentKind.Line,
+        "Stamp" => CommentKind.Image,
         _ => null,
     };
 
@@ -194,6 +202,7 @@ public static class CommentReader
 
         return new Comment
         {
+            Image = kind == CommentKind.Image ? ReadImage(source, dict) : null,
             LineWidth = LineWidthOf(source, dict),
             Ends = ends,
             FontSize = size > 0 ? size : TextBoxLayout.DefaultSize,
@@ -222,6 +231,56 @@ public static class CommentReader
             HexToken h => h.Data,
             _ => null,
         } : null;
+
+    /// <summary>The picture in a stamp's appearance: its one image XObject, JPEG or 8-bit RGB (with an optional mask).</summary>
+    private static ImageData? ReadImage(PdfSource source, DictionaryToken dict)
+    {
+        var ap = source.Get<DictionaryToken>(dict, "AP");
+        if (ap == null || (ap.Data.TryGetValue("N", out var n) ? source.Resolve(n) : null) is not StreamToken form
+            || source.Get<DictionaryToken>(form.StreamDictionary, "Resources") is not { } resources
+            || source.Get<DictionaryToken>(resources, "XObject") is not { } xobjects
+            || xobjects.Data.Values.Select(source.Resolve).OfType<StreamToken>().FirstOrDefault() is not { } image)
+        {
+            return null;
+        }
+
+        var d = image.StreamDictionary;
+        var width = source.Get<NumericToken>(d, "Width")?.Int ?? 0;
+        var height = source.Get<NumericToken>(d, "Height")?.Int ?? 0;
+        if (width <= 0 || height <= 0)
+        {
+            return null;
+        }
+
+        var filter = d.Data.GetValueOrDefault("Filter") is { } f ? source.Resolve(f) : null;
+        if (filter is NameToken { Data: "DCTDecode" } or ArrayToken { Data: [NameToken { Data: "DCTDecode" }] })
+        {
+            return new ImageData(width, height, null, image.Data.ToArray());
+        }
+
+        if (source.Get<NameToken>(d, "ColorSpace")?.Data != "DeviceRGB" || source.Get<NumericToken>(d, "BitsPerComponent")?.Int != 8)
+        {
+            return null;
+        }
+
+        var rgb = PdfStreams.Decode(image);
+        var alpha = source.Get<StreamToken>(d, "SMask") is { } mask ? PdfStreams.Decode(mask) : null;
+        if (rgb.Length < width * height * 3)
+        {
+            return null;
+        }
+
+        var rgba = new byte[width * height * 4];
+        for (int p = 0; p < width * height; p++)
+        {
+            rgba[p * 4] = rgb[p * 3];
+            rgba[p * 4 + 1] = rgb[p * 3 + 1];
+            rgba[p * 4 + 2] = rgb[p * 3 + 2];
+            rgba[p * 4 + 3] = alpha != null && p < alpha.Length ? alpha[p] : (byte)255;
+        }
+
+        return new ImageData(width, height, rgba, null);
+    }
 
     /// <summary>A shape's outline thickness: /BS /W, else the third number of /Border, else 1.</summary>
     private static double LineWidthOf(PdfSource source, DictionaryToken dict)

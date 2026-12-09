@@ -24,6 +24,9 @@ public enum CommentKind
 
     /// <summary>A white box over the page (a Square annotation filled white, marked /Subj (Whiteout)).</summary>
     Whiteout,
+
+    /// <summary>A picture (a Stamp annotation marked /Subj (Image) whose appearance is the image).</summary>
+    Image,
 }
 
 /// <summary>
@@ -67,6 +70,11 @@ public sealed class Comment : INotifyPropertyChanged
 
     /// <summary>Rectangle, ellipse, line, arrow or whiteout.</summary>
     public bool IsShape => Kind is CommentKind.Rectangle or CommentKind.Ellipse or CommentKind.Line or CommentKind.Arrow or CommentKind.Whiteout;
+
+    public bool IsImage => Kind == CommentKind.Image;
+
+    /// <summary>The picture of an image comment. It never changes; moving or resizing changes <see cref="Rect"/>.</summary>
+    public ImageData? Image { get; init; }
 
     /// <summary>A line or arrow: placed by its two ends, not a box.</summary>
     public bool IsLine => Kind is CommentKind.Line or CommentKind.Arrow;

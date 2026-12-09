@@ -45,12 +45,13 @@ public sealed partial class CommentThread : ObservableObject
         CommentKind.Line => "Line",
         CommentKind.Arrow => "Arrow",
         CommentKind.Whiteout => "Whiteout",
+        CommentKind.Image => "Picture",
         _ => "",
     };
 
     public bool IsMarkup => Note.IsMarkup;
 
-    public string Placeholder => Note.IsMarkup || Note.IsShape ? "Add a comment (optional)" : Note.IsTextBox ? "Type the text" : "Write a comment";
+    public string Placeholder => Note.IsMarkup || Note.IsShape || Note.IsImage ? "Add a comment (optional)" : Note.IsTextBox ? "Type the text" : "Write a comment";
 
     public bool IsTextBox => Note.IsTextBox;
 
@@ -61,7 +62,7 @@ public sealed partial class CommentThread : ObservableObject
     public bool HasStyle => IsTextBox || IsStyledShape;
 
     /// <summary>A label above the text for things that aren't notes on their own.</summary>
-    public bool ShowsKind => IsTextBox || Note.IsShape;
+    public bool ShowsKind => IsTextBox || Note.IsShape || Note.IsImage;
 
     /// <summary>Outline thicknesses offered for a shape.</summary>
     public static IReadOnlyList<double> LineWidths { get; } = [1, 2, 3, 4, 6, 8];
@@ -315,6 +316,34 @@ public sealed partial class DocumentViewModel
         Session.Comments.Add(shape);
         SelectComment(shape);
         return shape;
+    }
+
+    /// <summary>
+    /// Puts a picture in the middle of the current page, at its own size (96 pixels an inch) or
+    /// smaller to fit within 60% of the page, and selects it.
+    /// </summary>
+    public Comment AddImage(ImageData image)
+    {
+        var page = Math.Clamp(CurrentPage - 1, 0, Session.Pages.Count - 1);
+        var crop = Session.Pages[page].Geometry.CropBox;
+        var (pageW, pageH) = (crop.Right - crop.Left, crop.Top - crop.Bottom);
+        var (w, h) = (image.Width * 0.75, image.Height * 0.75);
+        var fit = Math.Min(1, Math.Min(pageW * 0.6 / w, pageH * 0.6 / h));
+        (w, h) = (w * fit, h * fit);
+        var (cx, cy) = ((crop.Left + crop.Right) / 2, (crop.Bottom + crop.Top) / 2);
+        var picture = new Comment
+        {
+            Kind = CommentKind.Image,
+            Image = image,
+            PageIndex = page,
+            Rect = new PdfRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2),
+            Color = 0,
+            Author = AuthorSource(),
+        };
+        Tool = EditorTool.Select;
+        Session.Comments.Add(picture);
+        SelectComment(picture);
+        return picture;
     }
 
     public Comment AddComment(int pageIndex, double x, double y)

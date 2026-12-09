@@ -384,6 +384,9 @@
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Whiteout}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="Eraser" FontSize="24" /><TextBlock Text="Whiteout" /></StackPanel>
                     </ToggleButton>
+                    <Button Classes="rb big" Command="{Binding InsertImageCommand}" ToolTip.Tip="Picture: add a PNG, JPEG or other picture to this page, such as a logo or a signature. You can also drop a picture file on the page.">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Image" FontSize="24" /><TextBlock Text="Picture" /></StackPanel>
+                    </Button>
                   </StackPanel>
                 </DockPanel>
               </Border>

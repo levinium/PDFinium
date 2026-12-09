@@ -71,6 +71,10 @@ internal static partial class Native
     [LibraryImport(Lib)]
     public static partial void FPDFPage_CloseAnnot(nint annot);
 
+    /// <summary>A text entry of an annotation as UTF-16LE with a terminating zero; returns its length in bytes.</summary>
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial ulong FPDFAnnot_GetStringValue(nint annot, string key, nint buffer, ulong length);
+
     [LibraryImport(Lib)]
     [return: MarshalAs(UnmanagedType.I4)]
     public static partial int FPDFPage_RemoveAnnot(nint page, int index);
@@ -195,6 +199,7 @@ internal static partial class Native
     public const int FPDF_ANNOT_LINE = 4;
     public const int FPDF_ANNOT_SQUARE = 5;
     public const int FPDF_ANNOT_CIRCLE = 6;
+    public const int FPDF_ANNOT_STAMP = 13;
     public const int FPDF_ANNOT_HIGHLIGHT = 9;
     public const int FPDF_ANNOT_UNDERLINE = 10;
     public const int FPDF_ANNOT_STRIKEOUT = 12;

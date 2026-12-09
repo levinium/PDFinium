@@ -251,6 +251,64 @@ public class CommentTests
         }
     }
 
+    [Fact]
+    public async Task Pictures_survive_saving_and_moving()
+    {
+        var path = TempPdf();
+        try
+        {
+            // 2 x 2 pixels: red, green, blue, and a see-through white.
+            byte[] rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 0];
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                doc.Comments.Add(new Comment { Kind = CommentKind.Image, Image = new ImageData(2, 2, rgba, null), Rect = new PdfRect(100, 100, 200, 200) });
+                await doc.SaveAsync();
+            }
+
+            var stamp = Assert.Single(PageAnnots(path, 0));
+            Assert.Equal("Stamp", ((NameToken)stamp.Data["Subtype"]).Data);
+
+            // PDFium leaves PDFinium's own pictures to the app (which draws them where they are now):
+            // the page it renders is white where the red pixel would be.
+            await using (var pdfium = await PdfiumDocument.OpenAsync(File.ReadAllBytes(path)))
+            {
+                var pixels = new byte[612 * 792 * 4];
+                await pdfium.RenderAsync(0, 612, 792, pixels, 612 * 4, TestContext.Current.CancellationToken);
+                var at = ((792 - 175) * 612 + 125) * 4;
+                Assert.Equal((255, 255, 255), (pixels[at + 2], pixels[at + 1], pixels[at]));
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var picture = Assert.Single(doc.Comments);
+                Assert.Equal(CommentKind.Image, picture.Kind);
+                Assert.Equal(rgba, picture.Image!.Rgba);
+                picture.Rect = new PdfRect(300, 300, 350, 350);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var picture = Assert.Single(doc.Comments);
+                Assert.Equal(new PdfRect(300, 300, 350, 350), picture.Rect);
+                Assert.Equal(rgba, picture.Image!.Rgba);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Reading_a_jpeg_frame()
+    {
+        // SOI, an APP0 segment, then a baseline frame: 8 bits, 480 high, 640 wide, 3 channels.
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x01, 0xE0, 0x02, 0x80, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        Assert.Equal((640, 480, 3), ImageData.JpegFrame(jpeg));
+        Assert.Null(ImageData.JpegFrame([0x89, 0x50, 0x4E, 0x47]));
+    }
+
     private static PageChar Ch(char c, double left, double bottom, double width = 6, double height = 10) =>
         new(c, new PdfRect(left, bottom, left + width, bottom + height), 10, false);
 

@@ -31,6 +31,9 @@ macOS Preview. If you can use Word, you can use PDFinium.
 - **Draw**: rectangles, ellipses, lines and arrows, in four colours and six thicknesses, and
   Whiteout to cover something with a white box. Drag the corners or ends to reshape them.
   Whiteout only covers: what is underneath stays in the file.
+- **Pictures**: add a logo, stamp or scanned signature (PNG, JPEG, GIF, BMP or WebP) with
+  Picture on the Comment tab, or drop the file on the page. Drag it into place and drag a
+  corner to resize it; it keeps its proportions.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment

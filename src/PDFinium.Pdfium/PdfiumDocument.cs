@@ -430,7 +430,16 @@ public sealed class PdfiumDocument : IAsyncDisposable
         {
             var annot = Native.FPDFPage_GetAnnot(page, i);
             var subtype = Native.FPDFAnnot_GetSubtype(annot);
+
+            // A stamp is drawn by the app only if PDFinium placed it as a picture.
+            var ourImage = subtype == Native.FPDF_ANNOT_STAMP && StringValue(annot, "Subj") == "Image";
             Native.FPDFPage_CloseAnnot(annot);
+            if (ourImage)
+            {
+                Native.FPDFPage_RemoveAnnot(page, i);
+                continue;
+            }
+
             if (subtype is Native.FPDF_ANNOT_WIDGET or Native.FPDF_ANNOT_TEXT or Native.FPDF_ANNOT_POPUP
                 or Native.FPDF_ANNOT_HIGHLIGHT or Native.FPDF_ANNOT_UNDERLINE or Native.FPDF_ANNOT_STRIKEOUT or Native.FPDF_ANNOT_FREETEXT
                 or Native.FPDF_ANNOT_LINE or Native.FPDF_ANNOT_SQUARE or Native.FPDF_ANNOT_CIRCLE)
@@ -438,6 +447,23 @@ public sealed class PdfiumDocument : IAsyncDisposable
                 Native.FPDFPage_RemoveAnnot(page, i);
             }
         }
+    }
+
+    private static unsafe string StringValue(nint annot, string key)
+    {
+        var length = Native.FPDFAnnot_GetStringValue(annot, key, 0, 0);
+        if (length <= 2 || length > 4096)
+        {
+            return "";
+        }
+
+        var buffer = new byte[length];
+        fixed (byte* p = buffer)
+        {
+            Native.FPDFAnnot_GetStringValue(annot, key, (nint)p, length);
+        }
+
+        return System.Text.Encoding.Unicode.GetString(buffer, 0, (int)length - 2);
     }
 
     private void Check() => ObjectDisposedException.ThrowIf(_doc == 0, this);

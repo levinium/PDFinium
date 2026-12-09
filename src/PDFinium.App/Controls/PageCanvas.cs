@@ -507,6 +507,7 @@ public sealed class PageCanvas : Control
             }
         }
 
+        DrawImages(context, doc, visible);
         DrawMarkups(context, doc, visible);
         DrawShapes(context, doc, visible);
         DrawTextBoxes(context, doc, visible);
@@ -564,6 +565,86 @@ public sealed class PageCanvas : Control
     // Dragging a shape's corner or end: which one, and the shape's ends before the drag.
     private int _shapeHandle;
     private PdfRect _endsStart;
+
+    private IEnumerable<Comment> Images() =>
+        Document!.Session.Comments.Where(c => c.IsImage && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    private Comment? ImageAt(Point p) => Images().LastOrDefault(c => ToView(c.PageIndex, c.Rect).Contains(p));
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ImageData, Bitmap> Decoded = [];
+
+    /// <summary>A picture ready to draw, decoded once.</summary>
+    private static Bitmap? BitmapOf(ImageData image)
+    {
+        if (Decoded.TryGetValue(image, out var cached))
+        {
+            return cached;
+        }
+
+        Bitmap? bitmap = null;
+        if (image.Jpeg != null)
+        {
+            try
+            {
+                bitmap = new Bitmap(new MemoryStream(image.Jpeg));
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                return null;
+            }
+        }
+        else if (image.Rgba is { } rgba)
+        {
+            var writeable = new WriteableBitmap(new PixelSize(image.Width, image.Height), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Unpremul);
+            using (var buffer = writeable.Lock())
+            {
+                for (var y = 0; y < image.Height; y++)
+                {
+                    Marshal.Copy(rgba, y * image.Width * 4, buffer.Address + y * buffer.RowBytes, image.Width * 4);
+                }
+            }
+
+            bitmap = writeable;
+        }
+
+        if (bitmap != null)
+        {
+            Decoded.AddOrUpdate(image, bitmap);
+        }
+
+        return bitmap;
+    }
+
+    /// <summary>Pictures, upright in the page's own space (so they turn with a rotated page, as in the saved file).</summary>
+    private void DrawImages(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        var s = Scale;
+        foreach (var c in Images().Where(c => visible.Contains(c.PageIndex)))
+        {
+            var size = new Size((c.Rect.Right - c.Rect.Left) * s, (c.Rect.Top - c.Rect.Bottom) * s);
+            using (context.PushTransform(BoxTransform(c)))
+            using (context.PushOpacity(c.Resolved ? 0.5 : 1))
+            {
+                if (c.Image is { } image && BitmapOf(image) is { } bitmap)
+                {
+                    context.DrawImage(bitmap, new Rect(bitmap.Size), new Rect(size));
+                }
+                else
+                {
+                    context.DrawRectangle(Brushes.WhiteSmoke, new Pen(Brushes.Gray, 1), new Rect(size));
+                }
+            }
+
+            if (ReferenceEquals(doc.SelectedComment, c))
+            {
+                context.DrawRectangle(null, MarkupSelectedPen, ToView(c.PageIndex, c.Rect).Inflate(1));
+                foreach (var h in Handles(c))
+                {
+                    context.DrawRectangle(Brushes.White, new Pen(MarkupSelectedPen.Brush, 1.2), new Rect(h.X - 4, h.Y - 4, 8, 8));
+                }
+            }
+        }
+    }
 
     private IEnumerable<Comment> Shapes() =>
         Document!.Session.Comments.Where(c => c.IsShape && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
@@ -687,7 +768,7 @@ public sealed class PageCanvas : Control
 
     private (Comment Shape, int Handle)? ShapeHandleAt(Point p)
     {
-        if (Document?.SelectedComment is not { IsShape: true } c || c.PageIndex >= _pageTops.Length)
+        if (Document?.SelectedComment is not { } c || !(c.IsShape || c.IsImage) || c.PageIndex >= _pageTops.Length)
         {
             return null;
         }
@@ -1465,7 +1546,7 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (ShapeAt(p) is { } shape && !additive)
+        if ((ShapeAt(p) ?? ImageAt(p)) is { } shape && !additive)
         {
             doc.SelectComment(shape);
             if (e.ClickCount == 2)
@@ -1684,7 +1765,7 @@ public sealed class PageCanvas : Control
                 var bounds = PageRect(_dragPage)!.Value;
                 var start = ToView(_dragPage, _noteStart);
                 var extent = moving.IsTextBox ? ToView(_dragPage, TextBoxLayout.Bounds(moving)).Size
-                    : moving.IsShape ? start.Size
+                    : moving.IsShape || moving.IsImage ? start.Size
                     : new Size(NoteIcon, NoteIcon);
                 var x = Math.Clamp(start.X + p.X - _dragStart.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - extent.Width));
                 var y = Math.Clamp(start.Y + p.Y - _dragStart.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - extent.Height));
@@ -1716,6 +1797,13 @@ public sealed class PageCanvas : Control
         Point[] corners = [start.TopLeft, start.TopRight, start.BottomRight, start.BottomLeft];
         var anchor = corners[(_shapeHandle + 2) % 4];
         var box = new Rect(new Point(Math.Min(anchor.X, p.X), Math.Min(anchor.Y, p.Y)), new Point(Math.Max(anchor.X, p.X), Math.Max(anchor.Y, p.Y)));
+        if (c.IsImage && start.Width > 0 && start.Height > 0)
+        {
+            // Pictures keep their proportions: the larger of the two stretches wins.
+            var scale = Math.Max(box.Width / start.Width, box.Height / start.Height);
+            var size = new Size(start.Width * scale, start.Height * scale);
+            box = new Rect(new Point(p.X < anchor.X ? anchor.X - size.Width : anchor.X, p.Y < anchor.Y ? anchor.Y - size.Height : anchor.Y), size);
+        }
         if (box.Width >= 4 && box.Height >= 4)
         {
             c.Rect = ToUser(c.PageIndex, box);
@@ -1785,7 +1873,7 @@ public sealed class PageCanvas : Control
             Cursor = ShapeHandleAt(p) is { } overGrip ? new Cursor(overGrip.Shape.IsLine ? StandardCursorType.Cross
                     : overGrip.Handle is 0 or 2 ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner)
                 : TextBoxEdgeAt(p) != null ? new Cursor(StandardCursorType.SizeWestEast)
-                : ShapeAt(p) != null ? new Cursor(StandardCursorType.SizeAll)
+                : ShapeAt(p) != null || ImageAt(p) != null ? new Cursor(StandardCursorType.SizeAll)
                 : NoteAt(p) != null || TextBoxAt(p) != null || FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
         }
     }

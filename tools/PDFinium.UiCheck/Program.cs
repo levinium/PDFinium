@@ -599,6 +599,46 @@ DragTo(PagePoint(66, 346), PagePoint(112, 370));
 Check(doc.Session.Comments.Any(c => c.Kind == CommentKind.Whiteout), "Whiteout draws a white box");
 Shot("16-shapes");
 
+// Pictures: a PNG with a see-through corner goes in the middle of the page, selected; a corner
+// drag resizes it keeping its proportions.
+var picturePath = Path.Combine(work, "logo.png");
+var logo = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(200, 100), new Vector(96, 96), Avalonia.Platform.PixelFormat.Rgba8888, Avalonia.Platform.AlphaFormat.Unpremul);
+using (var pixels = logo.Lock())
+{
+    var row = new byte[200 * 4];
+    for (var y = 0; y < 100; y++)
+    {
+        for (var x = 0; x < 200; x++)
+        {
+            (row[x * 4], row[x * 4 + 1], row[x * 4 + 2], row[x * 4 + 3]) = ((byte)(x + 40), 90, (byte)(200 - y), (byte)(x < 20 && y < 20 ? 0 : 255));
+        }
+
+        System.Runtime.InteropServices.Marshal.Copy(row, 0, pixels.Address + y * pixels.RowBytes, row.Length);
+    }
+}
+
+logo.Save(picturePath, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+var jpegPath = Path.Combine(work, "photo.jpg");
+logo.Save(jpegPath, Avalonia.Media.Imaging.JpegBitmapEncoderOptions.Default);
+var photo = ImageLoader.Load(jpegPath);
+Check(photo is { Width: 200, Height: 100, Jpeg: not null, Rgba: null }, "a JPEG is kept as it is, not decoded");
+var loaded = ImageLoader.Load(picturePath);
+Check(loaded is { Width: 200, Height: 100, Rgba: not null, HasAlpha: true }, "a PNG loads as pixels with its transparency");
+WaitTask(model.InsertImageAsync(picturePath));
+Pump();
+var picture = doc.Session.Comments.LastOrDefault(c => c.IsImage);
+Check(picture != null && ReferenceEquals(doc.SelectedComment, picture) && Math.Abs(picture.Rect.Right - picture.Rect.Left - 150) < 1
+    && Math.Abs((picture.Rect.Left + picture.Rect.Right) / 2 - 306) < 1, "Picture puts it in the middle of the page at its own size, selected");
+if (picture != null)
+{
+    var corner = (X: picture.Rect.Left, Y: 792 - picture.Rect.Top);
+    DragTo(PagePoint(corner.X, corner.Y), PagePoint(corner.X - 50, corner.Y - 18));
+    var (pw, ph) = (picture.Rect.Right - picture.Rect.Left, picture.Rect.Top - picture.Rect.Bottom);
+    Check(pw > 190 && Math.Abs(pw / ph - 2) < 0.02, $"dragging a corner resizes it and keeps its shape ({pw:0} x {ph:0} pt)");
+}
+
+Shot("17-picture");
+
 var commented = Path.Combine(work, "Commented.pdf");
 WaitTask(doc.Session.SaveAsync(commented));
 var reread = Wait(PDFinium.Core.DocumentSession.OpenAsync(commented));
@@ -607,6 +647,7 @@ Check(readNote is { Resolved: true } && reread.Comments.Any(c => ReferenceEquals
     "the saved file has the comment, its reply and its resolved state");
 Check(reread.Comments.Any(c => c.Kind == CommentKind.Highlight && c.Quads.Count == 1), "and the highlight");
 Check(reread.Comments.Count(c => c.IsShape) == 3, "and the shapes");
+Check(reread.Comments.Any(c => c is { IsImage: true, Image: { Width: 200, Height: 100, HasAlpha: true } }), "and the picture, with its transparency");
 Check(reread.Comments.Any(c => c is { IsTextBox: true, Text: "Signed in person, see attached", FontSize: 16, Color: 0x1565C0 }), "and the text, with its size and colour");
 WaitTask(reread.DisposeAsync().AsTask());
 ribbon.SelectedIndex = 2;

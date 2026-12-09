@@ -258,9 +258,9 @@ public partial class MainWindow : Window, IShell
 
     // ---- Drag and drop -------------------------------------------------------------------
 
-    private static IEnumerable<string> DroppedPdfs(DragEventArgs e) =>
+    private IEnumerable<string> DroppedPdfs(DragEventArgs e) =>
         e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>()
-            .Where(p => p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || DocumentConverter.CanConvert(p)) ?? [];
+            .Where(p => p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || DocumentConverter.CanConvert(p) || (ImageLoader.CanLoad(p) && Model?.Current != null)) ?? [];
 
     private void OnDragOver(object? sender, DragEventArgs e) =>
         e.DragEffects = DroppedPdfs(e).Any() ? DragDropEffects.Copy : DragDropEffects.None;
@@ -335,6 +335,24 @@ public partial class MainWindow : Window, IShell
             FileTypeFilter = [WordType, FilePickerFileTypes.All],
         });
         return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
+    }
+
+    private static readonly FilePickerFileType ImageType = new("Pictures")
+    {
+        Patterns = [.. ImageLoader.Extensions.Select(e => "*" + e)],
+        MimeTypes = ["image/png", "image/jpeg", "image/gif", "image/bmp", "image/webp"],
+        AppleUniformTypeIdentifiers = ["public.png", "public.jpeg", "com.compuserve.gif", "com.microsoft.bmp", "org.webmproject.webp"],
+    };
+
+    public async Task<string?> PickImageAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Add a picture",
+            AllowMultiple = false,
+            FileTypeFilter = [ImageType],
+        });
+        return files.Select(f => f.TryGetLocalPath()).OfType<string>().FirstOrDefault();
     }
 
     public void OpenUrl(string url) => _ = Launcher.LaunchUriAsync(new Uri(url));
