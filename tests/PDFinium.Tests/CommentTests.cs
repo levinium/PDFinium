@@ -111,6 +111,77 @@ public class CommentTests
         }
     }
 
+    [Fact]
+    public async Task Highlights_underlines_and_strikeouts_survive_saving()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                PdfRect[] lines = [new(72, 700, 300, 714), new(72, 684, 180, 698)];
+                doc.Comments.Add(new Comment { Kind = CommentKind.Highlight, Quads = lines, Rect = new PdfRect(72, 684, 300, 714), Color = 0xFFE14D, Text = "Key point" });
+                doc.Comments.Add(new Comment { Kind = CommentKind.StrikeOut, Quads = [new(72, 600, 150, 612)], Rect = new PdfRect(72, 600, 150, 612), Color = 0xC62828 });
+                await doc.SaveAsync();
+            }
+
+            var annots = PageAnnots(path, 0);
+            Assert.Equal(["Highlight", "StrikeOut"], annots.Select(d => ((NameToken)d.Data["Subtype"]).Data));
+            Assert.All(annots, d => Assert.True(d.Data.ContainsKey("AP") && d.Data.ContainsKey("QuadPoints")));
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var highlight = doc.Comments[0];
+                Assert.Equal(CommentKind.Highlight, highlight.Kind);
+                Assert.Equal(2, highlight.Quads.Count);
+                Assert.Equal(new PdfRect(72, 684, 180, 698), highlight.Quads[1]);
+                Assert.Equal("Key point", highlight.Text);
+                Assert.Equal(0xFFE14Du, highlight.Color);
+                Assert.Equal(CommentKind.StrikeOut, doc.Comments[1].Kind);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static PageChar Ch(char c, double left, double bottom, double width = 6, double height = 10) =>
+        new(c, new PdfRect(left, bottom, left + width, bottom + height), 10, false);
+
+    [Fact]
+    public void Picking_text_by_line()
+    {
+        // "Hello world" on one line, "Next" on the line below, as PDFium orders them.
+        List<PageChar> chars = [];
+        var x = 100.0;
+        foreach (var c in "Hello world")
+        {
+            chars.Add(Ch(c, x, 700));
+            x += 6;
+        }
+
+        chars.Add(new PageChar(13, default, 10, true)); // PDFium's generated line break.
+        chars.Add(new PageChar(10, default, 10, true));
+        x = 100;
+        foreach (var c in "Next")
+        {
+            chars.Add(Ch(c, x, 685));
+            x += 6;
+        }
+
+        Assert.Equal(0, TextSelection.CharAt(chars, 101, 705));
+        Assert.Equal(10, TextSelection.CharAt(chars, 400, 705)); // Past the end of the line: its last letter.
+        Assert.Equal(-1, TextSelection.CharAt(chars, 400, 300));
+
+        var lines = TextSelection.Lines(chars, 6, 14);
+        Assert.Equal(2, lines.Count);
+        Assert.Equal(new PdfRect(136, 700, 166, 710), lines[0]);
+        Assert.Equal(new PdfRect(100, 685, 112, 695), lines[1]);
+        Assert.Equal("world Ne", TextSelection.Text(chars, 14, 6));
+        Assert.Equal("world Ne", TextSelection.TextIn(chars, lines));
+    }
+
     [Theory]
     [InlineData("D:20261209143005-05'00'", 2026, 12, 9, 14, 30, 5, -5)]
     [InlineData("D:20261209", 2026, 12, 9, 0, 0, 0, 0)]

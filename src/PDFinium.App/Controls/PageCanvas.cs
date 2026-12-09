@@ -81,7 +81,7 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText }
     private Drag _drag;
     private Point _dragStart;
     private int _dragPage;
@@ -92,6 +92,14 @@ public sealed class PageCanvas : Control
     private readonly List<(Point A, Point B)> _guides = [];
     private bool _dragMoved;
     private IDisposable? _dragGroup;
+
+    // Dragging across text with Highlight, Underline or Strikethrough: the page, the first
+    // character, and the lines and words picked so far (user space).
+    private int _textFrom = -1;
+    private List<PdfRect> _textLines = [];
+    private string _textQuote = "";
+    private static readonly IBrush TextSelectionFill = new SolidColorBrush(Color.FromArgb(80, 0, 110, 230));
+    private static readonly IPen MarkupSelectedPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 90, 190)), 1.5, new DashStyle([3, 2], 0));
 
     // Dragging a comment's note: the note and where it started.
     private Comment? _movingNote;
@@ -124,6 +132,7 @@ public sealed class PageCanvas : Control
 
     private Cursor ToolCursor() => Document switch
     {
+        { IsMarkupTool: true } => new Cursor(StandardCursorType.Ibeam),
         { IsPlacing: true } => new Cursor(StandardCursorType.Cross),
         { Tool: EditorTool.Hand } => new Cursor(StandardCursorType.Hand),
         _ => Cursor.Default,
@@ -490,6 +499,12 @@ public sealed class PageCanvas : Control
             }
         }
 
+        DrawMarkups(context, doc, visible);
+        foreach (var line in _textLines)
+        {
+            context.FillRectangle(TextSelectionFill, ToView(_dragPage, line));
+        }
+
         DrawNotes(context, doc, visible);
 
         if (!doc.IsFillMode)
@@ -523,7 +538,73 @@ public sealed class PageCanvas : Control
     private Rect NoteViewRect(Comment c) => new(ToView(c.PageIndex, c.Rect).TopLeft, new Size(NoteIcon, NoteIcon));
 
     private IEnumerable<Comment> Notes() =>
-        Document!.Session.Comments.Where(c => !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+        Document!.Session.Comments.Where(c => c.Kind == CommentKind.Note && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    private IEnumerable<Comment> Markups() =>
+        Document!.Session.Comments.Where(c => c.IsMarkup && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    private Comment? MarkupAt(Point p) => Markups().LastOrDefault(c => c.Quads.Any(q => ToView(c.PageIndex, q).Inflate(1).Contains(p)));
+
+    private readonly Dictionary<uint, WriteableBitmap> _swatches = [];
+
+    /// <summary>A one-pixel bitmap of a colour, drawn stretched to multiply a highlight over the page.</summary>
+    private WriteableBitmap Swatch(uint rgb)
+    {
+        if (!_swatches.TryGetValue(rgb, out var bitmap))
+        {
+            bitmap = new WriteableBitmap(new PixelSize(1, 1), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            using (var buffer = bitmap.Lock())
+            {
+                Marshal.WriteInt32(buffer.Address, unchecked((int)(0xFF000000 | rgb)));
+            }
+
+            _swatches[rgb] = bitmap;
+        }
+
+        return bitmap;
+    }
+
+    /// <summary>Highlights multiplied over the words; underlines and strike-throughs as lines.</summary>
+    private void DrawMarkups(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        foreach (var c in Markups().Where(c => visible.Contains(c.PageIndex)))
+        {
+            var color = Color.FromRgb((byte)(c.Color >> 16), (byte)(c.Color >> 8), (byte)c.Color);
+            var selected = ReferenceEquals(doc.SelectedComment, c);
+            using (context.PushOpacity(c.Resolved ? 0.5 : 1))
+            {
+                foreach (var q in c.Quads)
+                {
+                    var r = ToView(c.PageIndex, q);
+                    var vertical = Pages[c.PageIndex].Geometry.Rotate is 90 or 270;
+                    var thickness = Math.Max(1, (vertical ? r.Width : r.Height) / 14);
+                    switch (c.Kind)
+                    {
+                        case CommentKind.Highlight:
+                            // Multiplied, like ink from a highlighter: dark words stay dark.
+                            using (context.PushRenderOptions(new RenderOptions { BitmapBlendingMode = BitmapBlendingMode.Multiply }))
+                            {
+                                context.DrawImage(Swatch(c.Color), new Rect(0, 0, 1, 1), r);
+                            }
+
+                            break;
+                        default:
+                            // Along the bottom of the line for underline, through the middle for strike-through.
+                            var pen = new Pen(new SolidColorBrush(color), thickness);
+                            var at = c.Kind == CommentKind.Underline ? 0.96 : 0.58;
+                            var bottom = ToView(c.PageIndex, new PdfRect(q.Left, q.Bottom + (q.Top - q.Bottom) * (1 - at), q.Right, q.Bottom + (q.Top - q.Bottom) * (1 - at)));
+                            context.DrawLine(pen, bottom.TopLeft, bottom.BottomRight);
+                            break;
+                    }
+
+                    if (selected)
+                    {
+                        context.DrawRectangle(null, MarkupSelectedPen, r.Inflate(2));
+                    }
+                }
+            }
+        }
+    }
 
     private Comment? NoteAt(Point p) => Notes().LastOrDefault(c => NoteViewRect(c).Inflate(2).Contains(p));
 
@@ -945,6 +1026,22 @@ public sealed class PageCanvas : Control
         _dragMoved = false;
         _guides.Clear();
 
+        if (doc.IsMarkupTool)
+        {
+            _dragPage = PageAt(p);
+            if (_dragPage >= 0)
+            {
+                _drag = Drag.SelectText;
+                _textFrom = -1;
+                _textLines = [];
+                _ = doc.PageTextAsync(_dragPage); // Usually ready long before the pointer moves.
+                e.Pointer.Capture(this);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (doc.IsPlacing)
         {
             _dragPage = PageAt(p);
@@ -973,6 +1070,19 @@ public sealed class PageCanvas : Control
             _noteStart = note.Rect;
             _dragGroup = doc.Session.Undo.Group("Move comment");
             e.Pointer.Capture(this);
+            e.Handled = true;
+            InvalidateVisual();
+            return;
+        }
+
+        if (MarkupAt(p) is { } markup && !additive)
+        {
+            doc.SelectComment(markup);
+            if (e.ClickCount == 2)
+            {
+                doc.RequestEditComment(markup);
+            }
+
             e.Handled = true;
             InvalidateVisual();
             return;
@@ -1113,6 +1223,9 @@ public sealed class PageCanvas : Control
             case Drag.Resize:
                 ResizeField(p, snap, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
                 break;
+            case Drag.SelectText:
+                SelectText(doc, p);
+                break;
             case Drag.MoveNote when _movingNote is { } moving:
                 var bounds = PageRect(_dragPage)!.Value;
                 var start = ToView(_dragPage, _noteStart);
@@ -1123,6 +1236,33 @@ public sealed class PageCanvas : Control
         }
 
         InvalidateVisual();
+    }
+
+    /// <summary>Picks the text between where the drag began and the pointer, line by line.</summary>
+    private void SelectText(DocumentViewModel doc, Point p)
+    {
+        if (doc.PageTextIfReady(_dragPage) is not { } content)
+        {
+            return;
+        }
+
+        var page = PageRect(_dragPage)!.Value;
+        var start = ToUser(_dragPage, new Rect(Clamp(_dragStart, page), new Size(0, 0)));
+        var now = ToUser(_dragPage, new Rect(Clamp(p, page), new Size(0, 0)));
+        if (_textFrom < 0)
+        {
+            _textFrom = TextSelection.CharAt(content.Chars, start.Left, start.Bottom);
+        }
+
+        var to = TextSelection.CharAt(content.Chars, now.Left, now.Bottom);
+        if (_textFrom < 0 || to < 0)
+        {
+            _textLines = [];
+            return;
+        }
+
+        _textLines = TextSelection.Lines(content.Chars, _textFrom, to);
+        _textQuote = TextSelection.Text(content.Chars, _textFrom, to);
     }
 
     private static Point Clamp(Point p, Rect r) => new(Math.Clamp(p.X, r.Left, r.Right), Math.Clamp(p.Y, r.Top, r.Bottom));
@@ -1180,6 +1320,15 @@ public sealed class PageCanvas : Control
             case Drag.Pan:
                 Cursor = ToolCursor();
                 break;
+            case Drag.SelectText when _textLines.Count > 0:
+                var kind = doc.Tool switch
+                {
+                    EditorTool.Underline => CommentKind.Underline,
+                    EditorTool.StrikeOut => CommentKind.StrikeOut,
+                    _ => CommentKind.Highlight,
+                };
+                doc.AddMarkup(kind, _dragPage, _textLines, _textQuote);
+                break;
             case Drag.Marquee when _marquee is { } m:
                 doc.SelectMany(doc.Session.Fields.Where(f => f.PageIndex < _pageTops.Length && m.Intersects(FieldViewRect(f))), add: true);
                 break;
@@ -1188,6 +1337,7 @@ public sealed class PageCanvas : Control
         _dragGroup?.Dispose();
         _dragGroup = null;
         _movingNote = null;
+        _textLines = [];
         _marquee = null;
         _placing = null;
         _guides.Clear();
@@ -1201,6 +1351,7 @@ public sealed class PageCanvas : Control
         _dragGroup?.Dispose();
         _dragGroup = null;
         _drag = Drag.None;
+        _textLines = [];
         _copyFrom = null;
         _marquee = null;
         _placing = null;

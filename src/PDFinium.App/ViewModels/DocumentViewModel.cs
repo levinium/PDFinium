@@ -25,6 +25,11 @@ public enum EditorTool
 
     /// <summary>A sticky-note comment: click the page to place it.</summary>
     Note,
+
+    /// <summary>Drag across text to mark it up. These tools stay on until Esc or another tool.</summary>
+    Highlight,
+    Underline,
+    StrikeOut,
 }
 
 public enum ZoomMode
@@ -128,8 +133,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     /// <summary>What several selected fields share, for the properties panel.</summary>
     public SharedSettings Shared { get; }
 
-    /// <summary>A click on the page places a field (not Select or Hand).</summary>
-    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand);
+    /// <summary>A click on the page places a field or a note (not Select, Hand or the text tools).</summary>
+    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand) && !IsMarkupTool;
+
+    /// <summary>A drag across text marks it up.</summary>
+    public bool IsMarkupTool => Tool is EditorTool.Highlight or EditorTool.Underline or EditorTool.StrikeOut;
 
     public string SelectionSummary => Selected.Count switch
     {
@@ -194,6 +202,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     partial void OnToolChanged(EditorTool value)
     {
         OnPropertyChanged(nameof(IsPlacing));
+        OnPropertyChanged(nameof(IsMarkupTool));
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

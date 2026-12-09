@@ -85,6 +85,11 @@ public static class CommentWriter
                         dict["RC"] = null; // Rich text would show the old words in Acrobat.
                     }
 
+                    if (c.IsMarkup && saved != null && saved.Color != c.Color)
+                    {
+                        dict["AP"] = new PdfDict().Set("N", writer.Add(MarkupAppearance(c)));
+                    }
+
                     if (record.PageIndex != c.PageIndex)
                     {
                         edits.Remove.Add(reference.Number);
@@ -102,6 +107,29 @@ public static class CommentWriter
                     edits.Append(c.PageIndex, writer.Add(State(c, reference, pageRef, now)));
                 }
 
+                continue;
+            }
+
+            if (c.IsMarkup && !c.IsReply)
+            {
+                var markup = new PdfDict()
+                    .Name("Type", "Annot")
+                    .Name("Subtype", c.Kind.ToString())
+                    .Set("NM", new PdfTextString(Guid.NewGuid().ToString()))
+                    .Set("CreationDate", new PdfTextString(CommentReader.FormatDate(c.Modified)))
+                    .Set("F", PdfNumber.Int(4))
+                    .Set("P", pageRef)
+                    .Set("QuadPoints", new PdfArray([.. c.Quads.SelectMany(q => new[] { q.Left, q.Top, q.Right, q.Top, q.Left, q.Bottom, q.Right, q.Bottom }).Select(v => (PdfValue)new PdfNumber(v))]))
+                    .Set("AP", new PdfDict().Set("N", writer.Add(MarkupAppearance(c))));
+                Fill(markup, c, now);
+                markup["Rect"] = Bounds(c.Quads);
+                edits.Append(c.PageIndex, reference);
+                if (c.Resolved)
+                {
+                    edits.Append(c.PageIndex, writer.Add(State(c, reference, pageRef, now)));
+                }
+
+                writer.Set(reference, markup);
                 continue;
             }
 
@@ -159,6 +187,49 @@ public static class CommentWriter
         {
             edits.Remove.Add(state.Number);
         }
+    }
+
+    private static PdfArray Bounds(IReadOnlyList<Pdfium.PdfRect> quads) => PdfArray.Numbers(
+        quads.Min(q => q.Left) - 1, quads.Min(q => q.Bottom) - 1, quads.Max(q => q.Right) + 1, quads.Max(q => q.Top) + 1);
+
+    /// <summary>
+    /// How marked-up text looks, drawn in page space: highlights as colour multiplied over the
+    /// text (so the words stay readable), underlines and strike-throughs as lines.
+    /// </summary>
+    private static PdfStream MarkupAppearance(Comment c)
+    {
+        var rgb = string.Join(' ', new[] { (c.Color >> 16) & 0xFF, (c.Color >> 8) & 0xFF, c.Color & 0xFF }.Select(v => Forms.AppearanceBuilder.N(v / 255.0)));
+        var ops = new System.Text.StringBuilder();
+        if (c.Kind == CommentKind.Highlight)
+        {
+            ops.Append("/GS0 gs ").Append(rgb).Append(" rg").Append('\n');
+            foreach (var q in c.Quads)
+            {
+                ops.Append($"{Forms.AppearanceBuilder.N(q.Left)} {Forms.AppearanceBuilder.N(q.Bottom)} {Forms.AppearanceBuilder.N(q.Right - q.Left)} {Forms.AppearanceBuilder.N(q.Top - q.Bottom)} re f").Append('\n');
+            }
+        }
+        else
+        {
+            ops.Append(rgb).Append(" RG").Append('\n');
+            foreach (var q in c.Quads)
+            {
+                var h = q.Top - q.Bottom;
+                var width = Math.Max(0.5, h / 14);
+                var y = c.Kind == CommentKind.Underline ? q.Bottom + width / 2 + h * 0.04 : q.Bottom + h * 0.42;
+                ops.Append($"{Forms.AppearanceBuilder.N(width)} w {Forms.AppearanceBuilder.N(q.Left)} {Forms.AppearanceBuilder.N(y)} m {Forms.AppearanceBuilder.N(q.Right)} {Forms.AppearanceBuilder.N(y)} l S").Append('\n');
+            }
+        }
+
+        var dict = new PdfDict()
+            .Name("Type", "XObject")
+            .Name("Subtype", "Form")
+            .Set("BBox", Bounds(c.Quads));
+        if (c.Kind == CommentKind.Highlight)
+        {
+            dict.Set("Resources", new PdfDict().Set("ExtGState", new PdfDict().Set("GS0", new PdfDict().Name("Type", "ExtGState").Name("BM", "Multiply"))));
+        }
+
+        return new PdfStream(dict, System.Text.Encoding.ASCII.GetBytes(ops.ToString()));
     }
 
     private static void Fill(PdfDict dict, Comment c, DateTimeOffset now)

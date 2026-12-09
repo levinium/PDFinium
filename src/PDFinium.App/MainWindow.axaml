@@ -332,6 +332,21 @@
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Note}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="CommentAdd" FontSize="24" /><TextBlock Text="Note" /></StackPanel>
                     </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Highlight: drag across text to highlight it. Stays on until Esc."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Highlight, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Highlight}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Highlight" FontSize="24" /><TextBlock Text="Highlight" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Underline: drag across text to underline it. Stays on until Esc."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Underline, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Underline}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextUnderline" FontSize="24" /><TextBlock Text="Underline" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Strikethrough: drag across text to cross it out. Stays on until Esc."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=StrikeOut, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.StrikeOut}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextStrikethrough" FontSize="24" /><TextBlock Text="Strikethrough" /></StackPanel>
+                    </ToggleButton>
                   </StackPanel>
                 </DockPanel>
               </Border>

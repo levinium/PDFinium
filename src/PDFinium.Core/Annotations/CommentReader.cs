@@ -29,13 +29,18 @@ public static class CommentReader
             foreach (var token in source.Get<ArrayToken>(page.Dict, "Annots")?.Data ?? [])
             {
                 if (token is not IndirectReferenceToken r || source.Resolve(r) is not DictionaryToken dict
-                    || Name(source, dict, "Subtype") != "Text")
+                    || KindOf(Name(source, dict, "Subtype")) is not { } kind)
                 {
                     continue;
                 }
 
                 var reference = new PdfRef(r.Data.ObjectNumber, r.Data.Generation);
                 var parent = dict.Data.TryGetValue("IRT", out var irt) && irt is IndirectReferenceToken p ? p.Data.ObjectNumber : (long?)null;
+                if (kind != CommentKind.Note && (dict.Data.ContainsKey("IRT") || (Flags(source, dict) & Hidden) != 0))
+                {
+                    continue; // Marked-up text that belongs to something else; kept as it is.
+                }
+
                 if (dict.Data.ContainsKey("StateModel"))
                 {
                     if (parent != null)
@@ -53,7 +58,7 @@ public static class CommentReader
                 }
                 else if ((Flags(source, dict) & Hidden) == 0)
                 {
-                    var comment = Build(source, dict, page.Index, reference.Number, null);
+                    var comment = Build(source, dict, page.Index, reference.Number, null, kind);
                     var popup = dict.Data.TryGetValue("Popup", out var pt) && pt is IndirectReferenceToken pr ? new PdfRef(pr.Data.ObjectNumber, pr.Data.Generation) : null;
                     var record = new CommentRecord(reference, page.Index, dict, popup, []);
                     notes.Add((comment, record));
@@ -78,7 +83,7 @@ public static class CommentReader
                 }
 
                 var root = parent.InReplyTo ?? parent;
-                var comment = Build(source, reply.Dict, root.PageIndex, reply.Ref.Number, root);
+                var comment = Build(source, reply.Dict, root.PageIndex, reply.Ref.Number, root, CommentKind.Note);
                 byNumber[reply.Ref.Number] = comment;
                 records[reply.Ref.Number] = new CommentRecord(reply.Ref, reply.Page, reply.Dict, null, []);
                 threads[root].Add(comment);
@@ -129,18 +134,50 @@ public static class CommentReader
 
     private const int Hidden = 2;
 
-    private static Comment Build(PdfSource source, DictionaryToken dict, int page, long number, Comment? parent)
+    private static CommentKind? KindOf(string? subtype) => subtype switch
+    {
+        "Text" => CommentKind.Note,
+        "Highlight" => CommentKind.Highlight,
+        "Underline" => CommentKind.Underline,
+        "StrikeOut" => CommentKind.StrikeOut,
+        _ => null,
+    };
+
+    /// <summary>QuadPoints as one rectangle per quadrilateral (lines of text are upright or nearly so).</summary>
+    private static List<Pdfium.PdfRect> Quads(PdfSource source, DictionaryToken dict)
+    {
+        var n = source.Get<ArrayToken>(dict, "QuadPoints")?.Data.Select(t => (source.Resolve(t) as NumericToken)?.Double ?? 0).ToArray() ?? [];
+        var quads = new List<Pdfium.PdfRect>();
+        for (var i = 0; i + 8 <= n.Length; i += 8)
+        {
+            double[] xs = [n[i], n[i + 2], n[i + 4], n[i + 6]];
+            double[] ys = [n[i + 1], n[i + 3], n[i + 5], n[i + 7]];
+            quads.Add(new Pdfium.PdfRect(xs.Min(), ys.Min(), xs.Max(), ys.Max()));
+        }
+
+        return quads;
+    }
+
+    private static Comment Build(PdfSource source, DictionaryToken dict, int page, long number, Comment? parent, CommentKind kind)
     {
         var rect = source.Rect(source.Get<ArrayToken>(dict, "Rect")) ?? new Pdfium.PdfRect(0, 0, 20, 20);
+        var quads = kind == CommentKind.Note ? [] : Quads(source, dict);
+        if (kind != CommentKind.Note && quads.Count == 0)
+        {
+            quads.Add(rect);
+        }
+
         return new Comment
         {
+            Kind = kind,
+            Quads = quads,
             InReplyTo = parent,
             ObjectNumber = number,
             PageIndex = page,
             Rect = rect,
             Text = Text(source, dict, "Contents") ?? "",
             Author = Text(source, dict, "T") ?? "",
-            Color = ColorOf(source.Get<ArrayToken>(dict, "C")),
+            Color = ColorOf(source.Get<ArrayToken>(dict, "C"), Comment.DefaultColorFor(kind)),
             Modified = ParseDate(Text(source, dict, "M")) ?? ParseDate(Text(source, dict, "CreationDate")) ?? DateTimeOffset.MinValue,
         };
     }
@@ -157,7 +194,7 @@ public static class CommentReader
             _ => null,
         } : null;
 
-    private static uint ColorOf(ArrayToken? c)
+    private static uint ColorOf(ArrayToken? c, uint fallback)
     {
         var n = c?.Data.OfType<NumericToken>().Select(t => Math.Clamp(t.Double, 0, 1)).ToArray() ?? [];
         var (r, g, b) = n.Length switch
@@ -167,7 +204,7 @@ public static class CommentReader
             4 => ((1 - n[0]) * (1 - n[3]), (1 - n[1]) * (1 - n[3]), (1 - n[2]) * (1 - n[3])),
             _ => (-1d, -1d, -1d),
         };
-        return r < 0 ? Comment.DefaultColor : (uint)Math.Round(r * 255) << 16 | (uint)Math.Round(g * 255) << 8 | (uint)Math.Round(b * 255);
+        return r < 0 ? fallback : (uint)Math.Round(r * 255) << 16 | (uint)Math.Round(g * 255) << 8 | (uint)Math.Round(b * 255);
     }
 
     /// <summary>Reads a PDF date, D:YYYYMMDDHHmmSS+HH'mm', where everything after the year is optional.</summary>

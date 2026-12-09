@@ -12,6 +12,7 @@ using PDFinium.App;
 using PDFinium.App.Controls;
 using PDFinium.App.Services;
 using PDFinium.App.ViewModels;
+using PDFinium.Core.Annotations;
 using PDFinium.Core.Forms;
 using PDFinium.Core.Pdf;
 using PDFinium.Pdfium;
@@ -498,12 +499,31 @@ doc.UndoCommand.Execute(null);
 Pump();
 Check(doc.Session.Comments.Count == commentsBefore + 2 && doc.Threads.Any(t => t.Note == note && t.Replies.Count == 1), "undo brings both back");
 
+// Highlight: drag across the page title with the Highlight tool.
+var pageText = Wait(doc.PageTextAsync(0));
+var allText = string.Concat(pageText.Chars.Select(c => (char)c.CodePoint));
+var titleAt = allText.IndexOf("Membership application", StringComparison.Ordinal);
+var titleFirst = pageText.Chars[titleAt].Box;
+var titleLast = pageText.Chars[titleAt + "Membership application".Length - 1].Box;
+var titleMiddle = 792 - (titleFirst.Bottom + titleFirst.Top) / 2;
+doc.SetToolCommand.Execute(EditorTool.Highlight);
+DragTo(PagePoint(titleFirst.Left + 1, titleMiddle), PagePoint(titleLast.Right - 1, titleMiddle));
+var highlight = doc.Session.Comments.LastOrDefault(c => c.Kind == CommentKind.Highlight);
+Check(highlight is { Quote: "Membership application", Quads.Count: 1 } && ReferenceEquals(doc.SelectedComment, highlight) && doc.Tool == EditorTool.Highlight,
+    $"dragging with Highlight marks the words and keeps the tool ({highlight?.Quote})");
+Shot("13-highlight");
+doc.SetToolCommand.Execute(EditorTool.Select);
+doc.SelectComment(null);
+Click(PagePoint((titleFirst.Left + titleLast.Right) / 2, titleMiddle));
+Check(ReferenceEquals(doc.SelectedComment, highlight) && doc.Threads.Any(t => t.Note == highlight && t.KindLabel == "Highlight"), "clicking a highlight selects its card");
+
 var commented = Path.Combine(work, "Commented.pdf");
 WaitTask(doc.Session.SaveAsync(commented));
 var reread = Wait(PDFinium.Core.DocumentSession.OpenAsync(commented));
 var readNote = reread.Comments.FirstOrDefault(c => c.Text == "Please check the totals");
 Check(readNote is { Resolved: true } && reread.Comments.Any(c => ReferenceEquals(c.InReplyTo, readNote) && c.Text == "Done, they add up"),
     "the saved file has the comment, its reply and its resolved state");
+Check(reread.Comments.Any(c => c.Kind == CommentKind.Highlight && c.Quads.Count == 1), "and the highlight");
 WaitTask(reread.DisposeAsync().AsTask());
 ribbon.SelectedIndex = 2;
 Pump();

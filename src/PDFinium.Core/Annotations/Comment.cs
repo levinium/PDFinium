@@ -5,6 +5,15 @@ using PDFinium.Pdfium;
 
 namespace PDFinium.Core.Annotations;
 
+/// <summary>What a comment is on the page: a note icon, or marked-up text.</summary>
+public enum CommentKind
+{
+    Note,
+    Highlight,
+    Underline,
+    StrikeOut,
+}
+
 /// <summary>
 /// A comment: a sticky note on a page (a PDF Text annotation), or a reply to one. Replies have
 /// <see cref="InReplyTo"/> set and sit at their note's place; only notes are drawn on the page.
@@ -36,6 +45,38 @@ public sealed class Comment : INotifyPropertyChanged
     public Comment? InReplyTo { get; init; }
 
     public bool IsReply => InReplyTo != null;
+
+    public CommentKind Kind { get; init; } = CommentKind.Note;
+
+    public bool IsMarkup => Kind != CommentKind.Note;
+
+    /// <summary>For marked-up text: one rectangle per line, in PDF user space. <see cref="Rect"/> bounds them.</summary>
+    public IReadOnlyList<PdfRect> Quads { get; init; } = [];
+
+    private string _quote = "";
+
+    /// <summary>The marked-up words, for the Comments panel. Not saved: read from the page.</summary>
+    public string Quote
+    {
+        get => _quote;
+        set
+        {
+            if (_quote != value)
+            {
+                _quote = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Quote)));
+            }
+        }
+    }
+
+    /// <summary>The colour a new comment of this kind gets.</summary>
+    public static uint DefaultColorFor(CommentKind kind) => kind switch
+    {
+        CommentKind.Highlight => 0xFFE14D,
+        CommentKind.Underline => 0x1565C0,
+        CommentKind.StrikeOut => 0xC62828,
+        _ => DefaultColor,
+    };
 
     public int PageIndex { get => _pageIndex; set => Set(ref _pageIndex, value); }
 

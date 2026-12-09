@@ -33,6 +33,19 @@ public sealed partial class CommentThread : ObservableObject
 
     public string PageLabel => $"Page {Note.PageIndex + 1}";
 
+    /// <summary>"Highlight", "Underline" or "Strikethrough" for marked-up text; empty for a note.</summary>
+    public string KindLabel => Note.Kind switch
+    {
+        CommentKind.Highlight => "Highlight",
+        CommentKind.Underline => "Underline",
+        CommentKind.StrikeOut => "Strikethrough",
+        _ => "",
+    };
+
+    public bool IsMarkup => Note.IsMarkup;
+
+    public string Placeholder => Note.IsMarkup ? "Add a comment (optional)" : "Write a comment";
+
     public bool IsSelected => ReferenceEquals(_owner.SelectedComment, Note);
 
     [ObservableProperty]
@@ -97,8 +110,67 @@ public sealed partial class DocumentViewModel
     /// <summary>Asks the Comments panel to put the cursor in a note's text (a note was just added).</summary>
     public event Action<Comment>? EditCommentRequested;
 
+    private readonly Dictionary<int, Task<PageContent>> _pageText = [];
+
+    /// <summary>A page's characters, read once and kept (for picking text to mark up).</summary>
+    public Task<PageContent> PageTextAsync(int page)
+    {
+        if (!_pageText.TryGetValue(page, out var task) || task.IsFaulted || task.IsCanceled)
+        {
+            _pageText[page] = task = Session.Pdfium.ReadPageContentAsync(page);
+        }
+
+        return task;
+    }
+
+    /// <summary>The page's characters if they have been read already; otherwise starts reading them.</summary>
+    public PageContent? PageTextIfReady(int page)
+    {
+        var task = PageTextAsync(page);
+        return task.IsCompletedSuccessfully ? task.Result : null;
+    }
+
+    /// <summary>Marks up the given lines of text on a page.</summary>
+    public Comment AddMarkup(CommentKind kind, int pageIndex, IReadOnlyList<PdfRect> lines, string quote)
+    {
+        var markup = new Comment
+        {
+            Kind = kind,
+            Quads = lines,
+            PageIndex = pageIndex,
+            Rect = new PdfRect(lines.Min(q => q.Left), lines.Min(q => q.Bottom), lines.Max(q => q.Right), lines.Max(q => q.Top)),
+            Color = Comment.DefaultColorFor(kind),
+            Author = AuthorSource(),
+            Quote = quote,
+        };
+        Session.Comments.Add(markup);
+        SelectComment(markup);
+        return markup;
+    }
+
+    /// <summary>Marked-up text read from the file shows its words in the panel once the page's text is read.</summary>
+    private async void FillQuotes()
+    {
+        foreach (var group in Session.Comments.Where(c => c.IsMarkup && c.Quote.Length == 0).GroupBy(c => c.PageIndex).ToList())
+        {
+            try
+            {
+                var content = await PageTextAsync(group.Key);
+                foreach (var c in group)
+                {
+                    c.Quote = TextSelection.TextIn(content.Chars, c.Quads);
+                }
+            }
+            catch (Exception e) when (e is PdfiumException or ObjectDisposedException)
+            {
+                // A page that can't be read keeps its markup without the words.
+            }
+        }
+    }
+
     private void InitComments()
     {
+        FillQuotes();
         Session.Comments.CollectionChanged += OnCommentsChanged;
         foreach (var c in Session.Comments)
         {
