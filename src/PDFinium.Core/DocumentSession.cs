@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using PDFinium.Core.Annotations;
 using PDFinium.Core.Forms;
 using PDFinium.Core.Pdf;
 using PDFinium.Pdfium;
@@ -15,9 +16,11 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
 {
     private PdfSource _source;
     private FormReadResult _read;
+    private CommentReadResult _comments;
 
-    private DocumentSession(string? path, PdfSource source, FormReadResult read, PdfiumDocument pdfium)
+    private DocumentSession(string? path, PdfSource source, FormReadResult read, CommentReadResult comments, PdfiumDocument pdfium)
     {
+        _comments = comments;
         Path = path;
         _source = source;
         _read = read;
@@ -29,6 +32,13 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
 
         Fields = new ObservableCollection<FormField>(read.Fields);
         Fields.CollectionChanged += OnFieldsChanged;
+        foreach (var c in comments.Comments)
+        {
+            c.Recorder = this;
+        }
+
+        Comments = new ObservableCollection<Comment>(comments.Comments);
+        Comments.CollectionChanged += OnCommentsChanged;
     }
 
     /// <summary>Where the file lives; null for a document never saved (recovered, or opened from bytes).</summary>
@@ -45,6 +55,9 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
 
     /// <summary>The fields in tab order.</summary>
     public ObservableCollection<FormField> Fields { get; }
+
+    /// <summary>Notes, each followed by its replies.</summary>
+    public ObservableCollection<Comment> Comments { get; }
 
     public UndoStack Undo { get; } = new();
 
@@ -69,7 +82,8 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
         {
             var source = await Task.Run(() => PdfSource.Open(bytes, password));
             var read = await Task.Run(() => FormReader.Read(source));
-            return new DocumentSession(path, source, read, pdfium);
+            var comments = await Task.Run(() => CommentReader.Read(source));
+            return new DocumentSession(path, source, read, comments, pdfium);
         }
         catch
         {
@@ -79,7 +93,15 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
     }
 
     /// <summary>The file as it would be saved now.</summary>
-    public byte[] Build() => FormWriter.Save(_source, _read, Fields);
+    public byte[] Build() => BuildWithComments().Bytes;
+
+    private (byte[] Bytes, Dictionary<Comment, long> Added) BuildWithComments()
+    {
+        var added = new Dictionary<Comment, long>();
+        var bytes = FormWriter.Save(_source, _read, Fields,
+            (writer, edits) => added = CommentWriter.Apply(_source, _comments, Comments, writer, edits, DateTimeOffset.Now));
+        return (bytes, added);
+    }
 
     /// <summary>
     /// Saves to <paramref name="path"/> (the current file when null). The new bytes are written to
@@ -89,7 +111,7 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
     public async Task SaveAsync(string? path = null)
     {
         path ??= Path ?? throw new InvalidOperationException("Choose where to save the file.");
-        var bytes = await Task.Run(Build);
+        var (bytes, added) = await Task.Run(BuildWithComments);
         var temp = path + ".pdfinium-saving";
         await File.WriteAllBytesAsync(temp, bytes);
         File.Move(temp, path, overwrite: true);
@@ -97,26 +119,47 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
         // Later saves build on this version, and every field now exists in the file by its name.
         var source = PdfSource.Open(bytes);
         var read = FormReader.Read(source);
+        var comments = CommentReader.Read(source);
         _source.Dispose();
         _source = source;
         _read = read;
+        _comments = comments;
         foreach (var f in Fields)
         {
             f.OriginalName = f.Name.Trim();
+        }
+
+        foreach (var c in Comments)
+        {
+            if (added.TryGetValue(c, out var number))
+            {
+                c.ObjectNumber = number;
+            }
+
+            c.Saved = c.Values();
         }
 
         Path = path;
         Undo.MarkSaved();
     }
 
-    public void Record(FormField field, string property, object? oldValue, object? newValue, Action<object?> apply)
+    public void Record(object target, string property, object? oldValue, object? newValue, Action<object?> apply)
     {
-        // Typing into one property of one field merges into a single step.
-        var merge = property is nameof(FormField.Name) or nameof(FormField.Value) or nameof(FormField.Tooltip) or nameof(FormField.DefaultValue)
-            ? (field, property)
+        // Typing into one property of one field or comment merges into a single step.
+        var merge = property is nameof(FormField.Name) or nameof(FormField.Value) or nameof(FormField.Tooltip) or nameof(FormField.DefaultValue) or nameof(Comment.Text)
+            ? (target, property)
             : (object?)null;
-        Undo.Push(new UndoStep(Describe(property), () => apply(oldValue), () => apply(newValue), merge));
+        var description = target is Comment ? DescribeComment(property) : Describe(property);
+        Undo.Push(new UndoStep(description, () => apply(oldValue), () => apply(newValue), merge));
     }
+
+    private static string DescribeComment(string property) => property switch
+    {
+        nameof(Comment.Rect) or nameof(Comment.PageIndex) => "Move comment",
+        nameof(Comment.Resolved) => "Resolve comment",
+        nameof(Comment.Color) => "Change comment color",
+        _ => "Edit comment",
+    };
 
     private static string Describe(string property) => property switch
     {
@@ -160,6 +203,37 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
                 Undo.Push(new UndoStep("Change tab order",
                     () => Fields.Move(Fields.IndexOf(moved), oldIndex),
                     () => Fields.Move(Fields.IndexOf(moved), newIndex)));
+                break;
+        }
+    }
+
+    private void OnCommentsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        foreach (var c in e.NewItems?.OfType<Comment>() ?? [])
+        {
+            c.Recorder = this;
+        }
+
+        if (Undo.IsReplaying)
+        {
+            return;
+        }
+
+        switch (e.Action)
+        {
+            case NotifyCollectionChangedAction.Add:
+                var added = e.NewItems!.OfType<Comment>().ToList();
+                var at = e.NewStartingIndex;
+                Undo.Push(new UndoStep(added.Any(c => !c.IsReply) ? "Add comment" : "Reply",
+                    () => { foreach (var c in added) Comments.Remove(c); },
+                    () => { for (var i = 0; i < added.Count; i++) Comments.Insert(Math.Min(at + i, Comments.Count), added[i]); }));
+                break;
+            case NotifyCollectionChangedAction.Remove:
+                var removed = e.OldItems!.OfType<Comment>().ToList();
+                var from = e.OldStartingIndex;
+                Undo.Push(new UndoStep("Delete comment",
+                    () => { for (var i = 0; i < removed.Count; i++) Comments.Insert(Math.Min(from + i, Comments.Count), removed[i]); },
+                    () => { foreach (var c in removed) Comments.Remove(c); }));
                 break;
         }
     }

@@ -28,6 +28,15 @@ public partial class MainWindow : Window, IShell
             Icon = new WindowIcon(icon);
         }
         Canvas.EditPropertiesRequested += (_, _) => Properties.FocusName();
+
+        // The Comment tab shows the comments beside the page; the Forms tab, field properties.
+        RibbonTabs.SelectionChanged += (_, _) =>
+        {
+            if (Model?.Current is { } doc && RibbonTabs.SelectedIndex is 2 or 3)
+            {
+                doc.SidePanel = RibbonTabs.SelectedIndex == 3 ? SidePanel.Comments : SidePanel.Properties;
+            }
+        };
         AddHandler(DragDrop.DropEvent, OnDrop);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
     }

@@ -1,0 +1,117 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PDFinium.App.ViewModels"
+             xmlns:a="using:PDFinium.Core.Annotations"
+             xmlns:v="using:PDFinium.App.Views"
+             xmlns:ic="using:FluentIcons.Avalonia"
+             x:Class="PDFinium.App.Views.CommentsPanel"
+             x:DataType="vm:DocumentViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{DynamicResource RibbonTabsBg}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource RibbonLine}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="Border.card.selected">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemAccentColor}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Padding" Value="9,7" />
+    </Style>
+    <Style Selector="Border.card.resolved">
+      <Setter Property="Opacity" Value="0.65" />
+    </Style>
+    <Style Selector="TextBlock.who">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.when">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource Subtle}" />
+    </Style>
+    <Style Selector="TextBox.comment">
+      <Setter Property="AcceptsReturn" Value="True" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Margin" Value="0,4,0,0" />
+    </Style>
+  </UserControl.Styles>
+
+  <DockPanel>
+    <!-- Who new comments are from. -->
+    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,1,0,0" Padding="14,8,14,10">
+      <StackPanel Spacing="3">
+        <TextBlock Classes="label" Text="Your name on new comments" />
+        <TextBox x:Name="AuthorBox" />
+      </StackPanel>
+    </Border>
+
+    <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="14,10,14,16">
+        <TextBlock Classes="hint" Margin="0,0,0,10" IsVisible="{Binding !HasComments}" TextWrapping="Wrap"
+                   Text="No comments yet. Choose Note on the Comment tab, then click the page where the comment belongs." />
+
+        <ItemsControl x:Name="ThreadList" ItemsSource="{Binding Threads}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:CommentThread">
+              <Border Classes="card" Classes.selected="{Binding IsSelected}" Classes.resolved="{Binding Note.Resolved}">
+                <StackPanel>
+                  <!-- Who, when, and the actions on the whole comment. -->
+                  <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2" VerticalAlignment="Top">
+                      <ToggleButton Classes="rb" Padding="4" IsChecked="{Binding Note.Resolved, Mode=OneWay}" Command="{Binding ToggleResolvedCommand}"
+                                    ToolTip.Tip="Resolve: mark this comment done (click again to reopen)">
+                        <ic:FluentIcon Icon="Checkmark" FontSize="14" />
+                      </ToggleButton>
+                      <Button Classes="rb" Padding="4" Command="{Binding DeleteCommand}" ToolTip.Tip="Delete this comment and its replies">
+                        <ic:FluentIcon Icon="Delete" FontSize="14" />
+                      </Button>
+                    </StackPanel>
+                    <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Margin="0,0,7,0" VerticalAlignment="Center"
+                             Fill="{Binding Note.Color, Converter={x:Static v:Labels.Rgb}}" />
+                    <StackPanel>
+                      <TextBlock Classes="who" Text="{Binding Note.Author, Converter={x:Static v:Labels.Author}}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="when">
+                        <Run Text="{Binding PageLabel}" /><Run Text="{Binding Note.Modified, Converter={x:Static v:Labels.When}}" />
+                      </TextBlock>
+                    </StackPanel>
+                  </DockPanel>
+                  <TextBox x:Name="NoteText" Classes="comment" Text="{Binding Note.Text}" PlaceholderText="Write a comment" />
+
+                  <!-- Replies. -->
+                  <ItemsControl ItemsSource="{Binding Replies}" Margin="12,4,0,0">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="a:Comment">
+                        <StackPanel Margin="0,6,0,0">
+                          <DockPanel>
+                            <Button DockPanel.Dock="Right" Classes="rb" Padding="3" VerticalAlignment="Top"
+                                    Command="{Binding $parent[ItemsControl].((vm:CommentThread)DataContext).DeleteReplyCommand}" CommandParameter="{Binding}"
+                                    ToolTip.Tip="Delete this reply">
+                              <ic:FluentIcon Icon="Dismiss" FontSize="12" />
+                            </Button>
+                            <TextBlock Classes="who" Text="{Binding Author, Converter={x:Static v:Labels.Author}}" TextTrimming="CharacterEllipsis" />
+                          </DockPanel>
+                          <TextBlock Classes="when" Text="{Binding Modified, Converter={x:Static v:Labels.WhenAlone}}" />
+                          <TextBox Classes="comment" Text="{Binding Text}" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+
+                  <!-- A reply, on the selected comment. Enter sends it; Shift+Enter starts a new line. -->
+                  <DockPanel Margin="0,8,0,0" IsVisible="{Binding IsSelected}">
+                    <Button DockPanel.Dock="Right" Classes="accent" Margin="6,0,0,0" Padding="10,4" VerticalAlignment="Bottom"
+                            Command="{Binding PostReplyCommand}" Content="Reply" />
+                    <TextBox x:Name="ReplyBox" Text="{Binding ReplyDraft}" PlaceholderText="Reply" AcceptsReturn="False" TextWrapping="Wrap" />
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

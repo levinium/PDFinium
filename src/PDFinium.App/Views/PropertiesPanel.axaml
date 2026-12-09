@@ -7,10 +7,8 @@
              x:DataType="vm:DocumentViewModel">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="14,10,14,16">
-      <TextBlock Text="Properties" FontSize="15" FontWeight="SemiBold" />
-
       <!-- Nothing selected: what to do next. -->
-      <TextBlock Classes="hint" Margin="0,8,0,0" IsVisible="{Binding !HasSelection}"
+      <TextBlock Classes="hint" IsVisible="{Binding !HasSelection}"
                  Text="Pick a field type on the Forms tab, then click the page to place it. Select a field to change it here." />
 
       <!-- Several fields: the settings they share. "Mixed" where they differ. -->

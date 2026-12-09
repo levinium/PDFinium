@@ -99,6 +99,18 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>The name put on new comments; the computer's user name until the user sets one.</summary>
+    public string CommentAuthor
+    {
+        get => Settings.CommentAuthor.Trim().Length > 0 ? Settings.CommentAuthor : Environment.UserName;
+        set
+        {
+            Settings.CommentAuthor = value.Trim() == Environment.UserName ? "" : value.Trim();
+            Settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
     public ThemeChoice Theme
     {
         get => Settings.Theme;
@@ -152,6 +164,16 @@ public sealed partial class MainViewModel : ObservableObject
 
     [RelayCommand]
     private Task OpenRecent(string path) => OpenPathAsync(path);
+
+    [RelayCommand]
+    private void ShowComments()
+    {
+        ShowProperties = true;
+        if (Current != null)
+        {
+            Current.SidePanel = SidePanel.Comments;
+        }
+    }
 
     [RelayCommand]
     private async Task ImportWord()
@@ -292,6 +314,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void Add(DocumentViewModel doc)
     {
         doc.Notice += message => Status = message;
+        doc.AuthorSource = () => CommentAuthor;
         Documents.Add(doc);
         Current = doc;
     }

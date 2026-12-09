@@ -31,10 +31,10 @@ public enum FieldFont
     Courier,
 }
 
-/// <summary>Receives every property change so it can be undone.</summary>
+/// <summary>Receives every property change of a field or comment so it can be undone.</summary>
 public interface IChangeRecorder
 {
-    void Record(FormField field, string property, object? oldValue, object? newValue, Action<object?> apply);
+    void Record(object target, string property, object? oldValue, object? newValue, Action<object?> apply);
 }
 
 /// <summary>

@@ -21,6 +21,9 @@ macOS Preview. If you can use Word, you can use PDFinium.
   turns it into a PDF and finds its fields, so a form typed in Word becomes a fillable PDF.
   Converting uses Microsoft Word on Windows, or the free [LibreOffice](https://www.libreoffice.org/)
   on any system; one of them needs to be installed.
+- **Comments**: add sticky notes from the Comment tab, reply to them, mark them resolved and
+  drag them around. They are standard PDF comments, so Acrobat, Edge, Chrome and Preview show
+  them, and comments made in those apps show up here.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment

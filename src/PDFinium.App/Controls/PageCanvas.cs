@@ -12,6 +12,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PDFinium.App.ViewModels;
 using PDFinium.Core;
+using PDFinium.Core.Annotations;
 using PDFinium.Core.Forms;
 using PDFinium.Pdfium;
 
@@ -80,7 +81,7 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place, Pan }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote }
     private Drag _drag;
     private Point _dragStart;
     private int _dragPage;
@@ -91,6 +92,17 @@ public sealed class PageCanvas : Control
     private readonly List<(Point A, Point B)> _guides = [];
     private bool _dragMoved;
     private IDisposable? _dragGroup;
+
+    // Dragging a comment's note: the note and where it started.
+    private Comment? _movingNote;
+    private PdfRect _noteStart;
+
+    /// <summary>A note's icon keeps one size on screen at every zoom, as in other viewers.</summary>
+    private const double NoteIcon = 22;
+    private static readonly IPen NoteSelectedPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 90, 190)), 2);
+    private static readonly IBrush NoteLines = new SolidColorBrush(Color.FromArgb(150, 60, 45, 0));
+    private static readonly IBrush NoteBadge = new SolidColorBrush(Color.FromRgb(70, 70, 70));
+    private static readonly IPen ResolvedTick = new Pen(new SolidColorBrush(Color.FromRgb(20, 130, 60)), 2.2);
 
     // Ctrl/Cmd on a field: a drag copies the selection, a click without one toggles the field.
     private FormField? _copyFrom;
@@ -478,6 +490,8 @@ public sealed class PageCanvas : Control
             }
         }
 
+        DrawNotes(context, doc, visible);
+
         if (!doc.IsFillMode)
         {
             foreach (var f in doc.Selected.Where(f => visible.Contains(f.PageIndex)))
@@ -503,6 +517,71 @@ public sealed class PageCanvas : Control
         if (_placing is { } p)
         {
             context.DrawRectangle(FieldFill, FieldPen, p);
+        }
+    }
+
+    private Rect NoteViewRect(Comment c) => new(ToView(c.PageIndex, c.Rect).TopLeft, new Size(NoteIcon, NoteIcon));
+
+    private IEnumerable<Comment> Notes() =>
+        Document!.Session.Comments.Where(c => !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    private Comment? NoteAt(Point p) => Notes().LastOrDefault(c => NoteViewRect(c).Inflate(2).Contains(p));
+
+    /// <summary>Each note as a speech bubble in its colour; a resolved one fades and shows a tick.</summary>
+    private void DrawNotes(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        var replyCounts = doc.Session.Comments.Where(c => c.InReplyTo != null).GroupBy(c => c.InReplyTo!).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var c in Notes().Where(c => visible.Contains(c.PageIndex)))
+        {
+            var r = NoteViewRect(c);
+            var color = Color.FromRgb((byte)(c.Color >> 16), (byte)(c.Color >> 8), (byte)c.Color);
+            var edge = Color.FromRgb((byte)(color.R * 0.55), (byte)(color.G * 0.55), (byte)(color.B * 0.55));
+            using (context.PushOpacity(c.Resolved ? 0.5 : 1))
+            {
+                var bubble = new StreamGeometry();
+                using (var g = bubble.Open())
+                {
+                    var body = new Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 6);
+                    g.BeginFigure(new Point(body.Left + 3, body.Top), true);
+                    g.LineTo(new Point(body.Right - 3, body.Top));
+                    g.ArcTo(new Point(body.Right, body.Top + 3), new Size(3, 3), 0, false, SweepDirection.Clockwise);
+                    g.LineTo(new Point(body.Right, body.Bottom - 3));
+                    g.ArcTo(new Point(body.Right - 3, body.Bottom), new Size(3, 3), 0, false, SweepDirection.Clockwise);
+                    g.LineTo(new Point(body.Left + 9, body.Bottom));
+                    g.LineTo(new Point(body.Left + 4, body.Bottom + 4));
+                    g.LineTo(new Point(body.Left + 5, body.Bottom));
+                    g.LineTo(new Point(body.Left + 3, body.Bottom));
+                    g.ArcTo(new Point(body.Left, body.Bottom - 3), new Size(3, 3), 0, false, SweepDirection.Clockwise);
+                    g.LineTo(new Point(body.Left, body.Top + 3));
+                    g.ArcTo(new Point(body.Left + 3, body.Top), new Size(3, 3), 0, false, SweepDirection.Clockwise);
+                    g.EndFigure(true);
+                }
+
+                context.DrawGeometry(new SolidColorBrush(color), new Pen(new SolidColorBrush(edge), 1), bubble);
+                for (var line = 0; line < 3; line++)
+                {
+                    context.FillRectangle(NoteLines, new Rect(r.X + 5, r.Y + 5 + line * 3.5, line == 2 ? 7 : 12, 1.3));
+                }
+            }
+
+            if (c.Resolved)
+            {
+                context.DrawLine(ResolvedTick, new Point(r.Right - 9, r.Bottom - 6), new Point(r.Right - 5, r.Bottom - 2));
+                context.DrawLine(ResolvedTick, new Point(r.Right - 5, r.Bottom - 2), new Point(r.Right + 2, r.Bottom - 11));
+            }
+
+            if (replyCounts.TryGetValue(c, out var count))
+            {
+                var label = Text(count.ToString(CultureInfo.CurrentCulture), 9, Brushes.White, new Typeface(FontFamily.Default, weight: FontWeight.Bold));
+                var badge = new Rect(r.Right - 5, r.Y - 5, Math.Max(12, label.Width + 6), 12);
+                context.DrawRectangle(NoteBadge, null, badge, 6, 6);
+                context.DrawText(label, new Point(badge.X + (badge.Width - label.Width) / 2, badge.Y + (badge.Height - label.Height) / 2));
+            }
+
+            if (ReferenceEquals(doc.SelectedComment, c) || ReferenceEquals(doc.SelectedComment?.InReplyTo, c))
+            {
+                context.DrawRectangle(null, NoteSelectedPen, r.Inflate(3), 4, 4);
+            }
         }
     }
 
@@ -880,6 +959,25 @@ public sealed class PageCanvas : Control
             return;
         }
 
+        if (NoteAt(p) is { } note)
+        {
+            doc.SelectComment(note);
+            if (e.ClickCount == 2)
+            {
+                doc.RequestEditComment(note);
+            }
+
+            _drag = Drag.MoveNote;
+            _dragPage = note.PageIndex;
+            _movingNote = note;
+            _noteStart = note.Rect;
+            _dragGroup = doc.Session.Undo.Group("Move comment");
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            InvalidateVisual();
+            return;
+        }
+
         // Not with Ctrl/Cmd: two quick Ctrl+clicks add and remove a field, they don't open it.
         if (e.ClickCount == 2 && !e.KeyModifiers.HasFlag(PlatformKeys.Command) && FieldAt(p) is { } dbl)
         {
@@ -941,6 +1039,7 @@ public sealed class PageCanvas : Control
             if (!additive)
             {
                 doc.Select(null);
+                doc.SelectComment(null);
             }
 
             _drag = Drag.Marquee;
@@ -1014,6 +1113,13 @@ public sealed class PageCanvas : Control
             case Drag.Resize:
                 ResizeField(p, snap, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
                 break;
+            case Drag.MoveNote when _movingNote is { } moving:
+                var bounds = PageRect(_dragPage)!.Value;
+                var start = ToView(_dragPage, _noteStart);
+                var x = Math.Clamp(start.X + p.X - _dragStart.X, bounds.Left, bounds.Right - NoteIcon);
+                var y = Math.Clamp(start.Y + p.Y - _dragStart.Y, bounds.Top, bounds.Bottom - NoteIcon);
+                moving.Rect = ToUser(_dragPage, new Rect(x, y, start.Width, start.Height));
+                break;
         }
 
         InvalidateVisual();
@@ -1042,7 +1148,7 @@ public sealed class PageCanvas : Control
         }
         else
         {
-            Cursor = FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
+            Cursor = NoteAt(p) != null || FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
         }
     }
 
@@ -1081,6 +1187,7 @@ public sealed class PageCanvas : Control
 
         _dragGroup?.Dispose();
         _dragGroup = null;
+        _movingNote = null;
         _marquee = null;
         _placing = null;
         _guides.Clear();
@@ -1103,8 +1210,22 @@ public sealed class PageCanvas : Control
 
     private void PlaceField(DocumentViewModel doc, bool keepTool)
     {
-        var kind = DocumentViewModel.KindOf(doc.Tool);
         var page = PageRect(_dragPage)!.Value;
+        if (doc.Tool == EditorTool.Note)
+        {
+            var size = DocumentViewModel.NoteSize * Scale;
+            var at = new Rect(Math.Clamp(_dragStart.X, page.Left, page.Right - size), Math.Clamp(_dragStart.Y, page.Top, page.Bottom - size), size, size);
+            var user = ToUser(_dragPage, at);
+            doc.AddComment(_dragPage, user.Left, user.Top);
+            if (!keepTool)
+            {
+                doc.Tool = EditorTool.Select;
+            }
+
+            return;
+        }
+
+        var kind = DocumentViewModel.KindOf(doc.Tool);
         Rect view;
         if (_dragMoved && _placing is { Width: > 4, Height: > 4 } drawn)
         {
@@ -1405,9 +1526,21 @@ public sealed class PageCanvas : Control
             else
             {
                 doc.Select(null);
+                doc.SelectComment(null);
             }
 
             e.Handled = true;
+            return;
+        }
+
+        if (doc.SelectedComment is { } comment && !doc.IsFillMode)
+        {
+            if (e.Key is Key.Delete or Key.Back)
+            {
+                doc.DeleteComment(comment);
+                e.Handled = true;
+            }
+
             return;
         }
 

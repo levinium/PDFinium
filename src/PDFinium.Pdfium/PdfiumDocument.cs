@@ -126,7 +126,7 @@ public sealed class PdfiumDocument : IAsyncDisposable
             var bitmap = (nint)0;
             try
             {
-                RemoveWidgets(pageIndex, page);
+                RemoveDrawnByApp(pageIndex, page);
                 bitmap = Native.FPDFBitmap_CreateEx(width, height, Native.FPDFBitmap_BGRA, handle.AddrOfPinnedObject(), stride);
                 Native.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xFFFFFFFF);
                 Native.FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, Native.FPDF_ANNOT | Native.FPDF_LCD_TEXT);
@@ -418,7 +418,8 @@ public sealed class PdfiumDocument : IAsyncDisposable
         }
     }
 
-    private void RemoveWidgets(int pageIndex, nint page)
+    /// <summary>Form widgets and comments are drawn by the app from its own model, so edits show at once.</summary>
+    private void RemoveDrawnByApp(int pageIndex, nint page)
     {
         if (!_widgetsRemoved.Add(pageIndex))
         {
@@ -430,7 +431,7 @@ public sealed class PdfiumDocument : IAsyncDisposable
             var annot = Native.FPDFPage_GetAnnot(page, i);
             var subtype = Native.FPDFAnnot_GetSubtype(annot);
             Native.FPDFPage_CloseAnnot(annot);
-            if (subtype == Native.FPDF_ANNOT_WIDGET)
+            if (subtype is Native.FPDF_ANNOT_WIDGET or Native.FPDF_ANNOT_TEXT or Native.FPDF_ANNOT_POPUP)
             {
                 Native.FPDFPage_RemoveAnnot(page, i);
             }

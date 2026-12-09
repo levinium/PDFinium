@@ -1,0 +1,222 @@
+using System.Globalization;
+using PDFinium.Core.Pdf;
+using UglyToad.PdfPig.Tokens;
+
+namespace PDFinium.Core.Annotations;
+
+/// <summary>Where a comment lives in the file, and the annotations that go with it.</summary>
+public sealed record CommentRecord(PdfRef Reference, int PageIndex, DictionaryToken Dict, PdfRef? Popup, IReadOnlyList<PdfRef> States);
+
+public sealed record CommentReadResult(IReadOnlyList<Comment> Comments, IReadOnlyDictionary<long, CommentRecord> Records);
+
+/// <summary>
+/// Reads sticky notes (Text annotations), their replies (Text annotations with /IRT) and their
+/// review state (hidden Text annotations with /StateModel) from every page. Anything else on
+/// the page is left for the writer to keep as it is.
+/// </summary>
+public static class CommentReader
+{
+    public static CommentReadResult Read(PdfSource source)
+    {
+        var notes = new List<(Comment Comment, CommentRecord Record)>();
+        var byNumber = new Dictionary<long, Comment>();
+        var records = new Dictionary<long, CommentRecord>();
+        var replies = new List<(PdfRef Ref, int Page, DictionaryToken Dict, long Parent)>();
+        var states = new List<(PdfRef Ref, DictionaryToken Dict, long Parent)>();
+
+        foreach (var page in source.Pages)
+        {
+            foreach (var token in source.Get<ArrayToken>(page.Dict, "Annots")?.Data ?? [])
+            {
+                if (token is not IndirectReferenceToken r || source.Resolve(r) is not DictionaryToken dict
+                    || Name(source, dict, "Subtype") != "Text")
+                {
+                    continue;
+                }
+
+                var reference = new PdfRef(r.Data.ObjectNumber, r.Data.Generation);
+                var parent = dict.Data.TryGetValue("IRT", out var irt) && irt is IndirectReferenceToken p ? p.Data.ObjectNumber : (long?)null;
+                if (dict.Data.ContainsKey("StateModel"))
+                {
+                    if (parent != null)
+                    {
+                        states.Add((reference, dict, parent.Value));
+                    }
+                }
+                else if (parent != null)
+                {
+                    // A grouped annotation (/RT /Group) belongs to another; it isn't a reply.
+                    if (Name(source, dict, "RT") is null or "R")
+                    {
+                        replies.Add((reference, page.Index, dict, parent.Value));
+                    }
+                }
+                else if ((Flags(source, dict) & Hidden) == 0)
+                {
+                    var comment = Build(source, dict, page.Index, reference.Number, null);
+                    var popup = dict.Data.TryGetValue("Popup", out var pt) && pt is IndirectReferenceToken pr ? new PdfRef(pr.Data.ObjectNumber, pr.Data.Generation) : null;
+                    var record = new CommentRecord(reference, page.Index, dict, popup, []);
+                    notes.Add((comment, record));
+                    byNumber[reference.Number] = comment;
+                    records[reference.Number] = record;
+                }
+            }
+        }
+
+        // Replies, threaded under their note; a reply to a reply joins the same note.
+        var threads = notes.ToDictionary(n => n.Comment, _ => new List<Comment>());
+        var pending = replies;
+        while (pending.Count > 0)
+        {
+            var next = new List<(PdfRef Ref, int Page, DictionaryToken Dict, long Parent)>();
+            foreach (var reply in pending)
+            {
+                if (!byNumber.TryGetValue(reply.Parent, out var parent))
+                {
+                    next.Add(reply);
+                    continue;
+                }
+
+                var root = parent.InReplyTo ?? parent;
+                var comment = Build(source, reply.Dict, root.PageIndex, reply.Ref.Number, root);
+                byNumber[reply.Ref.Number] = comment;
+                records[reply.Ref.Number] = new CommentRecord(reply.Ref, reply.Page, reply.Dict, null, []);
+                threads[root].Add(comment);
+            }
+
+            if (next.Count == pending.Count)
+            {
+                break; // The rest answer something that isn't a note PDFinium shows; they stay as they are.
+            }
+
+            pending = next;
+        }
+
+        // Review state: the newest one decides.
+        foreach (var group in states.GroupBy(s => s.Parent))
+        {
+            if (!byNumber.TryGetValue(group.Key, out var note) || note.IsReply)
+            {
+                continue;
+            }
+
+            var review = group.Where(s => (Name(source, s.Dict, "StateModel") ?? "Review") == "Review")
+                .OrderBy(s => ParseDate(Text(source, s.Dict, "M")) ?? DateTimeOffset.MinValue).ToList();
+            if (review.Count > 0)
+            {
+                note.Resolved = Text(source, review[^1].Dict, "State") is { } state
+                    ? state == "Completed"
+                    : Name(source, review[^1].Dict, "State") == "Completed";
+            }
+
+            records[group.Key] = records[group.Key] with { States = [.. group.Select(s => s.Ref)] };
+        }
+
+        var all = new List<Comment>();
+        foreach (var (note, _) in notes)
+        {
+            all.Add(note);
+            all.AddRange(threads[note]);
+        }
+
+        foreach (var c in all)
+        {
+            c.Saved = c.Values();
+        }
+
+        return new CommentReadResult(all, records);
+    }
+
+    private const int Hidden = 2;
+
+    private static Comment Build(PdfSource source, DictionaryToken dict, int page, long number, Comment? parent)
+    {
+        var rect = source.Rect(source.Get<ArrayToken>(dict, "Rect")) ?? new Pdfium.PdfRect(0, 0, 20, 20);
+        return new Comment
+        {
+            InReplyTo = parent,
+            ObjectNumber = number,
+            PageIndex = page,
+            Rect = rect,
+            Text = Text(source, dict, "Contents") ?? "",
+            Author = Text(source, dict, "T") ?? "",
+            Color = ColorOf(source.Get<ArrayToken>(dict, "C")),
+            Modified = ParseDate(Text(source, dict, "M")) ?? ParseDate(Text(source, dict, "CreationDate")) ?? DateTimeOffset.MinValue,
+        };
+    }
+
+    private static int Flags(PdfSource source, DictionaryToken dict) => source.Get<NumericToken>(dict, "F")?.Int ?? 0;
+
+    private static string? Name(PdfSource source, DictionaryToken dict, string key) => source.Get<NameToken>(dict, key)?.Data;
+
+    private static string? Text(PdfSource source, DictionaryToken dict, string key) =>
+        dict.Data.TryGetValue(key, out var value) ? source.Resolve(value) switch
+        {
+            StringToken s => s.Data,
+            HexToken h => h.Data,
+            _ => null,
+        } : null;
+
+    private static uint ColorOf(ArrayToken? c)
+    {
+        var n = c?.Data.OfType<NumericToken>().Select(t => Math.Clamp(t.Double, 0, 1)).ToArray() ?? [];
+        var (r, g, b) = n.Length switch
+        {
+            1 => (n[0], n[0], n[0]),
+            3 => (n[0], n[1], n[2]),
+            4 => ((1 - n[0]) * (1 - n[3]), (1 - n[1]) * (1 - n[3]), (1 - n[2]) * (1 - n[3])),
+            _ => (-1d, -1d, -1d),
+        };
+        return r < 0 ? Comment.DefaultColor : (uint)Math.Round(r * 255) << 16 | (uint)Math.Round(g * 255) << 8 | (uint)Math.Round(b * 255);
+    }
+
+    /// <summary>Reads a PDF date, D:YYYYMMDDHHmmSS+HH'mm', where everything after the year is optional.</summary>
+    public static DateTimeOffset? ParseDate(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        var s = text.Trim();
+        if (s.StartsWith("D:", StringComparison.Ordinal))
+        {
+            s = s[2..];
+        }
+
+        int Part(int at, int length, int fallback) =>
+            s.Length >= at + length && int.TryParse(s.AsSpan(at, length), NumberStyles.None, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+
+        var year = Part(0, 4, -1);
+        if (year < 1)
+        {
+            return null;
+        }
+
+        var offset = TimeSpan.Zero;
+        if (s.Length > 14 && s[14] is '+' or '-')
+        {
+            var hours = Part(15, 2, 0);
+            var minutes = s.Length > 18 && s[17] == '\'' ? Part(18, 2, 0) : Part(17, 2, 0);
+            offset = new TimeSpan(hours, minutes, 0) * (s[14] == '-' ? -1 : 1);
+        }
+
+        try
+        {
+            return new DateTimeOffset(year, Math.Clamp(Part(4, 2, 1), 1, 12), Math.Clamp(Part(6, 2, 1), 1, 31),
+                Math.Clamp(Part(8, 2, 0), 0, 23), Math.Clamp(Part(10, 2, 0), 0, 59), Math.Clamp(Part(12, 2, 0), 0, 59), offset);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    public static string FormatDate(DateTimeOffset date)
+    {
+        var o = date.Offset;
+        var sign = o < TimeSpan.Zero ? '-' : '+';
+        o = o.Duration();
+        return string.Create(CultureInfo.InvariantCulture, $"D:{date:yyyyMMddHHmmss}{sign}{o.Hours:00}'{o.Minutes:00}'");
+    }
+}

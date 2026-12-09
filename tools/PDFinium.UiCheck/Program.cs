@@ -442,6 +442,66 @@ Check(formDoc.Session.Fields.Count == 17, "finding again doesn't add fields wher
 formDoc.KeepProposalsCommand.Execute(null);
 Check(!formDoc.HasProposals, "Keep all ends the review");
 
+// Comments: place a note, type it, reply, resolve, move, delete and undo, save and read back.
+model.Current = doc;
+Pump(600);
+canvas.FindAncestorOfType<ScrollViewer>()!.Offset = default;
+ribbon.SelectedIndex = 3;
+Pump();
+var commentsPanel = window.GetVisualDescendants().OfType<PDFinium.App.Views.CommentsPanel>().Single();
+Check(doc.ShowingComments && commentsPanel.IsEffectivelyVisible, "the Comment tab shows the Comments panel");
+var commentsBefore = doc.Session.Comments.Count;
+doc.SetToolCommand.Execute(EditorTool.Note);
+Click(PagePoint(470, 60));
+var note = doc.Session.Comments.Count == commentsBefore + 1 ? doc.Session.Comments[^1] : null;
+Check(note != null && ReferenceEquals(doc.SelectedComment, note) && doc.Tool == EditorTool.Select && note.Author == model.CommentAuthor,
+    $"a click with Note adds a comment from {note?.Author}, selected");
+Pump(300);
+var focused = TopLevel.GetTopLevel(window)!.FocusManager!.GetFocusedElement();
+Check(focused is TextBox { Name: "NoteText" }, "the new comment's text box has the cursor");
+window.KeyTextInput("Please check the totals");
+Pump();
+Check(note!.Text == "Please check the totals", "typing writes the comment");
+
+var replyBox = window.GetVisualDescendants().OfType<TextBox>().First(t => t.Name == "ReplyBox" && t.IsEffectivelyVisible);
+replyBox.Focus();
+window.KeyTextInput("Done, they add up");
+window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+Pump();
+var reply = doc.Session.Comments.FirstOrDefault(c => ReferenceEquals(c.InReplyTo, note));
+Check(reply?.Text == "Done, they add up" && doc.Threads.Single(t => t.Note == note) is { Replies.Count: 1, ReplyDraft: "" }, "Enter in the reply box posts a reply and empties the box");
+
+var resolveButton = window.GetVisualDescendants().OfType<ToggleButton>()
+    .First(b => b.DataContext is CommentThread t && t.Note == note && b.Command == t.ToggleResolvedCommand);
+resolveButton.Command!.Execute(null);
+Pump();
+Check(note.Resolved && doc.CommentsHeader == "Comments", $"Resolve marks it done and the header stops counting it ({doc.CommentsHeader})");
+
+var noteStart = note.Rect;
+DragTo(PagePoint(475, 65), PagePoint(375, 165));
+Check(Math.Abs(note.Rect.Left - (noteStart.Left - 100)) < 2 && Math.Abs(note.Rect.Top - (noteStart.Top - 100)) < 2, "dragging a note moves it");
+Shot("12-comments");
+doc.UndoCommand.Execute(null);
+Check(note.Rect == noteStart, "undo puts the note back");
+
+canvas.Focus();
+window.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+Pump();
+Check(doc.Session.Comments.Count == commentsBefore, "Delete removes the note with its reply");
+doc.UndoCommand.Execute(null);
+Pump();
+Check(doc.Session.Comments.Count == commentsBefore + 2 && doc.Threads.Any(t => t.Note == note && t.Replies.Count == 1), "undo brings both back");
+
+var commented = Path.Combine(work, "Commented.pdf");
+WaitTask(doc.Session.SaveAsync(commented));
+var reread = Wait(PDFinium.Core.DocumentSession.OpenAsync(commented));
+var readNote = reread.Comments.FirstOrDefault(c => c.Text == "Please check the totals");
+Check(readNote is { Resolved: true } && reread.Comments.Any(c => ReferenceEquals(c.InReplyTo, readNote) && c.Text == "Done, they add up"),
+    "the saved file has the comment, its reply and its resolved state");
+WaitTask(reread.DisposeAsync().AsTask());
+ribbon.SelectedIndex = 2;
+Pump();
+
 // From Word: a Word form becomes a PDF with proposed fields. Converting needs Word or LibreOffice,
 // so that part runs only where one is installed (not on CI runners).
 var wordForm = Path.Combine(AppContext.BaseDirectory, "assets", "volunteer-form.docx");

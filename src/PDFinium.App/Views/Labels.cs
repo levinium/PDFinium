@@ -67,5 +67,30 @@ public static class Labels
 
     public static IValueConverter Page { get; } = new FuncValueConverter<int, string>(p => $"Page {p + 1}");
 
+    /// <summary>A 0xRRGGBB colour as a brush.</summary>
+    public static IValueConverter Rgb { get; } = new FuncValueConverter<uint, Avalonia.Media.IBrush>(c =>
+        new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromRgb((byte)(c >> 16), (byte)(c >> 8), (byte)c)));
+
+    public static IValueConverter Author { get; } = new FuncValueConverter<string, string>(a => string.IsNullOrWhiteSpace(a) ? "No name" : a);
+
+    /// <summary>When a comment changed, after the page label ("Page 2 · Today 3:05 PM").</summary>
+    public static IValueConverter When { get; } = new FuncValueConverter<DateTimeOffset, string>(d => d == DateTimeOffset.MinValue ? "" : " · " + WhenText(d));
+
+    public static IValueConverter WhenAlone { get; } = new FuncValueConverter<DateTimeOffset, string>(d => d == DateTimeOffset.MinValue ? "" : WhenText(d));
+
+    private static string WhenText(DateTimeOffset d)
+    {
+        var local = d.ToLocalTime();
+        var time = local.ToString("t", CultureInfo.CurrentCulture);
+        var days = (DateTime.Today - local.Date).Days;
+        return days switch
+        {
+            0 => "Today " + time,
+            1 => "Yesterday " + time,
+            _ when local.Year == DateTime.Today.Year => local.ToString("MMM d", CultureInfo.CurrentCulture) + ", " + time,
+            _ => local.ToString("d", CultureInfo.CurrentCulture),
+        };
+    }
+
     private static string Inch(double points) => (points / 72).ToString("0.00", CultureInfo.CurrentCulture) + " in";
 }

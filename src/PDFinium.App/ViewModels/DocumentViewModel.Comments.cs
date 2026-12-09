@@ -1,0 +1,251 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PDFinium.Core.Annotations;
+using PDFinium.Pdfium;
+
+namespace PDFinium.App.ViewModels;
+
+/// <summary>What the panel on the right shows.</summary>
+public enum SidePanel
+{
+    Properties,
+    Comments,
+}
+
+/// <summary>A note and its replies, as one card in the Comments panel.</summary>
+public sealed partial class CommentThread : ObservableObject
+{
+    private readonly DocumentViewModel _owner;
+
+    public CommentThread(DocumentViewModel owner, Comment note, IEnumerable<Comment> replies)
+    {
+        _owner = owner;
+        Note = note;
+        Replies = [.. replies];
+    }
+
+    public Comment Note { get; }
+
+    public ObservableCollection<Comment> Replies { get; }
+
+    public string PageLabel => $"Page {Note.PageIndex + 1}";
+
+    public bool IsSelected => ReferenceEquals(_owner.SelectedComment, Note);
+
+    [ObservableProperty]
+    public partial string ReplyDraft { get; set; } = "";
+
+    internal void RefreshSelection() => OnPropertyChanged(nameof(IsSelected));
+
+    [RelayCommand]
+    private void Select() => _owner.SelectComment(Note, scroll: true);
+
+    [RelayCommand]
+    private void ToggleResolved() => Note.Resolved = !Note.Resolved;
+
+    [RelayCommand]
+    private void Delete() => _owner.DeleteComment(Note);
+
+    [RelayCommand]
+    private void PostReply()
+    {
+        if (ReplyDraft.Trim().Length == 0)
+        {
+            return;
+        }
+
+        // Cleared first: posting rebuilds this card, which carries the draft over.
+        var text = ReplyDraft.Trim();
+        ReplyDraft = "";
+        _owner.Reply(Note, text);
+    }
+
+    [RelayCommand]
+    private void DeleteReply(Comment reply) => _owner.DeleteComment(reply);
+}
+
+public sealed partial class DocumentViewModel
+{
+    /// <summary>The size of a note's icon on the page, in points (as Acrobat makes them).</summary>
+    public const double NoteSize = 20;
+
+    /// <summary>Who new comments are from; set by the window from the app's settings.</summary>
+    public Func<string> AuthorSource { get; set; } = () => Environment.UserName;
+
+    /// <summary>The notes in page order, each with its replies, for the Comments panel.</summary>
+    public ObservableCollection<CommentThread> Threads { get; } = [];
+
+    /// <summary>Notes not yet resolved.</summary>
+    public int OpenCommentCount => Session.Comments.Count(c => !c.IsReply && !c.Resolved);
+
+    public string CommentsHeader => OpenCommentCount > 0 ? $"Comments ({OpenCommentCount})" : "Comments";
+
+    public bool HasComments => Threads.Count > 0;
+
+    /// <summary>The note selected on the page or in the panel; selecting one clears the field selection.</summary>
+    [ObservableProperty]
+    public partial Comment? SelectedComment { get; set; }
+
+    [ObservableProperty]
+    public partial SidePanel SidePanel { get; set; } = SidePanel.Properties;
+
+    public bool ShowingComments => SidePanel == SidePanel.Comments;
+
+    /// <summary>Asks the Comments panel to put the cursor in a note's text (a note was just added).</summary>
+    public event Action<Comment>? EditCommentRequested;
+
+    private void InitComments()
+    {
+        Session.Comments.CollectionChanged += OnCommentsChanged;
+        foreach (var c in Session.Comments)
+        {
+            c.PropertyChanged += OnCommentPropertyChanged;
+        }
+
+        Selected.CollectionChanged += (_, _) =>
+        {
+            if (Selected.Count > 0)
+            {
+                SelectedComment = null;
+                SidePanel = SidePanel.Properties;
+            }
+        };
+        RebuildThreads();
+    }
+
+    partial void OnSelectedCommentChanged(Comment? value)
+    {
+        if (value != null)
+        {
+            Selected.Clear();
+            SidePanel = SidePanel.Comments;
+        }
+
+        foreach (var t in Threads)
+        {
+            t.RefreshSelection();
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    partial void OnSidePanelChanged(SidePanel value) => OnPropertyChanged(nameof(ShowingComments));
+
+    [RelayCommand]
+    private void ShowPanel(SidePanel panel) => SidePanel = panel;
+
+    public void SelectComment(Comment? comment, bool scroll = false)
+    {
+        SelectedComment = comment;
+        if (scroll && comment != null)
+        {
+            var top = comment.InReplyTo ?? comment;
+            ScrollRequested?.Invoke(top.PageIndex, top.Rect);
+        }
+    }
+
+    /// <summary>Places a note with its top-left corner at <paramref name="x"/>, <paramref name="y"/> (user space).</summary>
+    public Comment AddComment(int pageIndex, double x, double y)
+    {
+        var note = new Comment
+        {
+            PageIndex = pageIndex,
+            Rect = new PdfRect(x, y - NoteSize, x + NoteSize, y),
+            Author = AuthorSource(),
+        };
+        Session.Comments.Add(note);
+        SelectComment(note);
+        EditCommentRequested?.Invoke(note);
+        return note;
+    }
+
+    public void RequestEditComment(Comment comment) => EditCommentRequested?.Invoke(comment);
+
+    public Comment Reply(Comment note, string text)
+    {
+        var reply = new Comment { InReplyTo = note, PageIndex = note.PageIndex, Rect = note.Rect, Author = AuthorSource(), Text = text };
+        var last = Session.Comments.Select((c, i) => (c, i)).Where(x => ReferenceEquals(x.c, note) || ReferenceEquals(x.c.InReplyTo, note)).Max(x => x.i);
+        Session.Comments.Insert(last + 1, reply);
+        return reply;
+    }
+
+    /// <summary>Deletes a reply, or a note with all its replies, as one step.</summary>
+    public void DeleteComment(Comment comment)
+    {
+        using (Session.Undo.Group("Delete comment"))
+        {
+            foreach (var reply in Session.Comments.Where(c => ReferenceEquals(c.InReplyTo, comment)).ToList())
+            {
+                Session.Comments.Remove(reply);
+            }
+
+            Session.Comments.Remove(comment);
+        }
+    }
+
+    private void OnCommentsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        foreach (var c in e.OldItems?.OfType<Comment>() ?? [])
+        {
+            c.PropertyChanged -= OnCommentPropertyChanged;
+        }
+
+        foreach (var c in e.NewItems?.OfType<Comment>() ?? [])
+        {
+            c.PropertyChanged += OnCommentPropertyChanged;
+        }
+
+        if (SelectedComment != null && !Session.Comments.Contains(SelectedComment))
+        {
+            SelectedComment = null;
+        }
+
+        RebuildThreads();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnCommentPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Comment.Resolved))
+        {
+            OnPropertyChanged(nameof(OpenCommentCount));
+            OnPropertyChanged(nameof(CommentsHeader));
+        }
+
+        if (e.PropertyName is nameof(Comment.Rect) or nameof(Comment.Resolved) or nameof(Comment.Color))
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void RebuildThreads()
+    {
+        var replies = Session.Comments.Where(c => c.InReplyTo != null).ToLookup(c => c.InReplyTo!);
+        var notes = Session.Comments.Where(c => !c.IsReply)
+            .OrderBy(c => c.PageIndex)
+            .ThenByDescending(c => Math.Round(c.Rect.Top / 4)) // Same line: left to right.
+            .ThenBy(c => c.Rect.Left);
+
+        var existing = Threads.ToDictionary(t => t.Note);
+        Threads.Clear();
+        foreach (var note in notes)
+        {
+            // Keep each card (and a reply being typed) when only another note changed.
+            if (existing.TryGetValue(note, out var thread) && thread.Replies.SequenceEqual(replies[note]))
+            {
+                Threads.Add(thread);
+            }
+            else
+            {
+                Threads.Add(new CommentThread(this, note, replies[note]) { ReplyDraft = thread?.ReplyDraft ?? "" });
+            }
+        }
+
+        OnPropertyChanged(nameof(HasComments));
+        OnPropertyChanged(nameof(OpenCommentCount));
+        OnPropertyChanged(nameof(CommentsHeader));
+    }
+}

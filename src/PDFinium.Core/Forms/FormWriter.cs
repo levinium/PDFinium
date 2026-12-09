@@ -68,7 +68,9 @@ public static class FormWriter
         return [.. problems.Distinct()];
     }
 
-    public static byte[] Save(PdfSource source, FormReadResult read, IReadOnlyList<FormField> fields)
+    /// <param name="annotations">Adds other annotations (comments) to the same update.</param>
+    public static byte[] Save(PdfSource source, FormReadResult read, IReadOnlyList<FormField> fields,
+        Action<IncrementalWriter, Annotations.PageAnnotEdits>? annotations = null)
     {
         var problems = Validate(fields);
         if (problems.Count > 0)
@@ -77,6 +79,8 @@ public static class FormWriter
         }
 
         var writer = new IncrementalWriter(source);
+        var edits = new Annotations.PageAnnotEdits();
+        annotations?.Invoke(writer, edits);
         var fonts = OurFonts.ToDictionary(f => f, f => writer.Add(FontObject(f)));
         var originals = new Dictionary<string, SourceFieldNode>(StringComparer.Ordinal);
         foreach (var node in Terminals(read.Roots).Where(n => n.Editable))
@@ -86,6 +90,7 @@ public static class FormWriter
 
         // Widgets of replaced fields leave their pages; everything else on the page stays.
         var removed = new HashSet<long>(Terminals(read.Roots).Where(n => n.Editable).SelectMany(n => n.Widgets).Select(w => w.ObjectNumber));
+        removed.UnionWith(edits.Remove);
 
         // The output field tree: kept parts of the original, then the model's fields merged in by name.
         var top = new OutNode("", null);
@@ -132,7 +137,7 @@ public static class FormWriter
         {
             var annots = source.Get<ArrayToken>(page.Dict, "Annots")?.Data ?? [];
             var keep = annots.Where(a => a is not IndirectReferenceToken r || !removed.Contains(r.Data.ObjectNumber)).ToList();
-            var added = pageWidgets[page.Index];
+            List<PdfRef> added = [.. pageWidgets[page.Index], .. edits.Add.GetValueOrDefault(page.Index) ?? []];
             if (added.Count == 0 && keep.Count == annots.Count)
             {
                 continue;

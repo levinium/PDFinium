@@ -22,6 +22,9 @@ public enum EditorTool
     ListBox,
     Date,
     Signature,
+
+    /// <summary>A sticky-note comment: click the page to place it.</summary>
+    Note,
 }
 
 public enum ZoomMode
@@ -70,6 +73,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         };
         Shared = new SharedSettings(this);
         Changed += (_, _) => Shared.Refresh();
+        InitComments();
         Selected.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasSingleSelection));

@@ -189,6 +189,8 @@ internal static partial class Native
     public const int FPDF_LCD_TEXT = 0x02;
     public const int FPDF_REVERSE_BYTE_ORDER = 0x10;
     public const int FPDFBitmap_BGRA = 4;
+    public const int FPDF_ANNOT_TEXT = 1;
+    public const int FPDF_ANNOT_POPUP = 16;
     public const int FPDF_ANNOT_WIDGET = 20;
 
     [StructLayout(LayoutKind.Sequential)]

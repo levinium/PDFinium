@@ -36,6 +36,9 @@ public sealed class AppSettings
 
     public bool SnapToFields { get; set; } = true;
 
+    /// <summary>The name new comments carry; empty means the computer's user name.</summary>
+    public string CommentAuthor { get; set; } = "";
+
     private static string FilePath => Path.Combine(AppPaths.Root, "settings.json");
 
     public static AppSettings Load()

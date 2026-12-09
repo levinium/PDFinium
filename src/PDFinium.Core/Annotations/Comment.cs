@@ -1,0 +1,113 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using PDFinium.Core.Forms;
+using PDFinium.Pdfium;
+
+namespace PDFinium.Core.Annotations;
+
+/// <summary>
+/// A comment: a sticky note on a page (a PDF Text annotation), or a reply to one. Replies have
+/// <see cref="InReplyTo"/> set and sit at their note's place; only notes are drawn on the page.
+/// Acrobat, Edge, Chrome and Preview read and show the same annotations.
+/// </summary>
+public sealed class Comment : INotifyPropertyChanged
+{
+    /// <summary>The yellow Acrobat and most viewers give a new note.</summary>
+    public const uint DefaultColor = 0xFFD100;
+
+    private int _pageIndex;
+    private PdfRect _rect;
+    private string _text = "";
+    private string _author = "";
+    private DateTimeOffset _modified = DateTimeOffset.Now;
+    private uint _color = DefaultColor;
+    private bool _resolved;
+
+    /// <summary>Set by the document; null while the comment is being built or loaded.</summary>
+    public IChangeRecorder? Recorder { get; set; }
+
+    /// <summary>The annotation's object number in the file; null for a comment added here.</summary>
+    public long? ObjectNumber { get; set; }
+
+    /// <summary>What the file holds for this comment, to tell whether saving must rewrite it.</summary>
+    internal CommentValues? Saved { get; set; }
+
+    /// <summary>The note this replies to; null for a note.</summary>
+    public Comment? InReplyTo { get; init; }
+
+    public bool IsReply => InReplyTo != null;
+
+    public int PageIndex { get => _pageIndex; set => Set(ref _pageIndex, value); }
+
+    /// <summary>Where the note's icon sits, in PDF user space.</summary>
+    public PdfRect Rect { get => _rect; set => Set(ref _rect, value); }
+
+    public string Text
+    {
+        get => _text;
+        set
+        {
+            if (Set(ref _text, value))
+            {
+                Modified = DateTimeOffset.Now;
+            }
+        }
+    }
+
+    public string Author { get => _author; set => Set(ref _author, value); }
+
+    /// <summary>When the text last changed. Not undone with it: it records when the edit happened.</summary>
+    public DateTimeOffset Modified
+    {
+        get => _modified;
+        set
+        {
+            if (_modified != value)
+            {
+                _modified = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Modified)));
+            }
+        }
+    }
+
+    /// <summary>The icon colour as 0xRRGGBB.</summary>
+    public uint Color { get => _color; set => Set(ref _color, value & 0xFFFFFF); }
+
+    /// <summary>Marked done (Acrobat's "Completed" review state). Only notes are resolved, not replies.</summary>
+    public bool Resolved { get => _resolved; set => Set(ref _resolved, value); }
+
+    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved);
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    private bool Set<T>(ref T field, T value, [CallerMemberName] string property = "")
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value))
+        {
+            return false;
+        }
+
+        var old = field;
+        field = value;
+        Recorder?.Record(this, property, old, value, v => ApplyFromUndo(property, v));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
+        return true;
+    }
+
+    private void ApplyFromUndo(string property, object? value)
+    {
+        var recorder = Recorder;
+        Recorder = null;
+        try
+        {
+            typeof(Comment).GetProperty(property)!.SetValue(this, value);
+        }
+        finally
+        {
+            Recorder = recorder;
+        }
+    }
+}
+
+/// <summary>The parts of a comment PDFinium edits, compared to decide whether it changed.</summary>
+internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved);
