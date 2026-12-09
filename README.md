@@ -45,7 +45,8 @@ macOS Preview. If you can use Word, you can use PDFinium.
   content into the page itself, as if it had always been part of the document (the tools on the
   Comment tab add comments instead). Drag out a text box to set the width it wraps to, or click for
   a usual width; the grips on its sides change the width and the four-arrow handle moves it, also
-  while you type. New content can then be moved, resized and changed with Edit, in any colour.
+  while you type. New content can then be moved, resized and changed with Edit, in any colour,
+  and brought in front of or sent behind the other things on the page.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment
