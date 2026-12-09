@@ -12,8 +12,16 @@ namespace PDFinium.App.Services;
 internal static class SingleInstance
 {
     /// <summary>Per user, so two people signed in to one machine each get their own window.</summary>
-    private static readonly string PipeName = "PDFinium-" + Convert.ToHexString(
+    private static readonly string UserPipe = "PDFinium-" + Convert.ToHexString(
         SHA256.HashData(Encoding.UTF8.GetBytes(Environment.UserName)))[..16];
+
+    /// <summary>
+    /// Empty for the app. The UI check sets its own value before the window opens, so its test
+    /// sender and listener can never reach a copy of PDFinium the user has running.
+    /// </summary>
+    internal static string Channel { get; set; } = "";
+
+    private static string PipeName => Channel.Length == 0 ? UserPipe : UserPipe + "-" + Channel;
 
     /// <summary>
     /// Sends the files to a running copy. True when one took them: this launch should exit.

@@ -24,6 +24,9 @@ var work = Path.Combine(Path.GetTempPath(), "pdfinium-uicheck-" + Environment.Pr
 Directory.CreateDirectory(work);
 AppPaths.Root = Path.Combine(work, "appdata");
 
+// Its own single-instance channel, so the check never sends files to a PDFinium the user has open.
+SingleInstance.Channel = "uicheck-" + Guid.NewGuid().ToString("N")[..12];
+
 AppBuilder.Configure<App>()
     .UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
