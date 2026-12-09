@@ -110,6 +110,14 @@ public sealed class UndoStack
 
     public void Redo() => Replay(_redo, _undo, s => s.Redo());
 
+    /// <summary>Forgets every step, for when the file has changed in a way the steps can't undo.</summary>
+    public void Clear()
+    {
+        _undo.Clear();
+        _redo.Clear();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     public void MarkSaved()
     {
         _savedAt = _version;

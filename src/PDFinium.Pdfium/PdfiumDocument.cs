@@ -46,7 +46,7 @@ public readonly record struct PdfRect(double Left, double Bottom, double Right, 
 /// the page picture shows no fields: PDFinium draws fields itself, from its own model. The
 /// file on disk is never written through this class.
 /// </summary>
-public sealed class PdfiumDocument : IAsyncDisposable
+public sealed partial class PdfiumDocument : IAsyncDisposable
 {
     private nint _doc;
     private nint _buffer;
@@ -59,7 +59,7 @@ public sealed class PdfiumDocument : IAsyncDisposable
         PageCount = pageCount;
     }
 
-    public int PageCount { get; }
+    public int PageCount { get; private set; }
 
     public static Task<PdfiumDocument> OpenAsync(byte[] bytes, string? password = null) =>
         PdfiumThread.Invoke(() =>

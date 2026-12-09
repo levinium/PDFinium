@@ -14,6 +14,9 @@ public enum EditorTool
 
     /// <summary>Drag to scroll the page, as with a hand.</summary>
     Hand,
+
+    /// <summary>Click a line of the page's own text to change its words.</summary>
+    EditText,
     Text,
     MultilineText,
     CheckBox,
@@ -144,7 +147,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     public SharedSettings Shared { get; }
 
     /// <summary>A click on the page places a field or a note (not Select, Hand or the text tools).</summary>
-    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand) && !IsMarkupTool;
+    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand or EditorTool.EditText) && !IsMarkupTool;
 
     /// <summary>A drag across text marks it up.</summary>
     public bool IsMarkupTool => Tool is EditorTool.Highlight or EditorTool.Underline or EditorTool.StrikeOut;

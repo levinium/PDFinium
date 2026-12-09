@@ -132,7 +132,7 @@ public sealed class PageCanvas : Control
 
     private Cursor ToolCursor() => Document switch
     {
-        { IsMarkupTool: true } or { Tool: EditorTool.AddText } => new Cursor(StandardCursorType.Ibeam),
+        { IsMarkupTool: true } or { Tool: EditorTool.AddText or EditorTool.EditText } => new Cursor(StandardCursorType.Ibeam),
         { IsPlacing: true } => new Cursor(StandardCursorType.Cross),
         { Tool: EditorTool.Hand } => new Cursor(StandardCursorType.Hand),
         _ => Cursor.Default,
@@ -183,6 +183,7 @@ public sealed class PageCanvas : Control
             }
 
             _subscribed.Changed -= OnDocumentChanged;
+            _subscribed.PagePicturesChanged -= OnPagePicturesChanged;
             _subscribed.ScrollRequested -= OnScrollRequested;
             _subscribed.PropertyChanged -= OnDocumentPropertyChanged;
         }
@@ -202,6 +203,7 @@ public sealed class PageCanvas : Control
         if (doc != null)
         {
             doc.Changed += OnDocumentChanged;
+            doc.PagePicturesChanged += OnPagePicturesChanged;
             doc.ScrollRequested += OnScrollRequested;
             doc.PropertyChanged += OnDocumentPropertyChanged;
         }
@@ -224,6 +226,21 @@ public sealed class PageCanvas : Control
                 }
             }, DispatcherPriority.Loaded);
         }
+    }
+
+    /// <summary>The page's own text changed: every page picture is drawn again.</summary>
+    private void OnPagePicturesChanged(object? sender, EventArgs e)
+    {
+        _renderCancel.Cancel();
+        _renderCancel = new CancellationTokenSource();
+        foreach (var (bitmap, _) in _bitmaps.Values)
+        {
+            bitmap.Dispose();
+        }
+
+        _bitmaps.Clear();
+        _rendering.Clear();
+        InvalidateVisual();
     }
 
     private void OnDocumentChanged(object? sender, EventArgs e)
@@ -309,6 +326,13 @@ public sealed class PageCanvas : Control
         if (_editor != null && _editing != null && PageRect(_editing.PageIndex) != null)
         {
             _editor.Arrange(FieldViewRect(_editing));
+        }
+
+        if (_lineEditor != null && _editingLine is { } editingLine && Document is { } lineDoc && PageRect(editingLine.PageIndex) is { } linePage)
+        {
+            // From the line's left to the page's right edge, so longer words have room.
+            var r = ToView(editingLine.PageIndex, LineBounds(lineDoc, editingLine)).Inflate(new Thickness(2, 3));
+            _lineEditor.Arrange(new Rect(r.Left, r.Top, Math.Max(r.Width, linePage.Right - r.Left), r.Height));
         }
 
         if (_boxEditor != null && _boxDraft is { } draft && PageRect(draft.PageIndex) != null)
@@ -507,6 +531,11 @@ public sealed class PageCanvas : Control
             }
         }
 
+        if (doc.Tool == EditorTool.EditText || _lineEditor != null)
+        {
+            DrawEditableLines(context, doc, visible);
+        }
+
         DrawImages(context, doc, visible);
         DrawMarkups(context, doc, visible);
         DrawShapes(context, doc, visible);
@@ -565,6 +594,127 @@ public sealed class PageCanvas : Control
     // Dragging a shape's corner or end: which one, and the shape's ends before the drag.
     private int _shapeHandle;
     private PdfRect _endsStart;
+
+    // Editing a line of the page's own text: the line, and the box typed into.
+    private PDFinium.Core.Text.TextLine? _editingLine;
+    private TextBox? _lineEditor;
+    private PDFinium.Core.Text.TextLine? _hoverLine;
+
+    private static readonly IPen EditableLinePen = new Pen(new SolidColorBrush(Color.FromArgb(90, 60, 123, 217)), 1, new DashStyle([2, 2], 0));
+    private static readonly IPen HoverLinePen = new Pen(new SolidColorBrush(Color.FromRgb(60, 123, 217)), 1.5);
+
+    /// <summary>Where a line sits on the page now: its own box, or as wide as its new words.</summary>
+    private PdfRect LineBounds(DocumentViewModel doc, PDFinium.Core.Text.TextLine line)
+    {
+        if (!doc.Session.TextEdits.TryGetValue(line, out var text))
+        {
+            return line.Bounds;
+        }
+
+        var width = PDFinium.Core.Forms.FontMetrics.Measure(line.Family, text, line.Size);
+        return line.Bounds with { Right = Math.Max(line.Bounds.Left + width, line.Bounds.Left + 4) };
+    }
+
+    private PDFinium.Core.Text.TextLine? LineAt(DocumentViewModel doc, Point p)
+    {
+        var page = PageAt(p);
+        if (page < 0 || Pages[page].Geometry.Rotate != 0 || doc.TextLinesIfReady(page) is not { } lines)
+        {
+            return null;
+        }
+
+        return lines.LastOrDefault(l => ToView(page, LineBounds(doc, l)).Inflate(2).Contains(p));
+    }
+
+    /// <summary>In Edit text: a faint outline round every line that can be edited, a stronger one under the pointer.</summary>
+    private void DrawEditableLines(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        foreach (var page in visible.Where(p => Pages[p].Geometry.Rotate == 0))
+        {
+            if (doc.TextLinesIfReady(page) is not { } lines)
+            {
+                continue;
+            }
+
+            foreach (var line in lines)
+            {
+                var r = ToView(page, LineBounds(doc, line)).Inflate(1.5);
+                if (ReferenceEquals(line, _editingLine))
+                {
+                    // The page still shows the old words under the box being typed into.
+                    context.FillRectangle(Brushes.White, r);
+                }
+                else if (doc.Tool == EditorTool.EditText)
+                {
+                    context.DrawRectangle(null, ReferenceEquals(line, _hoverLine) ? HoverLinePen : EditableLinePen, r);
+                }
+            }
+        }
+    }
+
+    private void OpenLineEditor(DocumentViewModel doc, PDFinium.Core.Text.TextLine line)
+    {
+        CloseEditor(commit: true);
+        var s = Scale;
+        var color = Color.FromRgb((byte)(line.Color >> 16), (byte)(line.Color >> 8), (byte)line.Color);
+        var box = new TextBox
+        {
+            Text = doc.Session.TextEdits.TryGetValue(line, out var edited) ? edited : line.Text,
+            FontFamily = FontFamilyFor(line.Family),
+            FontWeight = line.Bold ? FontWeight.Bold : FontWeight.Normal,
+            FontStyle = line.Italic ? FontStyle.Italic : FontStyle.Normal,
+            FontSize = Math.Max(4, line.Size * s),
+            Foreground = new SolidColorBrush(color),
+            AcceptsReturn = false,
+            TextWrapping = TextWrapping.NoWrap,
+            Padding = new Thickness(0),
+            BorderThickness = new Thickness(1),
+            MinHeight = 0,
+            MinWidth = 0,
+            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Classes = { "ontext" },
+        };
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key is Key.Escape or Key.Enter)
+            {
+                CloseLineEditor(commit: e.Key == Key.Enter);
+                Focus();
+                e.Handled = true;
+            }
+        };
+        box.LostFocus += (_, _) => { if (_lineEditor == box) CloseLineEditor(commit: true); };
+        _editingLine = line;
+        _lineEditor = box;
+        VisualChildren.Add(box);
+        LogicalChildren.Add(box);
+        InvalidateArrange();
+        InvalidateVisual();
+        Dispatcher.UIThread.Post(() =>
+        {
+            box.Focus();
+            box.SelectAll();
+        }, DispatcherPriority.Input);
+    }
+
+    private void CloseLineEditor(bool commit)
+    {
+        if (_lineEditor is not { } editor || _editingLine is not { } line || Document is not { } doc)
+        {
+            return;
+        }
+
+        _lineEditor = null;
+        _editingLine = null;
+        VisualChildren.Remove(editor);
+        LogicalChildren.Remove(editor);
+        if (commit)
+        {
+            doc.Session.EditText(line, editor.Text ?? "");
+        }
+
+        InvalidateVisual();
+    }
 
     private IEnumerable<Comment> Images() =>
         Document!.Session.Comments.Where(c => c.IsImage && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
@@ -1461,6 +1611,17 @@ public sealed class PageCanvas : Control
         _dragMoved = false;
         _guides.Clear();
 
+        if (doc.Tool == EditorTool.EditText)
+        {
+            if (LineAt(doc, p) is { } line)
+            {
+                OpenLineEditor(doc, line);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (doc.Tool == EditorTool.AddText && TextBoxAt(p) is { } typed)
         {
             OpenBoxEditor(doc, typed, CopyForEditing(typed));
@@ -1860,7 +2021,18 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (doc.Tool != EditorTool.Select)
+        if (doc.Tool == EditorTool.EditText)
+        {
+            var hover = LineAt(doc, p);
+            if (!ReferenceEquals(hover, _hoverLine))
+            {
+                _hoverLine = hover;
+                InvalidateVisual();
+            }
+
+            Cursor = hover != null ? new Cursor(StandardCursorType.Ibeam) : Cursor.Default;
+        }
+        else if (doc.Tool != EditorTool.Select)
         {
             Cursor = ToolCursor();
         }
@@ -2491,6 +2663,7 @@ public sealed class PageCanvas : Control
     private void CloseEditor(bool commit)
     {
         CloseBoxEditor(commit);
+        CloseLineEditor(commit);
         var editor = _editor;
         var field = _editing;
         if (editor == null || field == null)

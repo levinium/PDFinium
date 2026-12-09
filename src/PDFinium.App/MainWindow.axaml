@@ -135,6 +135,11 @@
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Hand}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="HandLeft" FontSize="24" /><TextBlock Text="Hand" /></StackPanel>
                     </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Edit text: click a line of the page's own text to change its words. Enter keeps the change, Esc leaves it as it was."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=EditText, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.EditText}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Edit" FontSize="24" /><TextBlock Text="Edit text" /></StackPanel>
+                    </ToggleButton>
                   </StackPanel>
                 </DockPanel>
               </Border>

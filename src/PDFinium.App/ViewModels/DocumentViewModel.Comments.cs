@@ -151,6 +151,22 @@ public sealed partial class DocumentViewModel
 
     private readonly Dictionary<int, Task<PageContent>> _pageText = [];
 
+    /// <summary>The page pictures are out of date (the page's own text was edited): draw them again.</summary>
+    public event EventHandler? PagePicturesChanged;
+
+    /// <summary>A page's editable lines if they have been read already; otherwise starts reading them.</summary>
+    public List<PDFinium.Core.Text.TextLine>? TextLinesIfReady(int page)
+    {
+        var task = Session.TextLinesAsync(page);
+        return task.IsCompletedSuccessfully ? task.Result : null;
+    }
+
+    private void OnTextChanged(object? sender, EventArgs e)
+    {
+        _pageText.Clear(); // Highlighting and Find read the words as they are now.
+        PagePicturesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>A page's characters, read once and kept (for picking text to mark up).</summary>
     public Task<PageContent> PageTextAsync(int page)
     {
@@ -210,6 +226,7 @@ public sealed partial class DocumentViewModel
     private void InitComments()
     {
         FillQuotes();
+        Session.TextChanged += OnTextChanged;
         Session.Comments.CollectionChanged += OnCommentsChanged;
         foreach (var c in Session.Comments)
         {

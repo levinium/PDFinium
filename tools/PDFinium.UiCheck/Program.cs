@@ -639,6 +639,24 @@ if (picture != null)
 
 Shot("17-picture");
 
+// Edit text: click the page's own title, type new words, Enter. The page is drawn again with them.
+doc.SelectComment(null);
+doc.SetToolCommand.Execute(EditorTool.EditText);
+var titleLine = Wait(doc.Session.TextLinesAsync(0)).First(l => l.Text.StartsWith("Membership", StringComparison.Ordinal));
+Pump();
+Click(PagePoint(titleLine.Bounds.Left + 30, 792 - (titleLine.Bounds.Top + titleLine.Bounds.Bottom) / 2));
+Pump();
+window.KeyTextInput("Membership renewal");
+window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+Pump(800);
+Check(doc.Session.TextEdits.TryGetValue(titleLine, out var newTitle) && newTitle == "Membership renewal",
+    $"clicking the title with Edit text and typing replaces its words ({(doc.Session.TextEdits.TryGetValue(titleLine, out var got) ? got : "no edit")})");
+var redrawn = Wait(doc.Session.Pdfium.ReadPageContentAsync(0));
+Check(string.Concat(redrawn.Chars.Select(c => (char)c.CodePoint)).Contains("Membership renewal", StringComparison.Ordinal),
+    "the page shows the new words before saving");
+Shot("18-edit-text");
+doc.SetToolCommand.Execute(EditorTool.Select);
+
 var commented = Path.Combine(work, "Commented.pdf");
 WaitTask(doc.Session.SaveAsync(commented));
 var reread = Wait(PDFinium.Core.DocumentSession.OpenAsync(commented));
@@ -649,6 +667,9 @@ Check(reread.Comments.Any(c => c.Kind == CommentKind.Highlight && c.Quads.Count 
 Check(reread.Comments.Count(c => c.IsShape) == 3, "and the shapes");
 Check(reread.Comments.Any(c => c is { IsImage: true, Image: { Width: 200, Height: 100, HasAlpha: true } }), "and the picture, with its transparency");
 Check(reread.Comments.Any(c => c is { IsTextBox: true, Text: "Signed in person, see attached", FontSize: 16, Color: 0x1565C0 }), "and the text, with its size and colour");
+var savedText = Wait(reread.Pdfium.ReadPageContentAsync(0));
+Check(string.Concat(savedText.Chars.Select(c => (char)c.CodePoint)).Contains("Membership renewal", StringComparison.Ordinal)
+    && !doc.Session.Undo.CanUndo, "and the edited title, after which the edit is part of the file");
 WaitTask(reread.DisposeAsync().AsTask());
 ribbon.SelectedIndex = 2;
 Pump();

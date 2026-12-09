@@ -34,6 +34,9 @@ macOS Preview. If you can use Word, you can use PDFinium.
 - **Pictures**: add a logo, stamp or scanned signature (PNG, JPEG, GIF, BMP or WebP) with
   Picture on the Comment tab, or drop the file on the page. Drag it into place and drag a
   corner to resize it; it keeps its proportions.
+- **Edit text** that is already in the PDF: choose Edit text on the Home tab, click a line and
+  type. The new words are drawn in the standard font closest to the line's own (Helvetica,
+  Times or Courier, bold or italic to match), at the same size, colour and position.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment

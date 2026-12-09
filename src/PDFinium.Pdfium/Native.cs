@@ -173,6 +173,83 @@ internal static partial class Native
     [LibraryImport(Lib)]
     public static partial nint FPDFFormObj_GetObject(nint formObject, CULong index);
 
+    // Text objects ---------------------------------------------------------------------------
+
+    public const int FPDF_PAGEOBJ_TEXT = 1;
+
+    /// <summary>The object's text; "unsigned long" length in bytes (32 bits on Windows, 64 elsewhere).</summary>
+    [LibraryImport(Lib)]
+    public static partial CULong FPDFTextObj_GetText(nint textObject, nint textPage, nint buffer, CULong length);
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDFTextObj_GetFont(nint text);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFTextObj_GetFontSize(nint text, out float size);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFTextObj_GetTextRenderMode(nint text);
+
+    [LibraryImport(Lib)]
+    public static partial nuint FPDFFont_GetBaseFontName(nint font, nint buffer, nuint length);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFFont_GetFlags(nint font);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFFont_GetWeight(nint font);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFFont_GetItalicAngle(nint font, out int angle);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_GetFillColor(nint pageObject, out uint r, out uint g, out uint b, out uint a);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_SetFillColor(nint pageObject, uint r, uint g, uint b, uint a);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial nint FPDFPageObj_NewTextObj(nint document, string font, float size);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFText_SetText(nint textObject, string text);
+
+    [LibraryImport(Lib)]
+    public static partial void FPDFPageObj_Transform(nint pageObject, double a, double b, double c, double d, double e, double f);
+
+    [LibraryImport(Lib)]
+    public static partial void FPDFPage_InsertObject(nint page, nint pageObject);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPage_RemoveObject(nint page, nint pageObject);
+
+    [LibraryImport(Lib)]
+    public static partial void FPDFPageObj_Destroy(nint pageObject);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPage_GenerateContent(nint page);
+
+    /// <summary>FPDF_FILEWRITE: a version number and the function PDFium calls with each block it writes.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct FileWrite
+    {
+        public int Version;
+        public delegate* unmanaged[Cdecl]<FileWrite*, nint, CULong, int> WriteBlock;
+    }
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static unsafe partial int FPDF_SaveAsCopy(nint document, FileWrite* fileWrite, uint flags);
+
+    public const uint FPDF_INCREMENTAL = 1;
+
     public const int FPDF_PAGEOBJ_PATH = 2;
     public const int FPDF_PAGEOBJ_IMAGE = 3;
     public const int FPDF_PAGEOBJ_FORM = 5;

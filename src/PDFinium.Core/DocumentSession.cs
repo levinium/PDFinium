@@ -69,6 +69,75 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
 
     public bool CanSave => !_source.IsEncrypted;
 
+    // Editing existing text ---------------------------------------------------------------------
+
+    private readonly Dictionary<int, Task<List<Text.TextLine>>> _lines = [];
+    private readonly Dictionary<Text.TextLine, string> _textEdits = [];
+
+    /// <summary>Lines whose words have been changed since the file was opened or saved, with their new words.</summary>
+    public IReadOnlyDictionary<Text.TextLine, string> TextEdits => _textEdits;
+
+    /// <summary>After the pages show changed text: the page pictures need drawing again.</summary>
+    public event EventHandler? TextChanged;
+
+    /// <summary>The page's editable lines, as the file has them (edits don't change this list).</summary>
+    public Task<List<Text.TextLine>> TextLinesAsync(int page)
+    {
+        if (!_lines.TryGetValue(page, out var task) || task.IsFaulted)
+        {
+            _lines[page] = task = ReadLines(page);
+        }
+
+        return task;
+    }
+
+    private async Task<List<Text.TextLine>> ReadLines(int page) => Text.TextLine.Group(page, await Pdfium.ReadTextRunsAsync(page));
+
+    /// <summary>Gives a line new words (its own words again take the edit away), as one undo step.</summary>
+    public void EditText(Text.TextLine line, string text)
+    {
+        text = text.ReplaceLineEndings(" ").TrimEnd();
+        var before = _textEdits.TryGetValue(line, out var old) ? old : null;
+        var after = text == line.Text ? null : text;
+        if (before == after)
+        {
+            return;
+        }
+
+        void Set(string? value)
+        {
+            if (value == null)
+            {
+                _textEdits.Remove(line);
+            }
+            else
+            {
+                _textEdits[line] = value;
+            }
+
+            _ = ShowTextEditsAsync();
+        }
+
+        Set(after);
+        Undo.Push(new UndoStep("Edit text", () => Set(before), () => Set(after)));
+    }
+
+    private IReadOnlyList<TextReplacement> Replacements() =>
+        [.. _textEdits.Select(e => new TextReplacement(e.Key.PageIndex, e.Key.Objects, e.Value, e.Key.StandardFont, e.Key.Size, e.Key.X, e.Key.Y, e.Key.Color))];
+
+    private int _textVersion;
+
+    /// <summary>Redraws the pages from the file with the edits made.</summary>
+    private async Task ShowTextEditsAsync()
+    {
+        var version = ++_textVersion;
+        await Pdfium.ReloadAsync(_source.Bytes, Replacements());
+        if (version == _textVersion)
+        {
+            TextChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     public static async Task<DocumentSession> OpenAsync(string path, string? password = null)
     {
         var bytes = await File.ReadAllBytesAsync(path);
@@ -98,9 +167,25 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
     private (byte[] Bytes, Dictionary<Comment, long> Added) BuildWithComments()
     {
         var added = new Dictionary<Comment, long>();
-        var bytes = FormWriter.Save(_source, _read, Fields,
-            (writer, edits) => added = CommentWriter.Apply(_source, _comments, Comments, writer, edits, DateTimeOffset.Now));
-        return (bytes, added);
+
+        // Changed text first: PDFium writes the pages' new content as one update; fields and
+        // comments are written as another on top of it.
+        var source = _textEdits.Count == 0
+            ? _source
+            : PdfSource.Open(PdfiumDocument.SaveWithTextAsync(_source.Bytes, Replacements()).GetAwaiter().GetResult());
+        try
+        {
+            var bytes = FormWriter.Save(source, _read, Fields,
+                (writer, edits) => added = CommentWriter.Apply(source, _comments, Comments, writer, edits, DateTimeOffset.Now));
+            return (bytes, added);
+        }
+        finally
+        {
+            if (source != _source)
+            {
+                source.Dispose();
+            }
+        }
     }
 
     /// <summary>
@@ -141,6 +226,17 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
 
         Path = path;
         Undo.MarkSaved();
+
+        // Saved text edits are part of the file now: the lines are read again from it, and the
+        // steps that made them can't be undone any more.
+        if (_textEdits.Count > 0)
+        {
+            _textEdits.Clear();
+            _lines.Clear();
+            Undo.Clear();
+            await Pdfium.ReloadAsync(bytes, []);
+            TextChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     public void Record(object target, string property, object? oldValue, object? newValue, Action<object?> apply)
