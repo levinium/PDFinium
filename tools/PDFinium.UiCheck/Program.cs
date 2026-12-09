@@ -391,15 +391,29 @@ Check(Math.Abs(scroller.Offset.Y - panned) < 1, $"going back to a tab restores i
 // A narrow window: the ribbon shows icons only, and every group still fits.
 var body = window.GetVisualDescendants().OfType<RibbonBody>().Single();
 ribbon.SelectedIndex = 2;
+window.Width = 1400;
+Pump(600);
+Check(body.Level <= 1, $"at 1400 px the large Forms buttons keep their labels (level {body.Level})");
 window.Width = 900;
 Pump(600);
 var formsRow = body.Children.First(c => c.IsVisible);
-Check(body.Classes.Contains("compact") && formsRow.Bounds.Width <= body.Bounds.Width + 1,
+Check(body.Level > 0 && formsRow.Bounds.Width <= body.Bounds.Width + 1,
     $"narrow window: icon-only ribbon fits ({formsRow.Bounds.Width:0} in {body.Bounds.Width:0})");
 Shot("09-narrow");
+
+// Tooltips still show their text in the icon-only ribbon (the label-hiding style must not reach them).
+var tipButton = formsRow.GetLogicalDescendants().OfType<Button>().First(b => ToolTip.GetTip(b) is string);
+ToolTip.SetIsOpen(tipButton, true);
+Pump(300);
+var tipTexts = TopLevel.GetTopLevel(window)!.GetVisualDescendants().Concat(window.GetVisualDescendants())
+    .OfType<ToolTip>().SelectMany(t => t.GetVisualDescendants().OfType<TextBlock>()).ToList();
+Check(tipTexts.Count > 0 && tipTexts.All(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text)),
+    $"a ribbon tooltip shows its text in the narrow ribbon ({tipTexts.Count} text blocks, visible: {string.Join(",", tipTexts.Select(t => t.IsEffectivelyVisible))})");
+ToolTip.SetIsOpen(tipButton, false);
+Pump();
 window.Width = 1600;
 Pump(600);
-Check(!body.Classes.Contains("compact"), "wide again: labels come back");
+Check(body.Level == 0, "wide again: labels come back");
 
 // Find fields on a form drawn with lines, boxes, circles and a table.
 var drawn = Path.Combine(work, "Drawn form.pdf");
@@ -416,6 +430,8 @@ Check(foundFields.Any(f => f.Name == "date_of_birth" && f.Kind == FieldKind.Date
       && foundFields.Any(f => f.Name == "comments" && f.Multiline)
       && foundFields.Any(f => f.Name == "signature" && f.Kind == FieldKind.Signature),
     "found fields get names and kinds from their labels");
+Check(formDoc.ProposalText.Contains("radio group", StringComparison.Ordinal) && formDoc.ProposalText.Contains("check box", StringComparison.Ordinal),
+    $"the banner says how many of each type ({formDoc.ProposalText})");
 Shot("10-find-fields");
 formDoc.RemoveProposalsCommand.Execute(null);
 Check(formDoc.Session.Fields.Count == 0 && !formDoc.HasProposals, "Remove all takes them away");

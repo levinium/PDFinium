@@ -35,18 +35,24 @@
     <Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <Style Selector=":is(Button).big TextBlock">
+  <!-- Labels are the TextBlocks in a button's own content (directly or in its StackPanel). A plain
+       descendant selector would also reach the button's tooltip, which counts as inside it. -->
+  <Style Selector=":is(Button).big > StackPanel > TextBlock, :is(Button).big > TextBlock">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="TextAlignment" Value="Center" />
     <Setter Property="HorizontalAlignment" Value="Center" />
   </Style>
-  <Style Selector=":is(Button).small TextBlock">
+  <Style Selector=":is(Button).small > StackPanel > TextBlock, :is(Button).small > TextBlock">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
-  <!-- Narrow window: ribbon buttons show icons only (RibbonBody adds "compact"). -->
-  <Style Selector="c|RibbonBody.compact :is(Button).rb:not(.text) TextBlock">
+  <!-- Narrow window, step 1 (RibbonBody adds "compact-small"): small buttons show icons only. -->
+  <Style Selector="c|RibbonBody.compact-small :is(Button).small:not(.text) > StackPanel > TextBlock, c|RibbonBody.compact-small :is(Button).small:not(.text) > TextBlock">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <!-- Step 2 ("compact"): every ribbon button shows its icon only. -->
+  <Style Selector="c|RibbonBody.compact :is(Button).rb:not(.text) > StackPanel > TextBlock, c|RibbonBody.compact :is(Button).rb:not(.text) > TextBlock">
     <Setter Property="IsVisible" Value="False" />
   </Style>
   <Style Selector="c|RibbonBody.compact :is(Button).big">

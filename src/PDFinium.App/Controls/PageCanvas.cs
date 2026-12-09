@@ -56,6 +56,9 @@ public sealed class PageCanvas : Control
     private static readonly IBrush FieldFillSelected = new SolidColorBrush(Color.FromArgb(70, 0, 102, 204));
     private static readonly IPen FieldPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 102, 204)), 1);
     // Found by Find fields and not yet kept: dashed in the accent colour.
+    private static readonly IBrush KindTagBrush = new SolidColorBrush(Color.FromArgb(170, 0, 70, 140));
+    private static readonly IPen GroupPen = new Pen(new SolidColorBrush(Color.FromArgb(200, 0, 102, 204)), 1, new DashStyle([2, 2], 0));
+    private static readonly IBrush GroupLabelBrush = new SolidColorBrush(Color.FromRgb(0, 85, 170));
     private static readonly IPen ProposedPen = new Pen(new SolidColorBrush(Color.FromRgb(180, 35, 42)), 1.5, new DashStyle([3, 2], 0));
     private static readonly IPen SelectedPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 90, 190)), 2);
     private static readonly IPen GuidePen = new Pen(new SolidColorBrush(Color.FromRgb(230, 0, 120)), 1, new DashStyle([4, 3], 0));
@@ -452,6 +455,11 @@ public sealed class PageCanvas : Control
             }
         }
 
+        if (!doc.IsFillMode)
+        {
+            DrawRadioGroups(context, doc, visible);
+        }
+
         if (doc.ShowTabOrder && !doc.IsFillMode)
         {
             var order = 1;
@@ -501,20 +509,80 @@ public sealed class PageCanvas : Control
     private void DrawEditing(DrawingContext context, FormField f, Rect r, bool selected)
     {
         var proposed = !selected && Document?.IsProposed(f) == true;
-        context.DrawRectangle(selected ? FieldFillSelected : FieldFill, selected ? SelectedPen : proposed ? ProposedPen : FieldPen, r);
+        var fill = selected ? FieldFillSelected : FieldFill;
+        var pen = selected ? SelectedPen : proposed ? ProposedPen : FieldPen;
+
+        // The shape says the type at any size: radio buttons are round, check boxes square.
+        if (f.Kind == FieldKind.Radio)
+        {
+            var radius = Math.Min(r.Width, r.Height) / 2;
+            context.DrawEllipse(fill, pen, r.Center, radius, radius);
+        }
+        else
+        {
+            context.DrawRectangle(fill, pen, r);
+        }
+
         var label = f.Kind == FieldKind.Radio ? f.ExportValue : f.Name;
-        if (r.Width > 36 && r.Height > 9)
+        if (r.Width > 36 && r.Height > 9 && f.Kind != FieldKind.Radio)
         {
             using (context.PushClip(r.Deflate(1)))
             {
-                var text = Text(label, Math.Clamp(r.Height * 0.6, 7, 12), FieldPen.Brush!, Typeface.Default);
+                var size = Math.Clamp(r.Height * 0.6, 7, 12);
+                var text = Text(label, size, FieldPen.Brush!, Typeface.Default);
                 context.DrawText(text, new Point(r.X + 3, r.Y + Math.Max(0, (r.Height - text.Height) / 2)));
+
+                // Types that look like a plain text box get their name at the right end.
+                if (KindTag(f) is { } tag)
+                {
+                    var tagText = Text(tag, Math.Min(size, 10), KindTagBrush, new Typeface(FontFamily.Default, FontStyle.Italic));
+                    var arrow = f.Kind == FieldKind.Dropdown ? 14 : 0;
+                    if (tagText.Width + text.Width + 14 + arrow < r.Width)
+                    {
+                        var right = r.Right - 4 - arrow;
+                        context.DrawText(tagText, new Point(right - tagText.Width, r.Y + Math.Max(0, (r.Height - tagText.Height) / 2)));
+                    }
+                }
             }
         }
 
         if (f.Kind is FieldKind.CheckBox && f.IsOn)
         {
             DrawCheck(context, r);
+        }
+    }
+
+    private static string? KindTag(FormField f) => f.Kind switch
+    {
+        FieldKind.Date => "Date",
+        FieldKind.Signature => "Signature",
+        FieldKind.Dropdown => "Dropdown",
+        FieldKind.ListBox => "List box",
+        FieldKind.Text when f.Multiline => "Multi-line",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Outlines each radio group that is selected or waiting for review, with its name above, so
+    /// it's clear which buttons belong together.
+    /// </summary>
+    private void DrawRadioGroups(DrawingContext context, DocumentViewModel doc, ICollection<int> visible)
+    {
+        foreach (var group in doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio && visible.Contains(f.PageIndex))
+                     .GroupBy(f => (f.Name, f.PageIndex)))
+        {
+            var members = group.ToList();
+            if (!members.Any(f => doc.Selected.Contains(f) || doc.IsProposed(f)))
+            {
+                continue;
+            }
+
+            var box = members.Select(FieldViewRect).Aggregate((a, b) => a.Union(b)).Inflate(4);
+            context.DrawRectangle(null, GroupPen, box, 3, 3);
+            var name = Text(members.Count > 1 ? $"Radio group: {group.Key.Name}" : $"Radio: {group.Key.Name}", 10, GroupLabelBrush, Typeface.Default);
+            var tag = new Rect(box.X, box.Y - name.Height - 2, name.Width + 8, name.Height + 2);
+            context.DrawRectangle(Brushes.White, null, tag, 2, 2);
+            context.DrawText(name, new Point(tag.X + 4, tag.Y + 1));
         }
     }
 

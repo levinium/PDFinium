@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\pdfinium-256.png" />
+    <AvaloniaResource Include="Assets\pdfinium.ico" />
   </ItemGroup>
 
   <ItemGroup>

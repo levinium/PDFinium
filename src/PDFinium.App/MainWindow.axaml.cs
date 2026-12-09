@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
 using PDFinium.App.Controls;
@@ -19,6 +20,13 @@ public partial class MainWindow : Window, IShell
     public MainWindow()
     {
         InitializeComponent();
+
+        // Windows picks the title bar and taskbar sizes from the .ico, whose small sizes are drawn
+        // for those sizes; a 256 px picture scaled down to 16 loses the frame. Elsewhere, the PNG.
+        using (var icon = AssetLoader.Open(new Uri(OperatingSystem.IsWindows() ? "avares://PDFinium/Assets/pdfinium.ico" : "avares://PDFinium/Assets/pdfinium-256.png")))
+        {
+            Icon = new WindowIcon(icon);
+        }
         Canvas.EditPropertiesRequested += (_, _) => Properties.FocusName();
         AddHandler(DragDrop.DropEvent, OnDrop);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);

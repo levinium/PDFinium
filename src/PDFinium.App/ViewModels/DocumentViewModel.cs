@@ -439,7 +439,30 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         get
         {
             var pages = _proposed.Select(f => f.PageIndex).Distinct().Count();
-            return $"Found {Plural(_proposed.Count, "field")}{(PageCount > 1 ? $" on {Plural(pages, "page")}" : "")}. " +
+            var radios = _proposed.Where(f => f.Kind == FieldKind.Radio).ToList();
+            var groups = radios.Select(f => f.Name).Distinct().Count();
+            var parts = new List<string>();
+            void Add(int n, string one, string many)
+            {
+                if (n > 0)
+                {
+                    parts.Add($"{n} {(n == 1 ? one : many)}");
+                }
+            }
+
+            Add(_proposed.Count(f => f.Kind == FieldKind.Text && !f.Multiline), "text box", "text boxes");
+            Add(_proposed.Count(f => f.Kind == FieldKind.Text && f.Multiline), "multi-line box", "multi-line boxes");
+            Add(_proposed.Count(f => f.Kind == FieldKind.Date), "date", "dates");
+            Add(_proposed.Count(f => f.Kind == FieldKind.Signature), "signature", "signatures");
+            Add(_proposed.Count(f => f.Kind == FieldKind.CheckBox), "check box", "check boxes");
+            Add(_proposed.Count(f => f.Kind is FieldKind.Dropdown or FieldKind.ListBox), "list", "lists");
+            if (groups > 0)
+            {
+                parts.Add($"{groups} radio {(groups == 1 ? "group" : "groups")} ({Plural(radios.Count, "button")})");
+            }
+
+            var list = parts.Count > 1 ? string.Join(", ", parts[..^1]) + " and " + parts[^1] : string.Join("", parts);
+            return $"Found {Plural(_proposed.Count, "field")}{(PageCount > 1 ? $" on {Plural(pages, "page")}" : "")}: {list}. " +
                    "Check each one: delete any you don't want, or keep them all.";
         }
     }
