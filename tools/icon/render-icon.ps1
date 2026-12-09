@@ -1,11 +1,11 @@
 # Renders the PDFinium app icon, a Levinium-style element tile: the symbol "Pdf" and the name
-# "pdfinium" in a white frame on a red tile, and writes
+# "PDFinium" in a white frame on a red tile, and writes
 #   src/PDFinium.App/Assets/pdfinium.ico       Windows executable and window icon (16-256 px)
 #   src/PDFinium.App/Assets/pdfinium-256.png   window icon on macOS/Linux
 #   src/PDFinium.App/Assets/pdfinium-1024.png  master for macOS/Linux packaging
 # Run with PowerShell 7 on Windows (uses System.Drawing and the Segoe UI font):
 #   pwsh -File tools/icon/render-icon.ps1 [-PreviewDir <folder for one PNG per size>]
-param([string]$PreviewDir)
+param([string]$PreviewDir, [string]$Symbol = 'Pdf', [string]$Name = 'PDFinium', [switch]$PreviewOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -68,8 +68,8 @@ function New-IconBitmap([int]$size) {
         $inset = [Math]::Round($size * 0.17) + $stroke / 2
     }
 
-    Add-Text $graphics 'Pdf' $bold ($size * 0.215) $size ($size / 2) ($size * 0.455)
-    Add-Text $graphics 'pdfinium' ([System.Drawing.FontStyle]::Regular) ($size * 0.068) $size ($size / 2) ($size * 0.70)
+    Add-Text $graphics $Symbol $bold ($size * 0.215) $size ($size / 2) ($size * 0.455)
+    Add-Text $graphics $Name ([System.Drawing.FontStyle]::Regular) ($size * 0.068) $size ($size / 2) ($size * 0.70)
 
     $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), $stroke
     $graphics.DrawRectangle($pen, $inset, $inset, $size - 2 * $inset, $size - 2 * $inset)
@@ -106,7 +106,6 @@ function Write-Ico([string]$path, [int[]]$sizes) {
     $writer.Dispose()
 }
 
-Write-Ico (Join-Path $assets 'pdfinium.ico') @(16, 20, 24, 32, 40, 48, 64, 128, 256)
 if ($PreviewDir) {
     New-Item -ItemType Directory -Force $PreviewDir | Out-Null
     foreach ($size in 16, 20, 24, 32, 40, 48, 64, 128, 256) {
@@ -114,6 +113,8 @@ if ($PreviewDir) {
     }
 }
 
+if ($PreviewOnly) { return }
+Write-Ico (Join-Path $assets 'pdfinium.ico') @(16, 20, 24, 32, 40, 48, 64, 128, 256)
 foreach ($size in 256, 1024) {
     [System.IO.File]::WriteAllBytes((Join-Path $assets "pdfinium-$size.png"), (Get-PngBytes $size))
 }
