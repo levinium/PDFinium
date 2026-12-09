@@ -202,6 +202,55 @@ public class CommentTests
         }
     }
 
+    [Fact]
+    public async Task Shapes_survive_saving_and_editing()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                doc.Comments.Add(new Comment { Kind = CommentKind.Rectangle, Rect = new PdfRect(50, 500, 200, 560), Color = 0x1565C0, LineWidth = 3 });
+                doc.Comments.Add(new Comment { Kind = CommentKind.Ellipse, Rect = new PdfRect(250, 500, 330, 560), Color = 0xC62828 });
+                var ends = new PdfRect(400, 400, 300, 450);
+                doc.Comments.Add(new Comment { Kind = CommentKind.Arrow, Ends = ends, Rect = Comment.LineBounds(ends, 2, true), Color = 0x2E7D32 });
+                doc.Comments.Add(new Comment { Kind = CommentKind.Whiteout, Rect = new PdfRect(60, 300, 160, 320), Color = 0xFFFFFF, LineWidth = 0 });
+                await doc.SaveAsync();
+            }
+
+            var annots = PageAnnots(path, 0);
+            Assert.Equal(["Square", "Circle", "Line", "Square"], annots.Select(d => ((NameToken)d.Data["Subtype"]).Data));
+            Assert.All(annots, d => Assert.True(d.Data.ContainsKey("AP")));
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                Assert.Equal([CommentKind.Rectangle, CommentKind.Ellipse, CommentKind.Arrow, CommentKind.Whiteout], doc.Comments.Select(c => c.Kind));
+                var rectangle = doc.Comments[0];
+                Assert.Equal(new PdfRect(50, 500, 200, 560), rectangle.Rect);
+                Assert.Equal(3, rectangle.LineWidth);
+                Assert.Equal(0x1565C0u, rectangle.Color);
+                var arrow = doc.Comments[2];
+                Assert.Equal(new PdfRect(400, 400, 300, 450), arrow.Ends);
+                Assert.Equal(0xFFFFFFu, doc.Comments[3].Color);
+
+                arrow.Ends = new PdfRect(400, 400, 500, 350);
+                arrow.Rect = Comment.LineBounds(arrow.Ends, arrow.LineWidth, true);
+                rectangle.LineWidth = 1;
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                Assert.Equal(new PdfRect(400, 400, 500, 350), doc.Comments[2].Ends);
+                Assert.Equal(1, doc.Comments[0].LineWidth);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private static PageChar Ch(char c, double left, double bottom, double width = 6, double height = 10) =>
         new(c, new PdfRect(left, bottom, left + width, bottom + height), 10, false);
 

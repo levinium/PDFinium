@@ -577,6 +577,28 @@ if (typed != null)
 
 Shot("15-text");
 
+// Shapes: drag to draw; the tool goes back to Select; click a line to select it; drag its end.
+doc.SetToolCommand.Execute(EditorTool.Rectangle);
+DragTo(PagePoint(60, 225), PagePoint(300, 262));
+var drawnBox = doc.Session.Comments.LastOrDefault(c => c.Kind == CommentKind.Rectangle);
+Check(drawnBox != null && Math.Abs(drawnBox.Rect.Left - 60) < 2 && Math.Abs(drawnBox.Rect.Top - (792 - 225)) < 2 && doc.Tool == EditorTool.Select
+    && ReferenceEquals(doc.SelectedComment, drawnBox), "dragging with Rectangle draws one there and selects it");
+doc.SetToolCommand.Execute(EditorTool.Arrow);
+DragTo(PagePoint(480, 330), PagePoint(400, 300));
+var arrow = doc.Session.Comments.LastOrDefault(c => c.Kind == CommentKind.Arrow);
+Check(arrow != null && Math.Abs(arrow.Ends.Left - 480) < 2 && Math.Abs(arrow.Ends.Right - 400) < 2, "dragging with Arrow draws it from tail to tip");
+doc.SelectComment(null);
+Click(PagePoint(440, 315));
+Check(arrow != null && ReferenceEquals(doc.SelectedComment, arrow), "clicking on the arrow selects it");
+DragTo(PagePoint(400, 300), PagePoint(380, 280));
+Check(arrow != null && Math.Abs(arrow.Ends.Right - 380) < 2 && Math.Abs(arrow.Ends.Left - 480) < 2, "dragging the arrow's tip moves only the tip");
+doc.Session.Undo.Undo();
+Check(arrow != null && Math.Abs(arrow.Ends.Right - 400) < 2, "moving the tip undoes as one step");
+doc.SetToolCommand.Execute(EditorTool.Whiteout);
+DragTo(PagePoint(66, 346), PagePoint(112, 370));
+Check(doc.Session.Comments.Any(c => c.Kind == CommentKind.Whiteout), "Whiteout draws a white box");
+Shot("16-shapes");
+
 var commented = Path.Combine(work, "Commented.pdf");
 WaitTask(doc.Session.SaveAsync(commented));
 var reread = Wait(PDFinium.Core.DocumentSession.OpenAsync(commented));
@@ -584,6 +606,7 @@ var readNote = reread.Comments.FirstOrDefault(c => c.Text == "Please check the t
 Check(readNote is { Resolved: true } && reread.Comments.Any(c => ReferenceEquals(c.InReplyTo, readNote) && c.Text == "Done, they add up"),
     "the saved file has the comment, its reply and its resolved state");
 Check(reread.Comments.Any(c => c.Kind == CommentKind.Highlight && c.Quads.Count == 1), "and the highlight");
+Check(reread.Comments.Count(c => c.IsShape) == 3, "and the shapes");
 Check(reread.Comments.Any(c => c is { IsTextBox: true, Text: "Signed in person, see attached", FontSize: 16, Color: 0x1565C0 }), "and the text, with its size and colour");
 WaitTask(reread.DisposeAsync().AsTask());
 ribbon.SelectedIndex = 2;

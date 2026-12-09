@@ -29,6 +29,13 @@ public enum EditorTool
     /// <summary>Typed text on the page: click where it goes, then type.</summary>
     AddText,
 
+    /// <summary>Drag on the page to draw. Shift keeps the tool for another.</summary>
+    Rectangle,
+    Ellipse,
+    Line,
+    Arrow,
+    Whiteout,
+
     /// <summary>Drag across text to mark it up. These tools stay on until Esc or another tool.</summary>
     Highlight,
     Underline,
@@ -142,6 +149,8 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     /// <summary>A drag across text marks it up.</summary>
     public bool IsMarkupTool => Tool is EditorTool.Highlight or EditorTool.Underline or EditorTool.StrikeOut;
 
+    public bool IsShapeTool => Tool is EditorTool.Rectangle or EditorTool.Ellipse or EditorTool.Line or EditorTool.Arrow or EditorTool.Whiteout;
+
     public string SelectionSummary => Selected.Count switch
     {
         0 => "",
@@ -206,6 +215,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     {
         OnPropertyChanged(nameof(IsPlacing));
         OnPropertyChanged(nameof(IsMarkupTool));
+        OnPropertyChanged(nameof(IsShapeTool));
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

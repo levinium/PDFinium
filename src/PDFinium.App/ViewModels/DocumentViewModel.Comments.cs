@@ -40,14 +40,31 @@ public sealed partial class CommentThread : ObservableObject
         CommentKind.Underline => "Underline",
         CommentKind.StrikeOut => "Strikethrough",
         CommentKind.TextBox => "Text on the page",
+        CommentKind.Rectangle => "Rectangle",
+        CommentKind.Ellipse => "Ellipse",
+        CommentKind.Line => "Line",
+        CommentKind.Arrow => "Arrow",
+        CommentKind.Whiteout => "Whiteout",
         _ => "",
     };
 
     public bool IsMarkup => Note.IsMarkup;
 
-    public string Placeholder => Note.IsMarkup ? "Add a comment (optional)" : Note.IsTextBox ? "Type the text" : "Write a comment";
+    public string Placeholder => Note.IsMarkup || Note.IsShape ? "Add a comment (optional)" : Note.IsTextBox ? "Type the text" : "Write a comment";
 
     public bool IsTextBox => Note.IsTextBox;
+
+    /// <summary>A shape with an outline to style (not whiteout, which is always white).</summary>
+    public bool IsStyledShape => Note.IsShape && Note.Kind != CommentKind.Whiteout;
+
+    /// <summary>Shows the size or thickness and the colours.</summary>
+    public bool HasStyle => IsTextBox || IsStyledShape;
+
+    /// <summary>A label above the text for things that aren't notes on their own.</summary>
+    public bool ShowsKind => IsTextBox || Note.IsShape;
+
+    /// <summary>Outline thicknesses offered for a shape.</summary>
+    public static IReadOnlyList<double> LineWidths { get; } = [1, 2, 3, 4, 6, 8];
 
     /// <summary>Sizes offered for a text box.</summary>
     public static IReadOnlyList<double> FontSizes { get; } = [8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48];
@@ -57,7 +74,14 @@ public sealed partial class CommentThread : ObservableObject
     private void SetColor(string rgb)
     {
         Note.Color = Convert.ToUInt32(rgb, 16);
-        _owner.TextBoxColor = Note.Color;
+        if (Note.IsTextBox)
+        {
+            _owner.TextBoxColor = Note.Color;
+        }
+        else
+        {
+            _owner.ShapeColor = Note.Color;
+        }
     }
 
     public bool IsSelected => ReferenceEquals(_owner.SelectedComment, Note);
@@ -262,6 +286,37 @@ public sealed partial class DocumentViewModel
         SelectComment(box);
     }
 
+    /// <summary>The colour and thickness the next shape gets: whatever was used last.</summary>
+    public uint ShapeColor { get; set; } = Comment.DefaultColorFor(CommentKind.Rectangle);
+
+    public double ShapeWidth { get; set; } = 2;
+
+    /// <summary>
+    /// Draws a shape: a box for rectangles, ellipses and whiteout (any two corners), or a line
+    /// from (Left, Bottom) to (Right, Top) for lines and arrows.
+    /// </summary>
+    public Comment AddShape(CommentKind kind, int pageIndex, PdfRect drawn)
+    {
+        var line = kind is CommentKind.Line or CommentKind.Arrow;
+        var whiteout = kind == CommentKind.Whiteout;
+        var width = whiteout ? 0 : ShapeWidth;
+        var shape = new Comment
+        {
+            Kind = kind,
+            PageIndex = pageIndex,
+            LineWidth = width,
+            Ends = line ? drawn : default,
+            Rect = line
+                ? Comment.LineBounds(drawn, width, kind == CommentKind.Arrow)
+                : new PdfRect(Math.Min(drawn.Left, drawn.Right), Math.Min(drawn.Bottom, drawn.Top), Math.Max(drawn.Left, drawn.Right), Math.Max(drawn.Bottom, drawn.Top)),
+            Color = whiteout ? 0xFFFFFF : ShapeColor,
+            Author = AuthorSource(),
+        };
+        Session.Comments.Add(shape);
+        SelectComment(shape);
+        return shape;
+    }
+
     public Comment AddComment(int pageIndex, double x, double y)
     {
         var note = new Comment
@@ -329,7 +384,14 @@ public sealed partial class DocumentViewModel
             OnPropertyChanged(nameof(CommentsHeader));
         }
 
-        if (e.PropertyName is nameof(Comment.Rect) or nameof(Comment.Resolved) or nameof(Comment.Color))
+        if (e.PropertyName == nameof(Comment.LineWidth) && sender is Comment { IsShape: true, Kind: not CommentKind.Whiteout } shape)
+        {
+            ShapeWidth = shape.LineWidth;
+        }
+
+        // Anything drawn on the page: the canvas redraws.
+        if (e.PropertyName is nameof(Comment.Rect) or nameof(Comment.Resolved) or nameof(Comment.Color) or nameof(Comment.LineWidth)
+            or nameof(Comment.Ends) or nameof(Comment.FontSize) or nameof(Comment.Text))
         {
             Changed?.Invoke(this, EventArgs.Empty);
         }

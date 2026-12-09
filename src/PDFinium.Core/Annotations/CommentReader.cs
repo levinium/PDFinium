@@ -142,6 +142,9 @@ public static class CommentReader
         "Underline" => CommentKind.Underline,
         "StrikeOut" => CommentKind.StrikeOut,
         "FreeText" => CommentKind.TextBox,
+        "Square" => CommentKind.Rectangle,
+        "Circle" => CommentKind.Ellipse,
+        "Line" => CommentKind.Line,
         _ => null,
     };
 
@@ -172,8 +175,27 @@ public static class CommentReader
 
         var da = Text(source, dict, "DA");
         var (_, size) = FormReader.ParseDa(da);
+        if (kind == CommentKind.Rectangle && Text(source, dict, "Subj") == "Whiteout")
+        {
+            kind = CommentKind.Whiteout;
+        }
+
+        var ends = default(Pdfium.PdfRect);
+        if (kind == CommentKind.Line)
+        {
+            var l = source.Get<ArrayToken>(dict, "L")?.Data.Select(t => (source.Resolve(t) as NumericToken)?.Double ?? 0).ToArray() ?? [];
+            ends = l.Length == 4 ? new Pdfium.PdfRect(l[0], l[1], l[2], l[3]) : new Pdfium.PdfRect(rect.Left, rect.Bottom, rect.Right, rect.Top);
+            var le = source.Get<ArrayToken>(dict, "LE")?.Data.Select(t => (source.Resolve(t) as NameToken)?.Data).ToArray() ?? [];
+            if (le.Length == 2 && le[1] is { } head && head != "None")
+            {
+                kind = CommentKind.Arrow;
+            }
+        }
+
         return new Comment
         {
+            LineWidth = LineWidthOf(source, dict),
+            Ends = ends,
             FontSize = size > 0 ? size : TextBoxLayout.DefaultSize,
             Kind = kind,
             Quads = quads,
@@ -200,6 +222,18 @@ public static class CommentReader
             HexToken h => h.Data,
             _ => null,
         } : null;
+
+    /// <summary>A shape's outline thickness: /BS /W, else the third number of /Border, else 1.</summary>
+    private static double LineWidthOf(PdfSource source, DictionaryToken dict)
+    {
+        if (source.Get<DictionaryToken>(dict, "BS") is { } bs && source.Get<NumericToken>(bs, "W") is { } w)
+        {
+            return w.Double;
+        }
+
+        var border = source.Get<ArrayToken>(dict, "Border")?.Data;
+        return border is { Count: >= 3 } && source.Resolve(border[2]) is NumericToken n ? n.Double : 1;
+    }
 
     /// <summary>The fill colour a /DA string sets ("r g b rg" or "g g"), black if none.</summary>
     private static uint TextColor(string? da)

@@ -15,6 +15,15 @@ public enum CommentKind
 
     /// <summary>Typed text placed on the page (a FreeText annotation, Acrobat's "Add Text").</summary>
     TextBox,
+
+    /// <summary>Drawn shapes: Square, Circle and Line annotations.</summary>
+    Rectangle,
+    Ellipse,
+    Line,
+    Arrow,
+
+    /// <summary>A white box over the page (a Square annotation filled white, marked /Subj (Whiteout)).</summary>
+    Whiteout,
 }
 
 /// <summary>
@@ -56,6 +65,34 @@ public sealed class Comment : INotifyPropertyChanged
 
     public bool IsTextBox => Kind == CommentKind.TextBox;
 
+    /// <summary>Rectangle, ellipse, line, arrow or whiteout.</summary>
+    public bool IsShape => Kind is CommentKind.Rectangle or CommentKind.Ellipse or CommentKind.Line or CommentKind.Arrow or CommentKind.Whiteout;
+
+    /// <summary>A line or arrow: placed by its two ends, not a box.</summary>
+    public bool IsLine => Kind is CommentKind.Line or CommentKind.Arrow;
+
+    private double _lineWidth = 2;
+
+    /// <summary>A shape's outline thickness in points.</summary>
+    public double LineWidth { get => _lineWidth; set => Set(ref _lineWidth, Math.Clamp(value, 0, 24)); }
+
+    private PdfRect _ends;
+
+    /// <summary>A line's ends: from (Left, Bottom) to (Right, Top), in order, not sorted. <see cref="Rect"/> bounds them.</summary>
+    public PdfRect Ends { get => _ends; set => Set(ref _ends, value); }
+
+    /// <summary>How far an arrowhead reaches back from the line's end.</summary>
+    public static double ArrowLength(double width) => Math.Max(9, width * 4.5);
+
+    /// <summary>The box around a line's ends, wide enough for its thickness and arrowhead.</summary>
+    public static PdfRect LineBounds(PdfRect ends, double width, bool arrow)
+    {
+        var pad = width / 2 + 1 + (arrow ? ArrowLength(width) / 2 : 0);
+        return new PdfRect(
+            Math.Min(ends.Left, ends.Right) - pad, Math.Min(ends.Bottom, ends.Top) - pad,
+            Math.Max(ends.Left, ends.Right) + pad, Math.Max(ends.Bottom, ends.Top) + pad);
+    }
+
     private double _fontSize = 12;
 
     /// <summary>A text box's font size in points.</summary>
@@ -87,6 +124,8 @@ public sealed class Comment : INotifyPropertyChanged
         CommentKind.Underline => 0x1565C0,
         CommentKind.StrikeOut => 0xC62828,
         CommentKind.TextBox => 0x000000,
+        CommentKind.Rectangle or CommentKind.Ellipse or CommentKind.Line or CommentKind.Arrow => 0xC62828,
+        CommentKind.Whiteout => 0xFFFFFF,
         _ => DefaultColor,
     };
 
@@ -129,7 +168,7 @@ public sealed class Comment : INotifyPropertyChanged
     /// <summary>Marked done (Acrobat's "Completed" review state). Only notes are resolved, not replies.</summary>
     public bool Resolved { get => _resolved; set => Set(ref _resolved, value); }
 
-    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize);
+    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -163,4 +202,4 @@ public sealed class Comment : INotifyPropertyChanged
 }
 
 /// <summary>The parts of a comment PDFinium edits, compared to decide whether it changed.</summary>
-internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize);
+internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends);

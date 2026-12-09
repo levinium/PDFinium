@@ -357,6 +357,38 @@
               </Border>
               <Border Classes="group">
                 <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Draw" />
+                  <StackPanel Orientation="Horizontal">
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Rectangle: drag on the page to draw one. Hold Shift to draw another."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Rectangle, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Rectangle}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="RectangleLandscape" FontSize="24" /><TextBlock Text="Rectangle" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Ellipse: drag on the page to draw one. Hold Shift to draw another."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Ellipse, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Ellipse}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Circle" FontSize="24" /><TextBlock Text="Ellipse" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Line: drag from one end to the other. Hold Shift to draw another."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Line, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Line}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Line" FontSize="24" /><TextBlock Text="Line" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Arrow: drag from its tail to where it points. Hold Shift to draw another."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Arrow, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Arrow}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowUpRight" FontSize="24" /><TextBlock Text="Arrow" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Whiteout: drag a white box over something to cover it. What is underneath stays in the file, so don't use it to hide private information."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Whiteout, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Whiteout}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Eraser" FontSize="24" /><TextBlock Text="Whiteout" /></StackPanel>
+                    </ToggleButton>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Review" />
                   <StackPanel Orientation="Horizontal">
                     <Button Classes="rb big" Command="{Binding ShowCommentsCommand}" ToolTip.Tip="List every comment on the right, with replies">

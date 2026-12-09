@@ -81,7 +81,7 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle }
     private Drag _drag;
     private Point _dragStart;
     private int _dragPage;
@@ -508,7 +508,12 @@ public sealed class PageCanvas : Control
         }
 
         DrawMarkups(context, doc, visible);
+        DrawShapes(context, doc, visible);
         DrawTextBoxes(context, doc, visible);
+        if (_drag == Drag.DrawShape)
+        {
+            DrawShapePreview(context, doc);
+        }
         foreach (var line in _textLines)
         {
             context.FillRectangle(TextSelectionFill, ToView(_dragPage, line));
@@ -551,6 +556,185 @@ public sealed class PageCanvas : Control
 
     private IEnumerable<Comment> Markups() =>
         Document!.Session.Comments.Where(c => c.IsMarkup && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    // Drawing a shape: where the drag is now, and whether Shift keeps the tool afterwards.
+    private Point _shapeEnd;
+    private bool _shapeKeepTool;
+
+    // Dragging a shape's corner or end: which one, and the shape's ends before the drag.
+    private int _shapeHandle;
+    private PdfRect _endsStart;
+
+    private IEnumerable<Comment> Shapes() =>
+        Document!.Session.Comments.Where(c => c.IsShape && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    private Point ViewPoint(int page, double x, double y) => ToView(page, new PdfRect(x, y, x, y)).TopLeft;
+
+    private (double X, double Y) UserPoint(int page, Point p)
+    {
+        var r = ToUser(page, new Rect(p, new Size(0, 0)));
+        return (r.Left, r.Bottom);
+    }
+
+    private static IBrush BrushOf(uint rgb) => new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+
+    /// <summary>One shape in view space, its outline inside its box as the saved appearance draws it.</summary>
+    private void DrawShape(DrawingContext context, CommentKind kind, int page, PdfRect rect, PdfRect ends, double width, uint color)
+    {
+        var s = Scale;
+        var w = width * s;
+        var pen = new Pen(BrushOf(color), Math.Max(0.5, w), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        switch (kind)
+        {
+            case CommentKind.Whiteout:
+                context.FillRectangle(Brushes.White, ToView(page, rect));
+                break;
+            case CommentKind.Rectangle:
+                context.DrawRectangle(null, pen, ToView(page, rect).Deflate(w / 2));
+                break;
+            case CommentKind.Ellipse:
+                var r = ToView(page, rect).Deflate(w / 2);
+                context.DrawEllipse(null, pen, r.Center, Math.Max(0.5, r.Width / 2), Math.Max(0.5, r.Height / 2));
+                break;
+            default:
+                var end = ViewPoint(page, ends.Right, ends.Top);
+                context.DrawLine(pen, ViewPoint(page, ends.Left, ends.Bottom), end);
+                if (kind == CommentKind.Arrow && CommentWriter.ArrowHead(ends, width) is { } head)
+                {
+                    context.DrawLine(pen, ViewPoint(page, head.A.X, head.A.Y), end);
+                    context.DrawLine(pen, ViewPoint(page, head.B.X, head.B.Y), end);
+                }
+
+                break;
+        }
+    }
+
+    private void DrawShapes(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        foreach (var c in Shapes().Where(c => visible.Contains(c.PageIndex)))
+        {
+            using (context.PushOpacity(c.Resolved && c.Kind != CommentKind.Whiteout ? 0.5 : 1))
+            {
+                DrawShape(context, c.Kind, c.PageIndex, c.Rect, c.Ends, c.LineWidth, c.Color);
+            }
+
+            if (ReferenceEquals(doc.SelectedComment, c))
+            {
+                if (!c.IsLine)
+                {
+                    context.DrawRectangle(null, MarkupSelectedPen, ToView(c.PageIndex, c.Rect).Inflate(1));
+                }
+
+                foreach (var h in Handles(c))
+                {
+                    context.DrawRectangle(Brushes.White, new Pen(MarkupSelectedPen.Brush, 1.2), new Rect(h.X - 4, h.Y - 4, 8, 8));
+                }
+            }
+        }
+    }
+
+    /// <summary>The shape being drawn, from where the drag began to the pointer.</summary>
+    private void DrawShapePreview(DrawingContext context, DocumentViewModel doc)
+    {
+        if (ShapeKind(doc.Tool) is not { } kind || PageRect(_dragPage) is null)
+        {
+            return;
+        }
+
+        var drawn = DrawnShape(_dragStart, _shapeEnd);
+        var line = kind is CommentKind.Line or CommentKind.Arrow;
+        var rect = line ? drawn : new PdfRect(Math.Min(drawn.Left, drawn.Right), Math.Min(drawn.Bottom, drawn.Top), Math.Max(drawn.Left, drawn.Right), Math.Max(drawn.Bottom, drawn.Top));
+        if (kind == CommentKind.Whiteout)
+        {
+            context.FillRectangle(Brushes.White, ToView(_dragPage, rect));
+            context.DrawRectangle(null, MarkupSelectedPen, ToView(_dragPage, rect));
+            return;
+        }
+
+        DrawShape(context, kind, _dragPage, rect, drawn, doc.ShapeWidth, doc.ShapeColor);
+    }
+
+    private static CommentKind? ShapeKind(EditorTool tool) => tool switch
+    {
+        EditorTool.Rectangle => CommentKind.Rectangle,
+        EditorTool.Ellipse => CommentKind.Ellipse,
+        EditorTool.Line => CommentKind.Line,
+        EditorTool.Arrow => CommentKind.Arrow,
+        EditorTool.Whiteout => CommentKind.Whiteout,
+        _ => null,
+    };
+
+    /// <summary>The drag in page space: start at (Left, Bottom), end at (Right, Top).</summary>
+    private PdfRect DrawnShape(Point from, Point to)
+    {
+        var page = PageRect(_dragPage)!.Value;
+        var (x1, y1) = UserPoint(_dragPage, Clamp(from, page));
+        var (x2, y2) = UserPoint(_dragPage, Clamp(to, page));
+        return new PdfRect(x1, y1, x2, y2);
+    }
+
+    /// <summary>Where a selected shape's grips are: its four corners, or a line's two ends.</summary>
+    private List<Point> Handles(Comment c)
+    {
+        if (c.IsLine)
+        {
+            return [ViewPoint(c.PageIndex, c.Ends.Left, c.Ends.Bottom), ViewPoint(c.PageIndex, c.Ends.Right, c.Ends.Top)];
+        }
+
+        var r = ToView(c.PageIndex, c.Rect);
+        return [r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft];
+    }
+
+    private (Comment Shape, int Handle)? ShapeHandleAt(Point p)
+    {
+        if (Document?.SelectedComment is not { IsShape: true } c || c.PageIndex >= _pageTops.Length)
+        {
+            return null;
+        }
+
+        var handles = Handles(c);
+        for (var i = 0; i < handles.Count; i++)
+        {
+            if (Math.Abs(p.X - handles[i].X) <= 6 && Math.Abs(p.Y - handles[i].Y) <= 6)
+            {
+                return (c, i);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The shape under the pointer: on its outline, or anywhere on a whiteout.</summary>
+    private Comment? ShapeAt(Point p) => Shapes().LastOrDefault(c =>
+    {
+        var reach = Math.Max(5, c.LineWidth * Scale / 2 + 3);
+        if (c.IsLine)
+        {
+            return DistanceToSegment(p, ViewPoint(c.PageIndex, c.Ends.Left, c.Ends.Bottom), ViewPoint(c.PageIndex, c.Ends.Right, c.Ends.Top)) <= reach;
+        }
+
+        var r = ToView(c.PageIndex, c.Rect);
+        switch (c.Kind)
+        {
+            case CommentKind.Whiteout:
+                return r.Contains(p);
+            case CommentKind.Ellipse:
+                var (rx, ry) = (Math.Max(1, r.Width / 2), Math.Max(1, r.Height / 2));
+                var d = Math.Sqrt(Math.Pow((p.X - r.Center.X) / rx, 2) + Math.Pow((p.Y - r.Center.Y) / ry, 2));
+                return Math.Abs(d - 1) * Math.Min(rx, ry) <= reach;
+            default:
+                return r.Inflate(reach).Contains(p) && !r.Deflate(reach).Contains(p);
+        }
+    });
+
+    private static double DistanceToSegment(Point p, Point a, Point b)
+    {
+        var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+        var length = dx * dx + dy * dy;
+        var t = length < 0.001 ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / length, 0, 1);
+        var (x, y) = (a.X + t * dx - p.X, a.Y + t * dy - p.Y);
+        return Math.Sqrt(x * x + y * y);
+    }
 
     private IEnumerable<Comment> TextBoxes() =>
         Document!.Session.Comments.Where(c => c.IsTextBox && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
@@ -1203,6 +1387,21 @@ public sealed class PageCanvas : Control
             return;
         }
 
+        if (doc.IsShapeTool)
+        {
+            _dragPage = PageAt(p);
+            if (_dragPage >= 0)
+            {
+                _drag = Drag.DrawShape;
+                _shapeEnd = p;
+                _shapeKeepTool = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+                e.Pointer.Capture(this);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (doc.IsMarkupTool)
         {
             _dragPage = PageAt(p);
@@ -1246,6 +1445,40 @@ public sealed class PageCanvas : Control
             _movingNote = note;
             _noteStart = note.Rect;
             _dragGroup = doc.Session.Undo.Group("Move comment");
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            InvalidateVisual();
+            return;
+        }
+
+        if (ShapeHandleAt(p) is { } grip)
+        {
+            _drag = Drag.ShapeHandle;
+            _dragPage = grip.Shape.PageIndex;
+            _movingNote = grip.Shape;
+            _shapeHandle = grip.Handle;
+            _noteStart = grip.Shape.Rect;
+            _endsStart = grip.Shape.Ends;
+            _dragGroup = doc.Session.Undo.Group("Resize shape");
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (ShapeAt(p) is { } shape && !additive)
+        {
+            doc.SelectComment(shape);
+            if (e.ClickCount == 2)
+            {
+                doc.RequestEditComment(shape);
+            }
+
+            _drag = Drag.MoveNote;
+            _dragPage = shape.PageIndex;
+            _movingNote = shape;
+            _noteStart = shape.Rect;
+            _endsStart = shape.Ends;
+            _dragGroup = doc.Session.Undo.Group("Move shape");
             e.Pointer.Capture(this);
             e.Handled = true;
             InvalidateVisual();
@@ -1436,6 +1669,12 @@ public sealed class PageCanvas : Control
             case Drag.SelectText:
                 SelectText(doc, p);
                 break;
+            case Drag.DrawShape:
+                _shapeEnd = Clamp(p, PageRect(_dragPage)!.Value);
+                break;
+            case Drag.ShapeHandle when _movingNote is { } gripped:
+                ResizeShape(gripped, Clamp(p, PageRect(_dragPage)!.Value));
+                break;
             case Drag.WidenText when _movingNote is { } widened:
                 var pageRight = ToUser(_dragPage, PageRect(_dragPage)!.Value).Right;
                 var right = Math.Clamp(_noteStart.Right + (p.X - _dragStart.X) / Scale, _noteStart.Left + 24, pageRight);
@@ -1444,14 +1683,43 @@ public sealed class PageCanvas : Control
             case Drag.MoveNote when _movingNote is { } moving:
                 var bounds = PageRect(_dragPage)!.Value;
                 var start = ToView(_dragPage, _noteStart);
-                var extent = moving.IsTextBox ? ToView(_dragPage, TextBoxLayout.Bounds(moving)).Size : new Size(NoteIcon, NoteIcon);
+                var extent = moving.IsTextBox ? ToView(_dragPage, TextBoxLayout.Bounds(moving)).Size
+                    : moving.IsShape ? start.Size
+                    : new Size(NoteIcon, NoteIcon);
                 var x = Math.Clamp(start.X + p.X - _dragStart.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - extent.Width));
                 var y = Math.Clamp(start.Y + p.Y - _dragStart.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - extent.Height));
                 moving.Rect = ToUser(_dragPage, new Rect(x, y, start.Width, start.Height));
+                if (moving.IsLine)
+                {
+                    var (dx, dy) = (moving.Rect.Left - _noteStart.Left, moving.Rect.Bottom - _noteStart.Bottom);
+                    moving.Ends = new PdfRect(_endsStart.Left + dx, _endsStart.Bottom + dy, _endsStart.Right + dx, _endsStart.Top + dy);
+                }
                 break;
         }
 
         InvalidateVisual();
+    }
+
+    /// <summary>Drags one corner of a box (the opposite corner stays put) or one end of a line.</summary>
+    private void ResizeShape(Comment c, Point p)
+    {
+        if (c.IsLine)
+        {
+            var (x, y) = UserPoint(c.PageIndex, p);
+            var ends = _shapeHandle == 0 ? _endsStart with { Left = x, Bottom = y } : _endsStart with { Right = x, Top = y };
+            c.Ends = ends;
+            c.Rect = Comment.LineBounds(ends, c.LineWidth, c.Kind == CommentKind.Arrow);
+            return;
+        }
+
+        var start = ToView(c.PageIndex, _noteStart);
+        Point[] corners = [start.TopLeft, start.TopRight, start.BottomRight, start.BottomLeft];
+        var anchor = corners[(_shapeHandle + 2) % 4];
+        var box = new Rect(new Point(Math.Min(anchor.X, p.X), Math.Min(anchor.Y, p.Y)), new Point(Math.Max(anchor.X, p.X), Math.Max(anchor.Y, p.Y)));
+        if (box.Width >= 4 && box.Height >= 4)
+        {
+            c.Rect = ToUser(c.PageIndex, box);
+        }
     }
 
     private static Comment CopyForEditing(Comment c) => new()
@@ -1514,7 +1782,10 @@ public sealed class PageCanvas : Control
         }
         else
         {
-            Cursor = TextBoxEdgeAt(p) != null ? new Cursor(StandardCursorType.SizeWestEast)
+            Cursor = ShapeHandleAt(p) is { } overGrip ? new Cursor(overGrip.Shape.IsLine ? StandardCursorType.Cross
+                    : overGrip.Handle is 0 or 2 ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner)
+                : TextBoxEdgeAt(p) != null ? new Cursor(StandardCursorType.SizeWestEast)
+                : ShapeAt(p) != null ? new Cursor(StandardCursorType.SizeAll)
                 : NoteAt(p) != null || TextBoxAt(p) != null || FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
         }
     }
@@ -1546,6 +1817,22 @@ public sealed class PageCanvas : Control
                 break;
             case Drag.Pan:
                 Cursor = ToolCursor();
+                break;
+            case Drag.DrawShape when ShapeKind(doc.Tool) is { } shapeKind:
+                var end = _shapeEnd;
+                if (Math.Abs(end.X - _dragStart.X) < 4 && Math.Abs(end.Y - _dragStart.Y) < 4)
+                {
+                    // A click, not a drag: a shape of a usual size.
+                    var line = shapeKind is CommentKind.Line or CommentKind.Arrow;
+                    end = _dragStart + new Point(120 * Scale, line ? 0 : 70 * Scale);
+                }
+
+                doc.AddShape(shapeKind, _dragPage, DrawnShape(_dragStart, end));
+                if (!_shapeKeepTool)
+                {
+                    doc.Tool = EditorTool.Select;
+                }
+
                 break;
             case Drag.SelectText when _textLines.Count > 0:
                 var kind = doc.Tool switch

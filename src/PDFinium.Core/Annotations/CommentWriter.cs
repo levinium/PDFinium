@@ -95,6 +95,11 @@ public static class CommentWriter
                         TextBoxEntries(dict, c, writer);
                     }
 
+                    if (c.IsShape)
+                    {
+                        ShapeEntries(dict, c, writer);
+                    }
+
                     if (record.PageIndex != c.PageIndex)
                     {
                         edits.Remove.Add(reference.Number);
@@ -112,6 +117,32 @@ public static class CommentWriter
                     edits.Append(c.PageIndex, writer.Add(State(c, reference, pageRef, now)));
                 }
 
+                continue;
+            }
+
+            if (c.IsShape && !c.IsReply)
+            {
+                var shape = new PdfDict()
+                    .Name("Type", "Annot")
+                    .Name("Subtype", c.Kind switch { CommentKind.Ellipse => "Circle", CommentKind.Line or CommentKind.Arrow => "Line", _ => "Square" })
+                    .Set("NM", new PdfTextString(Guid.NewGuid().ToString()))
+                    .Set("CreationDate", new PdfTextString(CommentReader.FormatDate(c.Modified)))
+                    .Set("F", PdfNumber.Int(4))
+                    .Set("P", pageRef);
+                if (c.Kind == CommentKind.Whiteout)
+                {
+                    shape.Set("Subj", new PdfTextString("Whiteout"));
+                }
+
+                Fill(shape, c, now);
+                ShapeEntries(shape, c, writer);
+                edits.Append(c.PageIndex, reference);
+                if (c.Resolved)
+                {
+                    edits.Append(c.PageIndex, writer.Add(State(c, reference, pageRef, now)));
+                }
+
+                writer.Set(reference, shape);
                 continue;
             }
 
@@ -226,6 +257,89 @@ public static class CommentWriter
         dict["C"] = null; // No border colour: the text carries the colour.
         dict["RC"] = null;
         dict["AP"] = new PdfDict().Set("N", writer.Add(TextBoxLayout.Appearance(c)));
+    }
+
+    /// <summary>What a shape needs beyond any comment: its outline, fill, line ends and how it looks.</summary>
+    private static void ShapeEntries(PdfDict dict, Comment c, IncrementalWriter writer)
+    {
+        var whiteout = c.Kind == CommentKind.Whiteout;
+        var width = whiteout ? 0 : c.LineWidth;
+        dict["BS"] = new PdfDict().Name("S", "S").Set("W", new PdfNumber(width));
+        dict["IC"] = whiteout ? PdfArray.Numbers(1, 1, 1) : null;
+        if (c.IsLine)
+        {
+            var e = c.Ends;
+            var r = Comment.LineBounds(e, width, c.Kind == CommentKind.Arrow);
+            dict["Rect"] = PdfArray.Numbers(r.Left, r.Bottom, r.Right, r.Top);
+            dict["L"] = PdfArray.Numbers(e.Left, e.Bottom, e.Right, e.Top);
+            dict["LE"] = new PdfArray([new PdfName("None"), new PdfName(c.Kind == CommentKind.Arrow ? "OpenArrow" : "None")]);
+        }
+
+        dict["AP"] = new PdfDict().Set("N", writer.Add(ShapeAppearance(c)));
+    }
+
+    /// <summary>A shape drawn in page space, its outline inside its box as Acrobat draws it.</summary>
+    internal static PdfStream ShapeAppearance(Comment c)
+    {
+        static string N(double v) => Forms.AppearanceBuilder.N(v);
+        var rgb = $"{N(((c.Color >> 16) & 0xFF) / 255.0)} {N(((c.Color >> 8) & 0xFF) / 255.0)} {N((c.Color & 0xFF) / 255.0)}";
+        var w = c.Kind == CommentKind.Whiteout ? 0 : c.LineWidth;
+        var ops = new System.Text.StringBuilder();
+        var r = c.Rect;
+        var bbox = r;
+        switch (c.Kind)
+        {
+            case CommentKind.Whiteout:
+                ops.Append($"1 g {N(r.Left)} {N(r.Bottom)} {N(r.Right - r.Left)} {N(r.Top - r.Bottom)} re f").Append('\n');
+                break;
+            case CommentKind.Rectangle:
+                ops.Append($"{N(w)} w {rgb} RG {N(r.Left + w / 2)} {N(r.Bottom + w / 2)} {N(r.Right - r.Left - w)} {N(r.Top - r.Bottom - w)} re S").Append('\n');
+                break;
+            case CommentKind.Ellipse:
+                const double k = 0.5523;
+                var (cx, cy) = ((r.Left + r.Right) / 2, (r.Bottom + r.Top) / 2);
+                var (rx, ry) = (Math.Max(0.5, (r.Right - r.Left - w) / 2), Math.Max(0.5, (r.Top - r.Bottom - w) / 2));
+                ops.Append($"{N(w)} w {rgb} RG {N(cx + rx)} {N(cy)} m").Append('\n');
+                ops.Append($"{N(cx + rx)} {N(cy + ry * k)} {N(cx + rx * k)} {N(cy + ry)} {N(cx)} {N(cy + ry)} c").Append('\n');
+                ops.Append($"{N(cx - rx * k)} {N(cy + ry)} {N(cx - rx)} {N(cy + ry * k)} {N(cx - rx)} {N(cy)} c").Append('\n');
+                ops.Append($"{N(cx - rx)} {N(cy - ry * k)} {N(cx - rx * k)} {N(cy - ry)} {N(cx)} {N(cy - ry)} c").Append('\n');
+                ops.Append($"{N(cx + rx * k)} {N(cy - ry)} {N(cx + rx)} {N(cy - ry * k)} {N(cx + rx)} {N(cy)} c S").Append('\n');
+                break;
+            default:
+                var e = c.Ends;
+                bbox = Comment.LineBounds(e, w, c.Kind == CommentKind.Arrow);
+                ops.Append($"{N(w)} w 1 J 1 j {rgb} RG {N(e.Left)} {N(e.Bottom)} m {N(e.Right)} {N(e.Top)} l S").Append('\n');
+                if (c.Kind == CommentKind.Arrow && ArrowHead(e, w) is { } head)
+                {
+                    ops.Append($"{N(head.A.X)} {N(head.A.Y)} m {N(e.Right)} {N(e.Top)} l {N(head.B.X)} {N(head.B.Y)} l S").Append('\n');
+                }
+
+                break;
+        }
+
+        var dict = new PdfDict()
+            .Name("Type", "XObject")
+            .Name("Subtype", "Form")
+            .Set("BBox", PdfArray.Numbers(bbox.Left, bbox.Bottom, bbox.Right, bbox.Top));
+        return new PdfStream(dict, System.Text.Encoding.ASCII.GetBytes(ops.ToString()));
+    }
+
+    /// <summary>The two back corners of an open arrowhead at a line's end, 30 degrees either side.</summary>
+    public static ((double X, double Y) A, (double X, double Y) B)? ArrowHead(Pdfium.PdfRect ends, double width)
+    {
+        var (dx, dy) = (ends.Right - ends.Left, ends.Top - ends.Bottom);
+        var length = Math.Sqrt(dx * dx + dy * dy);
+        if (length < 0.01)
+        {
+            return null;
+        }
+
+        var (ux, uy) = (dx / length, dy / length);
+        var reach = Comment.ArrowLength(width);
+        var (cos, sin) = (Math.Cos(Math.PI / 6), Math.Sin(Math.PI / 6));
+        return (
+            (ends.Right - reach * (ux * cos - uy * sin), ends.Top - reach * (uy * cos + ux * sin)),
+            (ends.Right - reach * (ux * cos + uy * sin), ends.Top - reach * (uy * cos - ux * sin)));
     }
 
     private static PdfArray Bounds(IReadOnlyList<Pdfium.PdfRect> quads) => PdfArray.Numbers(

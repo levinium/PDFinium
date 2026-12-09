@@ -28,6 +28,9 @@ macOS Preview. If you can use Word, you can use PDFinium.
 - **Add text anywhere**: the Text tool on the Comment tab types onto the page, for forms
   that have no fields. Pick its size and colour, drag its right edge to set the width, and
   double-click it to change the words.
+- **Draw**: rectangles, ellipses, lines and arrows, in four colours and six thicknesses, and
+  Whiteout to cover something with a white box. Drag the corners or ends to reshape them.
+  Whiteout only covers: what is underneath stays in the file.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment
