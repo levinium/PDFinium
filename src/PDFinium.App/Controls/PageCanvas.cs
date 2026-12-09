@@ -714,7 +714,8 @@ public sealed class PageCanvas : Control
         var (cx, cy) = ((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
         if (item is AddedText)
         {
-            return [(new Point(r.Left, cy), 4), (new Point(r.Right, cy), 5)];
+            var (left, right) = SideGrips(r);
+            return [(left, 4), (right, 5)];
         }
 
         if (IsRule(item))
@@ -725,6 +726,25 @@ public sealed class PageCanvas : Control
         }
 
         return [(r.TopLeft, 0), (r.TopRight, 1), (r.BottomRight, 2), (r.BottomLeft, 3)];
+    }
+
+    /// <summary>
+    /// The width grips of wrapping text: a square on each side, a little outside the box so it
+    /// never covers the words, level with the middle of the text. The same whether the text is
+    /// picked or being typed in.
+    /// </summary>
+    private static (Point Left, Point Right) SideGrips(Rect text)
+    {
+        var gap = HandleSize / 2 + 4;
+        var y = (text.Top + text.Bottom) / 2;
+        return (new Point(text.Left - gap, y), new Point(text.Right + gap, y));
+    }
+
+    private static void DrawGrip(DrawingContext context, Point at, IPen pen)
+    {
+        var box = new Rect(at.X - HandleSize / 2, at.Y - HandleSize / 2, HandleSize, HandleSize);
+        context.FillRectangle(Brushes.White, box);
+        context.DrawRectangle(null, pen, box);
     }
 
     /// <summary>A line drawn by the file (a rule, an underline): thinner than 4 points one way.</summary>
@@ -826,9 +846,7 @@ public sealed class PageCanvas : Control
         {
             foreach (var (grip, _) in Grips(doc, selected))
             {
-                var box = new Rect(grip.X - HandleSize / 2, grip.Y - HandleSize / 2, HandleSize, HandleSize);
-                context.FillRectangle(Brushes.White, box);
-                context.DrawRectangle(null, HoverLinePen, box);
+                DrawGrip(context, grip, HoverLinePen);
             }
         }
     }
@@ -1057,6 +1075,15 @@ public sealed class PageCanvas : Control
         InvalidateVisual();
     }
 
+    private static readonly IBrush OnPageSelection = new SolidColorBrush(Color.FromArgb(0x66, 0x3C, 0x7B, 0xD9));
+
+    /// <summary>
+    /// The caret for typing on the page: the text's own colour (the theme's would be white in
+    /// dark mode, on a white page), or blue when the text is too pale to see on white.
+    /// </summary>
+    private static IBrush CaretBrushFor(Color text) =>
+        new SolidColorBrush(0.299 * text.R + 0.587 * text.G + 0.114 * text.B > 170 ? Color.FromRgb(0x3C, 0x7B, 0xD9) : text);
+
     /// <summary>The box added text being typed wraps in: the width being dragged, else its own.</summary>
     private PdfRect TypingBox(DocumentViewModel doc, PageItem item) =>
         _typingBounds ?? (_editingDraft ? item.Bounds : doc.Session.EditOf(item).Bounds ?? item.Bounds);
@@ -1091,10 +1118,16 @@ public sealed class PageCanvas : Control
             return [];
         }
 
+        var spare = _lineEditor != null ? Document!.Session.StyleOf(_editingLine!).Size : _boxDraft!.FontSize;
+        if (_lineEditor != null && _editingDraft)
+        {
+            spare = Document!.PageTextStyle.Size;
+        }
+
+        var lineHeight = spare * (_lineEditor != null ? DocumentSession.AddedLineSpacing : TextBoxLayout.LineSpacing) * Scale;
         var r = editor.Bounds;
-        var (x0, x1) = (r.Left - HandleSize / 2 - 1, r.Right + HandleSize / 2 + 1);
-        var y = r.Top + Math.Min(r.Height / 2, 12 * Scale);
-        return [(new Point(x0, y), -1), (new Point(x1, y), 1)];
+        var (left, right) = SideGrips(new Rect(r.Left, r.Top, r.Width, Math.Max(lineHeight, r.Height - lineHeight)));
+        return [(left, -1), (right, 1)];
     }
 
     private int? TypingGripAt(Point p)
@@ -1114,8 +1147,7 @@ public sealed class PageCanvas : Control
     {
         foreach (var (grip, _) in TypingGrips())
         {
-            var box = new Rect(grip.X - 3, grip.Y - 7, 6, 14);
-            context.DrawRectangle(Brushes.White, HoverLinePen, box, 2, 2);
+            DrawGrip(context, grip, HoverLinePen);
         }
     }
 
@@ -1164,6 +1196,8 @@ public sealed class PageCanvas : Control
             FontStyle = style.Italic ? FontStyle.Italic : FontStyle.Normal,
             FontSize = Math.Max(4, style.Size * s),
             Foreground = new SolidColorBrush(color),
+            CaretBrush = CaretBrushFor(color),
+            SelectionBrush = OnPageSelection,
             AcceptsReturn = multi,
             TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap,
             Padding = new Thickness(0),
@@ -1553,7 +1587,9 @@ public sealed class PageCanvas : Control
             return null;
         }
 
-        return Math.Abs(p.X - r.Right) <= 5 ? (c, 1) : Math.Abs(p.X - r.Left) <= 5 ? (c, -1) : null;
+        var (leftGrip, rightGrip) = SideGrips(r.Inflate(1));
+        bool On(Point g) => Math.Abs(p.X - g.X) <= HandleSize && Math.Abs(p.Y - g.Y) <= HandleSize;
+        return On(rightGrip) || Math.Abs(p.X - r.Right) <= 4 ? (c, 1) : On(leftGrip) || Math.Abs(p.X - r.Left) <= 4 ? (c, -1) : null;
     }
 
     private Comment? TextBoxAt(Point p) =>
@@ -1597,9 +1633,11 @@ public sealed class PageCanvas : Control
                     var outline = new Rect(0, 0, (bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom) * s).Inflate(1);
                     context.DrawRectangle(null, MarkupSelectedPen, outline);
 
-                    // The grips on the left and right edges for setting the width.
-                    context.DrawRectangle(Brushes.White, new Pen(MarkupSelectedPen.Brush, 1), new Rect(outline.Right - 3, outline.Center.Y - 6, 6, 12), 2, 2);
-                    context.DrawRectangle(Brushes.White, new Pen(MarkupSelectedPen.Brush, 1), new Rect(outline.Left - 3, outline.Center.Y - 6, 6, 12), 2, 2);
+                    // The grips on the left and right for setting the width.
+                    var (leftGrip, rightGrip) = SideGrips(outline);
+                    var gripPen = new Pen(MarkupSelectedPen.Brush, 1);
+                    DrawGrip(context, leftGrip, gripPen);
+                    DrawGrip(context, rightGrip, gripPen);
                 }
             }
         }
@@ -1625,6 +1663,8 @@ public sealed class PageCanvas : Control
             FontSize = draft.FontSize * s,
             LineHeight = draft.FontSize * TextBoxLayout.LineSpacing * s,
             Foreground = new SolidColorBrush(color),
+            CaretBrush = CaretBrushFor(color),
+            SelectionBrush = OnPageSelection,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             Padding = new Thickness(Math.Max(0, TextBoxLayout.Inset * s - 1)),

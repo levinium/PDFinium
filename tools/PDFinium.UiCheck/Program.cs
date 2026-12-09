@@ -717,17 +717,19 @@ if (newText != null)
     // Added text resizes from its side edges only: narrower wraps it, the top stays put.
     var textBefore = doc.Session.BoundsOf(newText);
     var textMid = 792 - (textBefore.Top + textBefore.Bottom) / 2;
+    // The grip sits a little outside the right edge.
+    Point SideGrip(double x, double y) { var at = PagePoint(x, y); return new Point(at.X + 9.5, at.Y); }
     // Mid-drag the preview shows the words rewrapped, not a stretched picture of them.
-    window.MouseMove(PagePoint(textBefore.Right, textMid));
-    window.MouseDown(PagePoint(textBefore.Right, textMid), MouseButton.Left, RawInputModifiers.LeftMouseButton);
+    window.MouseMove(SideGrip(textBefore.Right, textMid));
+    window.MouseDown(SideGrip(textBefore.Right, textMid), MouseButton.Left, RawInputModifiers.LeftMouseButton);
     for (var i = 1; i <= 6; i++)
     {
-        window.MouseMove(PagePoint(textBefore.Right - 80 * i / 6.0, textMid), RawInputModifiers.LeftMouseButton);
+        window.MouseMove(SideGrip(textBefore.Right - 80 * i / 6.0, textMid), RawInputModifiers.LeftMouseButton);
         Pump(20);
     }
 
     Shot("19a-text-resizing");
-    window.MouseUp(PagePoint(textBefore.Right - 80, textMid), MouseButton.Left);
+    window.MouseUp(SideGrip(textBefore.Right - 80, textMid), MouseButton.Left);
     Pump(150);
     Pump(600);
     var textAfter = doc.Session.BoundsOf(newText);
@@ -755,10 +757,11 @@ else
 }
 
 // Text drawn to a size, and made wider while still typing in it.
-Point GripRightOf(double x, double top)
+// The width grip sits a little outside the right edge, level with the middle of the text.
+Point GripRightOf(double x, double middle)
 {
-    var at = PagePoint(x, top);
-    return new Point(at.X + 6, at.Y + 15);
+    var at = PagePoint(x, middle);
+    return new Point(at.X + 9, at.Y);
 }
 
 var viewScale = doc.Zoom * 96 / 72;
@@ -767,7 +770,7 @@ DragTo(PagePoint(60, 200), PagePoint(180, 230));
 Pump();
 window.KeyTextInput("Drawn to size and it wraps");
 Pump();
-var typingGrip = GripRightOf(180, 200);
+var typingGrip = GripRightOf(180, 200 + 13.8);
 DragTo(typingGrip, new Point(typingGrip.X + 100 * viewScale, typingGrip.Y));
 Pump();
 window.KeyTextInput(" more");
@@ -786,7 +789,7 @@ DragTo(PagePoint(60, 280), PagePoint(200, 320));
 Pump();
 window.KeyTextInput("Comment box drawn");
 Pump();
-var boxGrip = GripRightOf(200, 280);
+var boxGrip = GripRightOf(200, 300);
 DragTo(boxGrip, new Point(boxGrip.X + 60 * viewScale, boxGrip.Y));
 Pump();
 window.KeyTextInput(" wider");
