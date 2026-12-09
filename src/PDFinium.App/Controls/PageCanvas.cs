@@ -201,7 +201,6 @@ public sealed class PageCanvas : Control
         _bitmapVersions.Clear();
         _rendering.Clear();
         _held.Clear();
-        _selectedItem = null;
         _hoverItem = null;
         _itemPreview = null;
         _subscribed = doc;
@@ -617,7 +616,18 @@ public sealed class PageCanvas : Control
     private PdfRect _endsStart;
 
     // Editing the page's own content: what is picked, dragged, or typed into.
-    private PageItem? _selectedItem;
+    private PageItem? _selectedItem
+    {
+        get => Document?.SelectedItem;
+        set
+        {
+            if (Document is { } doc)
+            {
+                doc.SelectedItem = value;
+            }
+        }
+    }
+
     private PageItem? _hoverItem;
     private PdfRect _itemStart;
     private int _itemHandle;

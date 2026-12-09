@@ -149,11 +149,11 @@ each lands:
 - [x] Edit a line of existing text (standard-font replacement, same size, colour, position)
 - [x] One Edit tool that selects anything on the page: text, pictures, lines and boxes
 - [x] Existing pictures: move, resize, delete
-- [ ] Existing pictures: replace with another file, rotate, flip
+- [x] Existing pictures: replace with another file, rotate, flip
 - [x] Existing lines, boxes and fills: move, resize, delete
-- [ ] Existing lines, boxes and fills: recolour, change line thickness
+- [x] Existing lines, boxes and fills: recolour, change line thickness, rotate, flip
 - [x] Text: move, delete
-- [ ] Text: change font, size, colour, bold, italic
+- [x] Text: change font, size, colour, bold, italic
 - [ ] Paragraphs: several lines edited as one block that rewraps
 - [ ] Keep the file's own embedded font when it has every letter typed
 - [ ] Add new text, pictures and shapes as page content (not comments)

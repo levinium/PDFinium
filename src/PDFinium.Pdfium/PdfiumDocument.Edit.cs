@@ -40,7 +40,30 @@ public readonly record struct ObjectMatrix(double A, double B, double C, double 
     }
 
     public bool IsIdentity => this == Identity;
+
+    /// <summary>This matrix, then <paramref name="next"/>.</summary>
+    public ObjectMatrix Then(ObjectMatrix next) => new(
+        A * next.A + B * next.C, A * next.B + B * next.D,
+        C * next.A + D * next.C, C * next.B + D * next.D,
+        E * next.A + F * next.C + next.E, E * next.B + F * next.D + next.F);
+
+    public static ObjectMatrix Scale(double x, double y) => new(x, 0, 0, y, 0, 0);
+
+    /// <summary>A quarter turn anticlockwise, <paramref name="turns"/> times.</summary>
+    public static ObjectMatrix Turn(int turns) => (((turns % 4) + 4) % 4) switch
+    {
+        1 => new(0, 1, -1, 0, 0, 0),
+        2 => new(-1, 0, 0, -1, 0, 0),
+        3 => new(0, -1, 1, 0, 0, 0),
+        _ => Identity,
+    };
 }
+
+/// <summary>
+/// A picture to put on the page filling <see cref="At"/>: JPEG bytes kept as they are, or
+/// pixels as straight (not premultiplied) BGRA.
+/// </summary>
+public sealed record NewPicture(int Width, int Height, byte[]? Jpeg, byte[]? Bgra, PdfRect At);
 
 /// <summary>New words drawn in one of the standard PDF fonts, with their baseline starting at (X, Y).</summary>
 public sealed record NewText(string Text, string FontName, double Size, double X, double Y, uint Color);
@@ -59,8 +82,13 @@ public sealed record PageObjectEdit(int PageIndex, IReadOnlyList<int> Objects)
 
     public uint? Stroke { get; init; }
 
+    public double? StrokeWidth { get; init; }
+
     /// <summary>Drawn in place of the objects (which are then removed).</summary>
     public NewText? Text { get; init; }
+
+    /// <summary>Put in place of the objects (which are then removed).</summary>
+    public NewPicture? Picture { get; init; }
 }
 
 public sealed partial class PdfiumDocument
@@ -292,7 +320,7 @@ public sealed partial class PdfiumDocument
                 foreach (var edit in onPage)
                 {
                     var objects = edit.Objects.Select(ObjectAt).Where(o => o != 0);
-                    if (edit.Remove || edit.Text != null)
+                    if (edit.Remove || edit.Text != null || edit.Picture != null)
                     {
                         old.AddRange(objects);
                     }
@@ -318,6 +346,19 @@ public sealed partial class PdfiumDocument
                     if (edit.Stroke is { } stroke)
                     {
                         Native.FPDFPageObj_SetStrokeColor(obj, (stroke >> 16) & 0xFF, (stroke >> 8) & 0xFF, stroke & 0xFF, 255);
+                    }
+
+                    if (edit.StrokeWidth is { } width)
+                    {
+                        Native.FPDFPageObj_SetStrokeWidth(obj, (float)width);
+                    }
+                }
+
+                foreach (var picture in onPage.Where(e => !e.Remove).Select(e => e.Picture).OfType<NewPicture>())
+                {
+                    if (NewImage(doc, picture) is var image && image != 0)
+                    {
+                        Native.FPDFPage_InsertObject(page, image);
                     }
                 }
 
@@ -350,6 +391,73 @@ public sealed partial class PdfiumDocument
                 Native.FPDF_ClosePage(page);
             }
         }
+    }
+
+    private static unsafe nint NewImage(nint doc, NewPicture picture)
+    {
+        var image = Native.FPDFPageObj_NewImageObj(doc);
+        if (image == 0)
+        {
+            return 0;
+        }
+
+        var loaded = 0;
+        if (picture.Jpeg is { } jpeg)
+        {
+            _reading = jpeg;
+            try
+            {
+                var access = new Native.FileAccess { FileLength = new CULong((uint)jpeg.Length), GetBlock = &ReadBlock };
+                loaded = Native.FPDFImageObj_LoadJpegFileInline(0, 0, image, &access);
+            }
+            finally
+            {
+                _reading = null;
+            }
+        }
+        else if (picture.Bgra is { } pixels)
+        {
+            fixed (byte* p = pixels)
+            {
+                var bitmap = Native.FPDFBitmap_CreateEx(picture.Width, picture.Height, Native.FPDFBitmap_BGRA, (nint)p, picture.Width * 4);
+                try
+                {
+                    loaded = Native.FPDFImageObj_SetBitmap(0, 0, image, bitmap);
+                }
+                finally
+                {
+                    Native.FPDFBitmap_Destroy(bitmap);
+                }
+            }
+        }
+
+        if (loaded == 0)
+        {
+            Native.FPDFPageObj_Destroy(image);
+            return 0;
+        }
+
+        // An image draws into the unit square; the matrix stretches it over its place.
+        var at = picture.At;
+        Native.FPDFPageObj_SetMatrix(image, new Native.Matrix { A = (float)at.Width, D = (float)at.Height, E = (float)at.Left, F = (float)at.Bottom });
+        return image;
+    }
+
+    [ThreadStatic]
+    private static byte[]? _reading;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    private static unsafe int ReadBlock(nint param, CULong position, byte* buffer, CULong size)
+    {
+        var data = _reading;
+        var (start, count) = ((long)position.Value, (long)size.Value);
+        if (data == null || start < 0 || start + count > data.Length)
+        {
+            return 0;
+        }
+
+        new ReadOnlySpan<byte>(data, (int)start, (int)count).CopyTo(new Span<byte>(buffer, (int)count));
+        return 1;
     }
 
     [ThreadStatic]

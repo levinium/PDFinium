@@ -205,6 +205,26 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Puts a different picture in place of the page's own picture picked with Edit.</summary>
+    [RelayCommand]
+    private async Task ReplacePicture()
+    {
+        if (Current is not { SelectedItem: PDFinium.Core.Text.PagePicture picture } doc || await _shell.PickImageAsync() is not { } path)
+        {
+            return;
+        }
+
+        try
+        {
+            var image = await Task.Run(() => ImageLoader.Load(path));
+            doc.Session.ReplacePicture(picture, image);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await _shell.ShowMessageAsync("Can't use this picture", e.Message);
+        }
+    }
+
     [RelayCommand]
     private async Task ImportWord()
     {

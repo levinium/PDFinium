@@ -7,14 +7,6 @@
              x:Class="PDFinium.App.Views.CommentsPanel"
              x:DataType="vm:DocumentViewModel">
   <UserControl.Styles>
-    <Style Selector="Button.swatch">
-      <Setter Property="Width" Value="20" />
-      <Setter Property="Height" Value="20" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource RibbonTabsBg}" />
       <Setter Property="BorderBrush" Value="{DynamicResource RibbonLine}" />

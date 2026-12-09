@@ -233,6 +233,7 @@ public sealed partial class DocumentViewModel
     {
         FillQuotes();
         Session.ContentChanged += OnTextChanged;
+        Session.Undo.Changed += OnContentEdited;
         Session.Comments.CollectionChanged += OnCommentsChanged;
         foreach (var c in Session.Comments)
         {

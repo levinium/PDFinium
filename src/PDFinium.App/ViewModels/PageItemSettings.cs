@@ -1,0 +1,131 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PDFinium.Core;
+using PDFinium.Core.Forms;
+using PDFinium.Core.Text;
+
+namespace PDFinium.App.ViewModels;
+
+/// <summary>
+/// What the properties panel shows for something picked on the page with Edit: a line of text,
+/// a picture, or a graphic. Every change is one undo step on the document.
+/// </summary>
+public sealed partial class PageItemSettings : ObservableObject
+{
+    private readonly DocumentSession _session;
+
+    public PageItemSettings(DocumentSession session, PageItem item)
+    {
+        _session = session;
+        Item = item;
+    }
+
+    public PageItem Item { get; }
+
+    private ItemEdit Edit => _session.EditOf(Item);
+
+    private TextLine? Line => Item as TextLine;
+
+    private PageGraphic? Graphic => Item as PageGraphic;
+
+    public bool IsText => Item is TextLine;
+
+    public bool IsPicture => Item is PagePicture;
+
+    public bool IsGraphic => Item is PageGraphic;
+
+    public bool HasFill => Graphic?.Fill != null;
+
+    public bool HasStroke => Graphic?.Stroke != null;
+
+    public bool CanTurn => !IsText;
+
+    public string KindLabel => Item switch
+    {
+        TextLine => "Text on the page",
+        PagePicture => "Picture on the page",
+        _ => "Line or shape on the page",
+    };
+
+    public string Hint => Item switch
+    {
+        TextLine => "Click the line to change its words. A new font or size draws the line again in the closest standard font; a new colour keeps its own font.",
+        PagePicture => "Drag the picture to move it and a corner to resize it (hold Shift to stretch it).",
+        _ => "Drag it to move it and a corner to resize it (hold Shift to keep its shape).",
+    };
+
+    public static IReadOnlyList<double> TextSizes { get; } = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
+
+    public static IReadOnlyList<double> LineWidths { get; } = [0.5, 1, 1.5, 2, 3, 4, 6, 8];
+
+    public FieldFont Family
+    {
+        get => Edit.Family ?? Line?.Family ?? FieldFont.Helvetica;
+        set => Change(e => e with { Family = value }, "Change font");
+    }
+
+    public double FontSize
+    {
+        get => Math.Round(Edit.Size ?? Line?.Size ?? 12, 1);
+        set
+        {
+            if (value >= 1 && value <= 400 && Math.Abs(value - FontSize) > 0.01)
+            {
+                Change(e => e with { Size = value }, "Change text size", "size");
+            }
+        }
+    }
+
+    public bool Bold
+    {
+        get => Edit.Bold ?? Line?.Bold ?? false;
+        set => Change(e => e with { Bold = value }, value ? "Bold" : "Not bold");
+    }
+
+    public bool Italic
+    {
+        get => Edit.Italic ?? Line?.Italic ?? false;
+        set => Change(e => e with { Italic = value }, value ? "Italic" : "Not italic");
+    }
+
+    public double StrokeWidth
+    {
+        get => Math.Round(Edit.StrokeWidth ?? Graphic?.StrokeWidth ?? 1, 2);
+        set
+        {
+            if (value > 0 && Math.Abs(value - StrokeWidth) > 0.001)
+            {
+                Change(e => e with { StrokeWidth = value }, "Change line thickness", "width");
+            }
+        }
+    }
+
+    /// <summary>Text colour, or a graphic's fill.</summary>
+    [RelayCommand]
+    private void SetColor(string rgb) => Change(e => e with { Color = Convert.ToUInt32(rgb, 16) }, IsText ? "Change text colour" : "Change fill");
+
+    [RelayCommand]
+    private void SetStroke(string rgb) => Change(e => e with { Stroke = Convert.ToUInt32(rgb, 16) }, "Change line colour");
+
+    [RelayCommand]
+    private void TurnLeft() => _session.Turn(Item, 1);
+
+    [RelayCommand]
+    private void TurnRight() => _session.Turn(Item, -1);
+
+    [RelayCommand]
+    private void FlipAcross() => Change(e => e with { FlipX = !e.FlipX }, "Flip");
+
+    [RelayCommand]
+    private void FlipDown() => Change(e => e with { FlipY = !e.FlipY }, "Flip");
+
+    /// <summary>Puts the item back as the file has it.</summary>
+    [RelayCommand]
+    private void Reset() => _session.Edit(Item, _ => new ItemEdit(), "Undo changes");
+
+    private void Change(Func<ItemEdit, ItemEdit> change, string description, string? merge = null) =>
+        _session.Edit(Item, change, description, merge == null ? null : (Item, merge));
+
+    /// <summary>The item changed (an edit, an undo): every value may differ.</summary>
+    public void Refresh() => OnPropertyChanged(string.Empty);
+}

@@ -59,7 +59,37 @@ public sealed record ItemEdit
 
     public bool Deleted { get; init; }
 
-    public bool IsEmpty => Text == null && Bounds == null && !Deleted;
+    /// <summary>Text: its colour. Graphics: their fill.</summary>
+    public uint? Color { get; init; }
+
+    /// <summary>Text: font size in points.</summary>
+    public double? Size { get; init; }
+
+    public FieldFont? Family { get; init; }
+
+    public bool? Bold { get; init; }
+
+    public bool? Italic { get; init; }
+
+    /// <summary>Graphics: their line colour and thickness.</summary>
+    public uint? Stroke { get; init; }
+
+    public double? StrokeWidth { get; init; }
+
+    /// <summary>Pictures and graphics: quarter turns anticlockwise, and mirroring.</summary>
+    public int Turns { get; init; }
+
+    public bool FlipX { get; init; }
+
+    public bool FlipY { get; init; }
+
+    /// <summary>Pictures: a different picture in their place.</summary>
+    public Annotations.ImageData? Picture { get; init; }
+
+    /// <summary>Text drawn again in a standard font (rather than kept and moved or recoloured).</summary>
+    public bool Redraws => Text != null || Size != null || Family != null || Bold != null || Italic != null;
+
+    public bool IsEmpty => this == new ItemEdit();
 }
 
 /// <summary>

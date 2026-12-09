@@ -38,7 +38,9 @@ macOS Preview. If you can use Word, you can use PDFinium.
   its words; they are drawn in the standard font closest to the line's own (Helvetica, Times or
   Courier, bold or italic to match), at the same size, colour and position. Drag text, pictures,
   lines and boxes to move them, drag a corner to resize a picture or box, use the arrow keys to
-  nudge, and press Delete to take what is picked off the page.
+  nudge, and press Delete to take what is picked off the page. The Properties panel changes
+  what is picked: a line's font, size, colour, bold and italic; a picture's rotation and
+  mirroring, or a different picture in its place; a line or box's colours and thickness.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment

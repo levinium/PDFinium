@@ -99,6 +99,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
             OnPropertyChanged(nameof(HasSelection));
             OnPropertyChanged(nameof(HasMultipleSelected));
             OnPropertyChanged(nameof(SelectionSummary));
+            OnPropertyChanged(nameof(ShowsPropertiesHint));
             foreach (var c in SelectionCommands)
             {
                 c.NotifyCanExecuteChanged();
@@ -216,6 +217,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     partial void OnToolChanged(EditorTool value)
     {
+        if (value != EditorTool.EditContent)
+        {
+            SelectedItem = null;
+        }
+
         OnPropertyChanged(nameof(IsPlacing));
         OnPropertyChanged(nameof(IsMarkupTool));
         OnPropertyChanged(nameof(IsShapeTool));

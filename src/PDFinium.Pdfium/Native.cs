@@ -222,6 +222,34 @@ internal static partial class Native
 
     [LibraryImport(Lib)]
     [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_SetStrokeWidth(nint pageObject, float width);
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDFPageObj_NewImageObj(nint document);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFImageObj_SetBitmap(nint pages, int count, nint imageObject, nint bitmap);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static unsafe partial int FPDFImageObj_LoadJpegFileInline(nint pages, int count, nint imageObject, FileAccess* fileAccess);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_SetMatrix(nint pageObject, in Matrix matrix);
+
+    /// <summary>FPDF_FILEACCESS: the file's length and the function PDFium calls to read a block of it.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public unsafe struct FileAccess
+    {
+        public CULong FileLength;
+        public delegate* unmanaged[Cdecl]<nint, CULong, byte*, CULong, int> GetBlock;
+        public nint Param;
+    }
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
     public static partial int FPDFPageObj_GetStrokeWidth(nint pageObject, out float width);
 
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]

@@ -671,6 +671,28 @@ Pump();
 window.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
 Pump(600);
 Check(doc.Session.EditOf(emailLine).Deleted, "picking a line and pressing Delete removes it");
+
+// The properties panel shows what is picked, and changes it.
+var planLine = lines.First(l => l.Text == "Plan");
+Click(PagePoint(planLine.Bounds.Left + 8, 792 - (planLine.Bounds.Top + planLine.Bounds.Bottom) / 2));
+Pump();
+window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+Pump();
+var settings = doc.ItemSettings;
+Check(settings is { IsText: true } && ReferenceEquals(settings.Item, planLine)
+    && window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == settings.Hint && t.IsEffectivelyVisible),
+    "picking a line shows its settings in the properties panel");
+if (settings != null)
+{
+    settings.Bold = true;
+    settings.FontSize = 16;
+    settings.SetColorCommand.Execute("C62828");
+    Pump(600);
+    var planEdit = doc.Session.EditOf(planLine);
+    Check(planEdit is { Bold: true, Size: 16, Color: 0xC62828 } && settings.Bold && settings.FontSize == 16,
+        "bold, size and colour from the panel change the line");
+}
+
 Shot("18-edit-text");
 doc.SetToolCommand.Execute(EditorTool.Select);
 

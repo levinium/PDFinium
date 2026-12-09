@@ -126,4 +126,14 @@
     <Setter Property="BorderBrush" Value="#3C7BD9" />
     <Setter Property="BorderThickness" Value="1" />
   </Style>
+  <Style Selector="Button.swatch">
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Height" Value="20" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="BorderBrush" Value="{DynamicResource RibbonLine}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
 </Styles>

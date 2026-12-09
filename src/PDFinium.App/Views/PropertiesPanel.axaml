@@ -8,8 +8,94 @@
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="14,10,14,16">
       <!-- Nothing selected: what to do next. -->
-      <TextBlock Classes="hint" IsVisible="{Binding !HasSelection}"
+      <TextBlock Classes="hint" IsVisible="{Binding ShowsPropertiesHint}"
                  Text="Pick a field type on the Forms tab, then click the page to place it. Select a field to change it here." />
+
+      <!-- Something on the page picked with Edit. -->
+      <Border IsVisible="{Binding HasSelectedItem}">
+      <StackPanel DataContext="{Binding ItemSettings}" x:DataType="vm:PageItemSettings">
+        <TextBlock Classes="hint" Margin="0,6,0,0" Text="{Binding KindLabel}" />
+        <TextBlock Classes="hint" Margin="0,3,0,0" Text="{Binding Hint}" />
+        <WrapPanel Margin="0,8,0,0">
+          <Button Content="Replace picture…" IsVisible="{Binding IsPicture}" Margin="0,0,6,6"
+                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ReplacePictureCommand, FallbackValue={x:Null}}" />
+          <Button Content="Undo changes" Command="{Binding ResetCommand}" Margin="0,0,6,6" ToolTip.Tip="Put it back as the file has it" />
+          <Button Content="Delete" Margin="0,0,6,6"
+                  Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).DeleteItemCommand, FallbackValue={x:Null}}" />
+        </WrapPanel>
+
+        <StackPanel IsVisible="{Binding IsText}">
+          <TextBlock Classes="section" Text="Text" />
+          <Grid ColumnDefinitions="*,8,118">
+            <StackPanel>
+              <TextBlock Classes="label" Text="Font" />
+              <ComboBox ItemsSource="{x:Static v:Labels.Fonts}" SelectedItem="{Binding Family}" HorizontalAlignment="Stretch">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="f:FieldFont">
+                    <TextBlock Text="{Binding Converter={x:Static v:Labels.Font}}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Classes="label" Text="Size" />
+              <NumericUpDown Value="{Binding FontSize}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" />
+            </StackPanel>
+          </Grid>
+          <WrapPanel Margin="0,8,0,0">
+            <CheckBox Content="Bold" IsChecked="{Binding Bold}" Margin="0,0,16,0" />
+            <CheckBox Content="Italic" IsChecked="{Binding Italic}" />
+          </WrapPanel>
+          <TextBlock Classes="label" Text="Colour" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
+              <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
+              <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
+              <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
+              <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
+              <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding IsGraphic}">
+          <StackPanel IsVisible="{Binding HasFill}">
+            <TextBlock Classes="label" Text="Fill" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
+              <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
+              <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
+              <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
+              <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
+              <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel IsVisible="{Binding HasStroke}">
+            <TextBlock Classes="label" Text="Line colour" />
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Classes="swatch" Background="#000000" Command="{Binding SetStrokeCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
+              <Button Classes="swatch" Background="#666666" Command="{Binding SetStrokeCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
+              <Button Classes="swatch" Background="#1565C0" Command="{Binding SetStrokeCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
+              <Button Classes="swatch" Background="#C62828" Command="{Binding SetStrokeCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
+              <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetStrokeCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
+              <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetStrokeCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+            </StackPanel>
+            <TextBlock Classes="label" Text="Line thickness (points)" />
+            <NumericUpDown Value="{Binding StrokeWidth}" Minimum="0.1" Maximum="72" Increment="0.5" FormatString="0.##" Width="120" HorizontalAlignment="Left" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel IsVisible="{Binding CanTurn}">
+          <TextBlock Classes="section" Text="Arrange" />
+          <WrapPanel>
+            <Button Content="Rotate left" Command="{Binding TurnLeftCommand}" Margin="0,0,6,6" />
+            <Button Content="Rotate right" Command="{Binding TurnRightCommand}" Margin="0,0,6,6" />
+            <Button Content="Flip across" Command="{Binding FlipAcrossCommand}" Margin="0,0,6,6" />
+            <Button Content="Flip upside down" Command="{Binding FlipDownCommand}" Margin="0,0,6,6" />
+          </WrapPanel>
+        </StackPanel>
+
+      </StackPanel>
+      </Border>
 
       <!-- Several fields: the settings they share. "Mixed" where they differ. -->
       <Border IsVisible="{Binding HasMultipleSelected}">

@@ -122,9 +122,12 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
         }
 
         var box = line.Bounds;
-        if (edit.Text is { } text)
+        if (edit.Redraws)
         {
-            box = box with { Right = box.Left + Math.Max(4, FontMetrics.Measure(line.Family, text, line.Size)) };
+            var size = edit.Size ?? line.Size;
+            var k = size / line.Size;
+            var width = Math.Max(4, FontMetrics.Measure(edit.Family ?? line.Family, TextOf(line), size));
+            box = new PdfRect(box.Left, line.Y - (line.Y - box.Bottom) * k, box.Left + width, line.Y + (box.Top - line.Y) * k);
         }
 
         if (edit.Bounds is { } moved)
@@ -137,7 +140,7 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
     }
 
     /// <summary>Changes an item as one undo step.</summary>
-    public void Edit(PageItem item, Func<ItemEdit, ItemEdit> change, string description)
+    public void Edit(PageItem item, Func<ItemEdit, ItemEdit> change, string description, object? mergeKey = null)
     {
         var before = EditOf(item);
         var after = change(before);
@@ -166,8 +169,12 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
         }
 
         Set(after);
-        Undo.Push(new UndoStep(description, () => Set(before), () => Set(after)));
+        Undo.Push(new UndoStep(description, () => Set(before), () => Set(after), mergeKey));
     }
+
+    /// <summary>The standard font a line is drawn in once its words or font change.</summary>
+    public static string StandardFont(TextLine line, ItemEdit edit) =>
+        (line with { Family = edit.Family ?? line.Family, Bold = edit.Bold ?? line.Bold, Italic = edit.Italic ?? line.Italic }).StandardFont;
 
     /// <summary>Gives a line new words (its own words again take the edit away).</summary>
     public void EditText(TextLine line, string text) =>
@@ -192,12 +199,79 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
         if (item is TextLine line)
         {
             var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
-            return edit.Text is { } text
-                ? result with { Text = new NewText(text, line.StandardFont, line.Size, line.X + dx, line.Y + dy, line.Color) }
-                : result with { Transform = ObjectMatrix.Translate(dx, dy) };
+            return edit.Redraws
+                ? result with { Text = new NewText(TextOf(line), StandardFont(line, edit), edit.Size ?? line.Size, line.X + dx, line.Y + dy, edit.Color ?? line.Color) }
+                : result with { Transform = ObjectMatrix.Translate(dx, dy), Fill = edit.Color };
         }
 
-        return edit.Bounds is { } bounds ? result with { Transform = ObjectMatrix.Fit(item.Bounds, bounds) } : result;
+        var to = edit.Bounds ?? item.Bounds;
+        if (edit.Picture is { } picture)
+        {
+            return result with { Picture = NewPicture(picture, to) };
+        }
+
+        return result with
+        {
+            Transform = Placement(item.Bounds, to, edit.Turns, edit.FlipX, edit.FlipY),
+            Fill = item is PageGraphic { Fill: not null } ? edit.Color : null,
+            Stroke = item is PageGraphic { Stroke: not null } ? edit.Stroke : null,
+            StrokeWidth = item is PageGraphic { Stroke: not null } ? edit.StrokeWidth : null,
+        };
+    }
+
+    /// <summary>
+    /// Takes what is drawn in <paramref name="from"/> to <paramref name="to"/>: mirrored and
+    /// turned about its middle, then stretched to fit.
+    /// </summary>
+    public static ObjectMatrix Placement(PdfRect from, PdfRect to, int turns, bool flipX, bool flipY)
+    {
+        if (turns % 4 == 0 && !flipX && !flipY)
+        {
+            return ObjectMatrix.Fit(from, to);
+        }
+
+        var (w, h) = turns % 2 == 0 ? (from.Width, from.Height) : (from.Height, from.Width);
+        return ObjectMatrix.Translate(-(from.Left + from.Right) / 2, -(from.Bottom + from.Top) / 2)
+            .Then(ObjectMatrix.Scale(flipX ? -1 : 1, flipY ? -1 : 1))
+            .Then(ObjectMatrix.Turn(turns))
+            .Then(ObjectMatrix.Scale(w > 0.01 ? to.Width / w : 1, h > 0.01 ? to.Height / h : 1))
+            .Then(ObjectMatrix.Translate((to.Left + to.Right) / 2, (to.Bottom + to.Top) / 2));
+    }
+
+    private static NewPicture NewPicture(Annotations.ImageData image, PdfRect at)
+    {
+        if (image.Jpeg != null)
+        {
+            return new NewPicture(image.Width, image.Height, image.Jpeg, null, at);
+        }
+
+        var rgba = image.Rgba!;
+        var bgra = new byte[rgba.Length];
+        for (var i = 0; i + 3 < rgba.Length; i += 4)
+        {
+            (bgra[i], bgra[i + 1], bgra[i + 2], bgra[i + 3]) = (rgba[i + 2], rgba[i + 1], rgba[i], rgba[i + 3]);
+        }
+
+        return new NewPicture(image.Width, image.Height, null, bgra, at);
+    }
+
+    /// <summary>Turns a picture or graphic a quarter turn (anticlockwise for positive), keeping its middle.</summary>
+    public void Turn(PageItem item, int turns)
+    {
+        var b = BoundsOf(item);
+        var (cx, cy) = ((b.Left + b.Right) / 2, (b.Bottom + b.Top) / 2);
+        var turned = turns % 2 == 0 ? b : new PdfRect(cx - b.Height / 2, cy - b.Width / 2, cx + b.Height / 2, cy + b.Width / 2);
+        Edit(item, e => e with { Turns = ((e.Turns + turns) % 4 + 4) % 4, Bounds = turned }, "Rotate");
+    }
+
+    /// <summary>Puts a different picture in a picture's place, as large as fits with its own proportions.</summary>
+    public void ReplacePicture(PagePicture item, Annotations.ImageData image)
+    {
+        var b = BoundsOf(item);
+        var k = Math.Min(b.Width / image.Width, b.Height / image.Height);
+        var (w, h) = (image.Width * k, image.Height * k);
+        var (cx, cy) = ((b.Left + b.Right) / 2, (b.Bottom + b.Top) / 2);
+        Edit(item, e => e with { Picture = image, Turns = 0, FlipX = false, FlipY = false, Bounds = new PdfRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2) }, "Replace picture");
     }
 
     /// <summary>Redraws the pages from the file with the edits made.</summary>
