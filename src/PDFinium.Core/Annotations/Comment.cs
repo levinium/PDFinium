@@ -12,6 +12,9 @@ public enum CommentKind
     Highlight,
     Underline,
     StrikeOut,
+
+    /// <summary>Typed text placed on the page (a FreeText annotation, Acrobat's "Add Text").</summary>
+    TextBox,
 }
 
 /// <summary>
@@ -48,7 +51,15 @@ public sealed class Comment : INotifyPropertyChanged
 
     public CommentKind Kind { get; init; } = CommentKind.Note;
 
-    public bool IsMarkup => Kind != CommentKind.Note;
+    /// <summary>Highlight, underline or strike-through: marks on text already on the page.</summary>
+    public bool IsMarkup => Kind is CommentKind.Highlight or CommentKind.Underline or CommentKind.StrikeOut;
+
+    public bool IsTextBox => Kind == CommentKind.TextBox;
+
+    private double _fontSize = 12;
+
+    /// <summary>A text box's font size in points.</summary>
+    public double FontSize { get => _fontSize; set => Set(ref _fontSize, Math.Clamp(value, 4, 144)); }
 
     /// <summary>For marked-up text: one rectangle per line, in PDF user space. <see cref="Rect"/> bounds them.</summary>
     public IReadOnlyList<PdfRect> Quads { get; init; } = [];
@@ -75,6 +86,7 @@ public sealed class Comment : INotifyPropertyChanged
         CommentKind.Highlight => 0xFFE14D,
         CommentKind.Underline => 0x1565C0,
         CommentKind.StrikeOut => 0xC62828,
+        CommentKind.TextBox => 0x000000,
         _ => DefaultColor,
     };
 
@@ -117,7 +129,7 @@ public sealed class Comment : INotifyPropertyChanged
     /// <summary>Marked done (Acrobat's "Completed" review state). Only notes are resolved, not replies.</summary>
     public bool Resolved { get => _resolved; set => Set(ref _resolved, value); }
 
-    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved);
+    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -151,4 +163,4 @@ public sealed class Comment : INotifyPropertyChanged
 }
 
 /// <summary>The parts of a comment PDFinium edits, compared to decide whether it changed.</summary>
-internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved);
+internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize);

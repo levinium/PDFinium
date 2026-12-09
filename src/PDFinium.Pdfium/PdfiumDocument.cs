@@ -432,7 +432,7 @@ public sealed class PdfiumDocument : IAsyncDisposable
             var subtype = Native.FPDFAnnot_GetSubtype(annot);
             Native.FPDFPage_CloseAnnot(annot);
             if (subtype is Native.FPDF_ANNOT_WIDGET or Native.FPDF_ANNOT_TEXT or Native.FPDF_ANNOT_POPUP
-                or Native.FPDF_ANNOT_HIGHLIGHT or Native.FPDF_ANNOT_UNDERLINE or Native.FPDF_ANNOT_STRIKEOUT)
+                or Native.FPDF_ANNOT_HIGHLIGHT or Native.FPDF_ANNOT_UNDERLINE or Native.FPDF_ANNOT_STRIKEOUT or Native.FPDF_ANNOT_FREETEXT)
             {
                 Native.FPDFPage_RemoveAnnot(page, i);
             }

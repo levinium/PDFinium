@@ -25,6 +25,9 @@ macOS Preview. If you can use Word, you can use PDFinium.
   underline or strike it through. Reply to any of them, mark them resolved, and drag notes
   around. They are standard PDF comments, so Acrobat, Edge, Chrome and Preview show
   them, and comments made in those apps show up here.
+- **Add text anywhere**: the Text tool on the Comment tab types onto the page, for forms
+  that have no fields. Pick its size and colour, drag its right edge to set the width, and
+  double-click it to change the words.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment

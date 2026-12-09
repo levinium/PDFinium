@@ -39,12 +39,26 @@ public sealed partial class CommentThread : ObservableObject
         CommentKind.Highlight => "Highlight",
         CommentKind.Underline => "Underline",
         CommentKind.StrikeOut => "Strikethrough",
+        CommentKind.TextBox => "Text on the page",
         _ => "",
     };
 
     public bool IsMarkup => Note.IsMarkup;
 
-    public string Placeholder => Note.IsMarkup ? "Add a comment (optional)" : "Write a comment";
+    public string Placeholder => Note.IsMarkup ? "Add a comment (optional)" : Note.IsTextBox ? "Type the text" : "Write a comment";
+
+    public bool IsTextBox => Note.IsTextBox;
+
+    /// <summary>Sizes offered for a text box.</summary>
+    public static IReadOnlyList<double> FontSizes { get; } = [8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48];
+
+    /// <summary>Sets a text box's colour from a hex RRGGBB string.</summary>
+    [RelayCommand]
+    private void SetColor(string rgb)
+    {
+        Note.Color = Convert.ToUInt32(rgb, 16);
+        _owner.TextBoxColor = Note.Color;
+    }
 
     public bool IsSelected => ReferenceEquals(_owner.SelectedComment, Note);
 
@@ -220,6 +234,34 @@ public sealed partial class DocumentViewModel
     }
 
     /// <summary>Places a note with its top-left corner at <paramref name="x"/>, <paramref name="y"/> (user space).</summary>
+    /// <summary>The size and colour the next text box gets: whatever was used last.</summary>
+    public double TextBoxSize { get; set; } = TextBoxLayout.DefaultSize;
+
+    public uint TextBoxColor { get; set; }
+
+    /// <summary>A text box to type into at a point, not yet on the page: <see cref="AddTextBox"/> adds it once it has text.</summary>
+    public Comment NewTextBox(int pageIndex, double left, double top, double pageRight)
+    {
+        var width = Math.Max(24, Math.Min(TextBoxLayout.DefaultWidth, pageRight - left));
+        var height = 2 * TextBoxLayout.Inset + TextBoxSize * TextBoxLayout.LineSpacing;
+        return new Comment
+        {
+            Kind = CommentKind.TextBox,
+            PageIndex = pageIndex,
+            Rect = new PdfRect(left, top - height, left + width, top),
+            FontSize = TextBoxSize,
+            Color = TextBoxColor,
+            Author = AuthorSource(),
+        };
+    }
+
+    public void AddTextBox(Comment box)
+    {
+        TextBoxSize = box.FontSize;
+        Session.Comments.Add(box);
+        SelectComment(box);
+    }
+
     public Comment AddComment(int pageIndex, double x, double y)
     {
         var note = new Comment

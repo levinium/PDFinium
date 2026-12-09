@@ -1,4 +1,5 @@
 using System.Globalization;
+using PDFinium.Core.Forms;
 using PDFinium.Core.Pdf;
 using UglyToad.PdfPig.Tokens;
 
@@ -140,6 +141,7 @@ public static class CommentReader
         "Highlight" => CommentKind.Highlight,
         "Underline" => CommentKind.Underline,
         "StrikeOut" => CommentKind.StrikeOut,
+        "FreeText" => CommentKind.TextBox,
         _ => null,
     };
 
@@ -161,14 +163,18 @@ public static class CommentReader
     private static Comment Build(PdfSource source, DictionaryToken dict, int page, long number, Comment? parent, CommentKind kind)
     {
         var rect = source.Rect(source.Get<ArrayToken>(dict, "Rect")) ?? new Pdfium.PdfRect(0, 0, 20, 20);
-        var quads = kind == CommentKind.Note ? [] : Quads(source, dict);
-        if (kind != CommentKind.Note && quads.Count == 0)
+        var markup = kind is CommentKind.Highlight or CommentKind.Underline or CommentKind.StrikeOut;
+        var quads = markup ? Quads(source, dict) : [];
+        if (markup && quads.Count == 0)
         {
             quads.Add(rect);
         }
 
+        var da = Text(source, dict, "DA");
+        var (_, size) = FormReader.ParseDa(da);
         return new Comment
         {
+            FontSize = size > 0 ? size : TextBoxLayout.DefaultSize,
             Kind = kind,
             Quads = quads,
             InReplyTo = parent,
@@ -177,7 +183,8 @@ public static class CommentReader
             Rect = rect,
             Text = Text(source, dict, "Contents") ?? "",
             Author = Text(source, dict, "T") ?? "",
-            Color = ColorOf(source.Get<ArrayToken>(dict, "C"), Comment.DefaultColorFor(kind)),
+            // A text box's colour is its text's, in /DA; /C would be its border.
+            Color = kind == CommentKind.TextBox ? TextColor(da) : ColorOf(source.Get<ArrayToken>(dict, "C"), Comment.DefaultColorFor(kind)),
             Modified = ParseDate(Text(source, dict, "M")) ?? ParseDate(Text(source, dict, "CreationDate")) ?? DateTimeOffset.MinValue,
         };
     }
@@ -193,6 +200,29 @@ public static class CommentReader
             HexToken h => h.Data,
             _ => null,
         } : null;
+
+    /// <summary>The fill colour a /DA string sets ("r g b rg" or "g g"), black if none.</summary>
+    private static uint TextColor(string? da)
+    {
+        var parts = (da ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        double V(int i) => double.TryParse(parts[i], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? Math.Clamp(v, 0, 1) : 0;
+        uint B(double v) => (uint)Math.Round(v * 255);
+        for (var i = parts.Length - 1; i >= 0; i--)
+        {
+            if (parts[i] == "rg" && i >= 3)
+            {
+                return B(V(i - 3)) << 16 | B(V(i - 2)) << 8 | B(V(i - 1));
+            }
+
+            if (parts[i] == "g" && i >= 1)
+            {
+                var g = B(V(i - 1));
+                return g << 16 | g << 8 | g;
+            }
+        }
+
+        return 0;
+    }
 
     private static uint ColorOf(ArrayToken? c, uint fallback)
     {

@@ -26,6 +26,9 @@ public enum EditorTool
     /// <summary>A sticky-note comment: click the page to place it.</summary>
     Note,
 
+    /// <summary>Typed text on the page: click where it goes, then type.</summary>
+    AddText,
+
     /// <summary>Drag across text to mark it up. These tools stay on until Esc or another tool.</summary>
     Highlight,
     Underline,

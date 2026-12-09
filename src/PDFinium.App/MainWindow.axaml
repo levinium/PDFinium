@@ -332,6 +332,11 @@
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Note}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="CommentAdd" FontSize="24" /><TextBlock Text="Note" /></StackPanel>
                     </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Add text: click where it goes on the page, then type. Double-click it later to change it."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=AddText, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.AddText}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextAdd" FontSize="24" /><TextBlock Text="Text" /></StackPanel>
+                    </ToggleButton>
                     <ToggleButton Classes="rb big" ToolTip.Tip="Highlight: drag across text to highlight it. Stays on until Esc."
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Highlight, FallbackValue=False}"
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Highlight}">

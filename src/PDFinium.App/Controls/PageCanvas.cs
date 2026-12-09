@@ -81,7 +81,7 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText }
     private Drag _drag;
     private Point _dragStart;
     private int _dragPage;
@@ -132,7 +132,7 @@ public sealed class PageCanvas : Control
 
     private Cursor ToolCursor() => Document switch
     {
-        { IsMarkupTool: true } => new Cursor(StandardCursorType.Ibeam),
+        { IsMarkupTool: true } or { Tool: EditorTool.AddText } => new Cursor(StandardCursorType.Ibeam),
         { IsPlacing: true } => new Cursor(StandardCursorType.Cross),
         { Tool: EditorTool.Hand } => new Cursor(StandardCursorType.Hand),
         _ => Cursor.Default,
@@ -309,6 +309,14 @@ public sealed class PageCanvas : Control
         if (_editor != null && _editing != null && PageRect(_editing.PageIndex) != null)
         {
             _editor.Arrange(FieldViewRect(_editing));
+        }
+
+        if (_boxEditor != null && _boxDraft is { } draft && PageRect(draft.PageIndex) != null)
+        {
+            var s = Scale;
+            var corner = ToView(draft.PageIndex, new PdfRect(draft.Rect.Left, draft.Rect.Top, draft.Rect.Left, draft.Rect.Top)).TopLeft;
+            var bounds = TextBoxLayout.Bounds(draft);
+            _boxEditor.Arrange(new Rect(corner, new Size((bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom + draft.FontSize * TextBoxLayout.LineSpacing) * s)));
         }
 
         return finalSize;
@@ -500,6 +508,7 @@ public sealed class PageCanvas : Control
         }
 
         DrawMarkups(context, doc, visible);
+        DrawTextBoxes(context, doc, visible);
         foreach (var line in _textLines)
         {
             context.FillRectangle(TextSelectionFill, ToView(_dragPage, line));
@@ -542,6 +551,167 @@ public sealed class PageCanvas : Control
 
     private IEnumerable<Comment> Markups() =>
         Document!.Session.Comments.Where(c => c.IsMarkup && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    private IEnumerable<Comment> TextBoxes() =>
+        Document!.Session.Comments.Where(c => c.IsTextBox && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    /// <summary>The selected text box whose right edge is under the pointer: dragging it sets the width the text wraps to.</summary>
+    private Comment? TextBoxEdgeAt(Point p)
+    {
+        if (Document?.SelectedComment is not { IsTextBox: true } c || ReferenceEquals(c, _boxTarget) || c.PageIndex >= _pageTops.Length
+            || Pages[c.PageIndex].Geometry.Rotate != 0)
+        {
+            return null;
+        }
+
+        var r = ToView(c.PageIndex, TextBoxLayout.Bounds(c));
+        return Math.Abs(p.X - r.Right) <= 5 && p.Y >= r.Top - 2 && p.Y <= r.Bottom + 2 ? c : null;
+    }
+
+    private Comment? TextBoxAt(Point p) =>
+        TextBoxes().LastOrDefault(c => !ReferenceEquals(c, _boxTarget) && ToView(c.PageIndex, TextBoxLayout.Bounds(c)).Inflate(2).Contains(p));
+
+    /// <summary>
+    /// Where a text box's first line starts on screen and which way its text runs: the top-left
+    /// corner of the box as the page is stored, turned with the page.
+    /// </summary>
+    private Matrix BoxTransform(Comment c)
+    {
+        var corner = ToView(c.PageIndex, new PdfRect(c.Rect.Left, c.Rect.Top, c.Rect.Left, c.Rect.Top)).TopLeft;
+        var angle = Pages[c.PageIndex].Geometry.Rotate * Math.PI / 180;
+        return Matrix.CreateRotation(angle) * Matrix.CreateTranslation(corner);
+    }
+
+    private static readonly Typeface Helvetica = new(FontFamilyFor(FieldFont.Helvetica));
+
+    /// <summary>Text boxes, line by line as <see cref="TextBoxLayout"/> sets them, so the screen matches the saved file.</summary>
+    private void DrawTextBoxes(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        var s = Scale;
+        var (ascent, _) = PDFinium.Core.Forms.FontMetrics.Vertical(FieldFont.Helvetica);
+        foreach (var c in TextBoxes().Where(c => visible.Contains(c.PageIndex) && !ReferenceEquals(c, _boxTarget)))
+        {
+            var bounds = TextBoxLayout.Bounds(c);
+            var brush = new SolidColorBrush(Color.FromRgb((byte)(c.Color >> 16), (byte)(c.Color >> 8), (byte)c.Color));
+            using (context.PushTransform(BoxTransform(c)))
+            using (context.PushOpacity(c.Resolved ? 0.5 : 1))
+            {
+                var y = TextBoxLayout.Inset + c.FontSize * ascent;
+                foreach (var line in TextBoxLayout.Lines(c))
+                {
+                    var text = Text(line, c.FontSize * s, brush, Helvetica);
+                    context.DrawText(text, new Point(TextBoxLayout.Inset * s, y * s - text.Baseline));
+                    y += c.FontSize * TextBoxLayout.LineSpacing;
+                }
+
+                if (ReferenceEquals(doc.SelectedComment, c))
+                {
+                    var outline = new Rect(0, 0, (bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom) * s).Inflate(1);
+                    context.DrawRectangle(null, MarkupSelectedPen, outline);
+
+                    // The grip on the right edge for setting the width.
+                    context.DrawRectangle(Brushes.White, new Pen(MarkupSelectedPen.Brush, 1), new Rect(outline.Right - 3, outline.Center.Y - 6, 6, 12), 2, 2);
+                }
+            }
+        }
+    }
+
+    // Typing into a text box: the box on the page (null while it is new), and the copy being typed into.
+    private Comment? _boxTarget;
+    private Comment? _boxDraft;
+    private TextBox? _boxEditor;
+
+    /// <summary>Opens the inline editor on a text box, or on a new one (not on the page until it has text).</summary>
+    private void OpenBoxEditor(DocumentViewModel doc, Comment? existing, Comment draft)
+    {
+        CloseEditor(commit: true);
+        var s = Scale;
+        _boxTarget = existing;
+        _boxDraft = draft;
+        var color = Color.FromRgb((byte)(draft.Color >> 16), (byte)(draft.Color >> 8), (byte)draft.Color);
+        var box = new TextBox
+        {
+            Text = draft.Text,
+            FontFamily = FontFamilyFor(FieldFont.Helvetica),
+            FontSize = draft.FontSize * s,
+            LineHeight = draft.FontSize * TextBoxLayout.LineSpacing * s,
+            Foreground = new SolidColorBrush(color),
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Padding = new Thickness(Math.Max(0, TextBoxLayout.Inset * s - 1)),
+            BorderThickness = new Thickness(1),
+            MinHeight = 0,
+            MinWidth = 0,
+            RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute),
+            RenderTransform = new RotateTransform(Pages[draft.PageIndex].Geometry.Rotate),
+            Classes = { "ontext" },
+        };
+        box.TextChanged += (_, _) =>
+        {
+            draft.Text = box.Text ?? "";
+            InvalidateArrange();
+        };
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                CloseBoxEditor(commit: false);
+                Focus();
+                e.Handled = true;
+            }
+        };
+        box.LostFocus += (_, _) => { if (_boxEditor == box) CloseBoxEditor(commit: true); };
+        _boxEditor = box;
+        if (existing != null)
+        {
+            doc.SelectComment(existing);
+        }
+
+        VisualChildren.Add(box);
+        LogicalChildren.Add(box);
+        InvalidateArrange();
+        InvalidateVisual();
+        Dispatcher.UIThread.Post(() =>
+        {
+            box.Focus();
+            box.CaretIndex = box.Text?.Length ?? 0;
+        }, DispatcherPriority.Input);
+    }
+
+    /// <summary>Puts what was typed on the page: a new box with text is added, an emptied one is deleted.</summary>
+    private void CloseBoxEditor(bool commit)
+    {
+        if (_boxEditor is not { } editor || _boxDraft is not { } draft || Document is not { } doc)
+        {
+            return;
+        }
+
+        var target = _boxTarget;
+        _boxEditor = null;
+        _boxDraft = null;
+        _boxTarget = null;
+        VisualChildren.Remove(editor);
+        LogicalChildren.Remove(editor);
+        if (commit)
+        {
+            var text = draft.Text.TrimEnd();
+            if (target == null && text.Length > 0)
+            {
+                draft.Text = text;
+                doc.AddTextBox(draft);
+            }
+            else if (target != null && text.Length == 0)
+            {
+                doc.DeleteComment(target);
+            }
+            else if (target != null && target.Text != text)
+            {
+                target.Text = text;
+            }
+        }
+
+        InvalidateVisual();
+    }
 
     private Comment? MarkupAt(Point p) => Markups().LastOrDefault(c => c.Quads.Any(q => ToView(c.PageIndex, q).Inflate(1).Contains(p)));
 
@@ -1026,6 +1196,13 @@ public sealed class PageCanvas : Control
         _dragMoved = false;
         _guides.Clear();
 
+        if (doc.Tool == EditorTool.AddText && TextBoxAt(p) is { } typed)
+        {
+            OpenBoxEditor(doc, typed, CopyForEditing(typed));
+            e.Handled = true;
+            return;
+        }
+
         if (doc.IsMarkupTool)
         {
             _dragPage = PageAt(p);
@@ -1069,6 +1246,39 @@ public sealed class PageCanvas : Control
             _movingNote = note;
             _noteStart = note.Rect;
             _dragGroup = doc.Session.Undo.Group("Move comment");
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            InvalidateVisual();
+            return;
+        }
+
+        if (TextBoxEdgeAt(p) is { } widening)
+        {
+            _drag = Drag.WidenText;
+            _dragPage = widening.PageIndex;
+            _movingNote = widening;
+            _noteStart = widening.Rect;
+            _dragGroup = doc.Session.Undo.Group("Resize text");
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (TextBoxAt(p) is { } textBox && !additive)
+        {
+            doc.SelectComment(textBox);
+            if (e.ClickCount == 2)
+            {
+                OpenBoxEditor(doc, textBox, CopyForEditing(textBox));
+                e.Handled = true;
+                return;
+            }
+
+            _drag = Drag.MoveNote;
+            _dragPage = textBox.PageIndex;
+            _movingNote = textBox;
+            _noteStart = textBox.Rect;
+            _dragGroup = doc.Session.Undo.Group("Move text");
             e.Pointer.Capture(this);
             e.Handled = true;
             InvalidateVisual();
@@ -1226,17 +1436,33 @@ public sealed class PageCanvas : Control
             case Drag.SelectText:
                 SelectText(doc, p);
                 break;
+            case Drag.WidenText when _movingNote is { } widened:
+                var pageRight = ToUser(_dragPage, PageRect(_dragPage)!.Value).Right;
+                var right = Math.Clamp(_noteStart.Right + (p.X - _dragStart.X) / Scale, _noteStart.Left + 24, pageRight);
+                widened.Rect = new PdfRect(_noteStart.Left, _noteStart.Bottom, right, _noteStart.Top);
+                break;
             case Drag.MoveNote when _movingNote is { } moving:
                 var bounds = PageRect(_dragPage)!.Value;
                 var start = ToView(_dragPage, _noteStart);
-                var x = Math.Clamp(start.X + p.X - _dragStart.X, bounds.Left, bounds.Right - NoteIcon);
-                var y = Math.Clamp(start.Y + p.Y - _dragStart.Y, bounds.Top, bounds.Bottom - NoteIcon);
+                var extent = moving.IsTextBox ? ToView(_dragPage, TextBoxLayout.Bounds(moving)).Size : new Size(NoteIcon, NoteIcon);
+                var x = Math.Clamp(start.X + p.X - _dragStart.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - extent.Width));
+                var y = Math.Clamp(start.Y + p.Y - _dragStart.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - extent.Height));
                 moving.Rect = ToUser(_dragPage, new Rect(x, y, start.Width, start.Height));
                 break;
         }
 
         InvalidateVisual();
     }
+
+    private static Comment CopyForEditing(Comment c) => new()
+    {
+        Kind = CommentKind.TextBox,
+        PageIndex = c.PageIndex,
+        Rect = c.Rect,
+        FontSize = c.FontSize,
+        Color = c.Color,
+        Text = c.Text,
+    };
 
     /// <summary>Picks the text between where the drag began and the pointer, line by line.</summary>
     private void SelectText(DocumentViewModel doc, Point p)
@@ -1288,7 +1514,8 @@ public sealed class PageCanvas : Control
         }
         else
         {
-            Cursor = NoteAt(p) != null || FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
+            Cursor = TextBoxEdgeAt(p) != null ? new Cursor(StandardCursorType.SizeWestEast)
+                : NoteAt(p) != null || TextBoxAt(p) != null || FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
         }
     }
 
@@ -1362,6 +1589,19 @@ public sealed class PageCanvas : Control
     private void PlaceField(DocumentViewModel doc, bool keepTool)
     {
         var page = PageRect(_dragPage)!.Value;
+        if (doc.Tool == EditorTool.AddText)
+        {
+            var corner = ToUser(_dragPage, new Rect(Clamp(_dragStart, page), new Size(0, 0)));
+            var draft = doc.NewTextBox(_dragPage, corner.Left, corner.Top, ToUser(_dragPage, page).Right);
+            if (!keepTool)
+            {
+                doc.Tool = EditorTool.Select;
+            }
+
+            OpenBoxEditor(doc, null, draft);
+            return;
+        }
+
         if (doc.Tool == EditorTool.Note)
         {
             var size = DocumentViewModel.NoteSize * Scale;
@@ -1875,6 +2115,7 @@ public sealed class PageCanvas : Control
 
     private void CloseEditor(bool commit)
     {
+        CloseBoxEditor(commit);
         var editor = _editor;
         var field = _editing;
         if (editor == null || field == null)

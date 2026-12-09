@@ -7,6 +7,14 @@
              x:Class="PDFinium.App.Views.CommentsPanel"
              x:DataType="vm:DocumentViewModel">
   <UserControl.Styles>
+    <Style Selector="Button.swatch">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
     <Style Selector="Border.card">
       <Setter Property="Background" Value="{DynamicResource RibbonTabsBg}" />
       <Setter Property="BorderBrush" Value="{DynamicResource RibbonLine}" />
@@ -85,7 +93,15 @@
                       <TextBlock FontStyle="Italic" TextWrapping="Wrap" MaxLines="4" TextTrimming="CharacterEllipsis" Text="{Binding Note.Quote}" />
                     </Border>
                   </StackPanel>
+                  <TextBlock IsVisible="{Binding IsTextBox}" Margin="0,6,0,0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Subtle}" Text="{Binding KindLabel}" />
                   <TextBox x:Name="NoteText" Classes="comment" Text="{Binding Note.Text}" PlaceholderText="{Binding Placeholder}" />
+                  <!-- A text box's size and colour. -->
+                  <StackPanel IsVisible="{Binding IsTextBox}" Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
+                    <ComboBox x:Name="TextSize" Width="72" ItemsSource="{x:Static vm:CommentThread.FontSizes}" SelectedItem="{Binding Note.FontSize}" ToolTip.Tip="Text size" />
+                    <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
+                    <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
+                    <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
+                  </StackPanel>
 
                   <!-- Replies. -->
                   <ItemsControl ItemsSource="{Binding Replies}" Margin="12,4,0,0">

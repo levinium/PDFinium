@@ -191,6 +191,7 @@ internal static partial class Native
     public const int FPDFBitmap_BGRA = 4;
     public const int FPDF_ANNOT_TEXT = 1;
     public const int FPDF_ANNOT_POPUP = 16;
+    public const int FPDF_ANNOT_FREETEXT = 3;
     public const int FPDF_ANNOT_HIGHLIGHT = 9;
     public const int FPDF_ANNOT_UNDERLINE = 10;
     public const int FPDF_ANNOT_STRIKEOUT = 12;

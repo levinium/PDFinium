@@ -122,6 +122,17 @@ void Click(Point p, RawInputModifiers mods = RawInputModifiers.None)
     Pump(150);
 }
 
+// Two clicks in quick succession at one spot: Avalonia counts the second as ClickCount 2.
+void DoubleClick(Point p)
+{
+    window.MouseMove(p);
+    window.MouseDown(p, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+    window.MouseUp(p, MouseButton.Left);
+    window.MouseDown(p, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+    window.MouseUp(p, MouseButton.Left);
+    Pump(150);
+}
+
 void DragTo(Point from, Point to)
 {
     window.MouseMove(from);
@@ -517,6 +528,55 @@ doc.SelectComment(null);
 Click(PagePoint((titleFirst.Left + titleLast.Right) / 2, titleMiddle));
 Check(ReferenceEquals(doc.SelectedComment, highlight) && doc.Threads.Any(t => t.Note == highlight && t.KindLabel == "Highlight"), "clicking a highlight selects its card");
 
+// Text on the page: click with the Text tool, type, click away; double-click to change it.
+doc.SetToolCommand.Execute(EditorTool.AddText);
+Click(PagePoint(340, 120));
+Pump();
+window.KeyTextInput("Signed in person, see attached");
+Pump();
+Check(doc.Session.Comments.All(c => !c.IsTextBox) && doc.Tool == EditorTool.Select, "a text box is not on the page until it is finished");
+Shot("14-typing-text");
+Click(PagePoint(450, 330));
+Pump();
+var typed = doc.Session.Comments.FirstOrDefault(c => c.IsTextBox);
+Check(typed is { Text: "Signed in person, see attached", FontSize: 12 } && Math.Abs(typed.Rect.Left - 340) < 1.5,
+    $"clicking away puts the text on the page where it was clicked ({typed?.Text})");
+DoubleClick(PagePoint(350, 126));
+Pump();
+window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.End, null);
+window.KeyTextInput(" today");
+Click(PagePoint(450, 330));
+Pump();
+Check(typed?.Text == "Signed in person, see attached today", "double-clicking the text edits it in place");
+if (typed?.Text == "Signed in person, see attached today")
+{
+    doc.Session.Undo.Undo();
+}
+
+Check(typed?.Text == "Signed in person, see attached", "the edit undoes as one step");
+var typedThread = doc.Threads.FirstOrDefault(t => t.Note == typed);
+typedThread?.SetColorCommand.Execute("1565C0");
+if (typed != null)
+{
+    typed.FontSize = 16;
+}
+
+Pump();
+if (typed != null)
+{
+    doc.SelectComment(typed);
+    Pump();
+    var edge = TextBoxLayout.Bounds(typed);
+    var middle = (edge.Top + edge.Bottom) / 2;
+    var widthBefore = typed.Rect.Right - typed.Rect.Left;
+    var linesBefore = TextBoxLayout.Lines(typed).Count;
+    DragTo(PagePoint(edge.Right, 792 - middle), PagePoint(edge.Right + 120, 792 - middle));
+    Check(typed.Rect.Right - typed.Rect.Left > widthBefore + 50 && TextBoxLayout.Lines(typed).Count < linesBefore,
+        $"dragging the right edge widens the text box and rewraps it ({widthBefore:0} to {typed.Rect.Right - typed.Rect.Left:0}pt)");
+}
+
+Shot("15-text");
+
 var commented = Path.Combine(work, "Commented.pdf");
 WaitTask(doc.Session.SaveAsync(commented));
 var reread = Wait(PDFinium.Core.DocumentSession.OpenAsync(commented));
@@ -524,6 +584,7 @@ var readNote = reread.Comments.FirstOrDefault(c => c.Text == "Please check the t
 Check(readNote is { Resolved: true } && reread.Comments.Any(c => ReferenceEquals(c.InReplyTo, readNote) && c.Text == "Done, they add up"),
     "the saved file has the comment, its reply and its resolved state");
 Check(reread.Comments.Any(c => c.Kind == CommentKind.Highlight && c.Quads.Count == 1), "and the highlight");
+Check(reread.Comments.Any(c => c is { IsTextBox: true, Text: "Signed in person, see attached", FontSize: 16, Color: 0x1565C0 }), "and the text, with its size and colour");
 WaitTask(reread.DisposeAsync().AsTask());
 ribbon.SelectedIndex = 2;
 Pump();

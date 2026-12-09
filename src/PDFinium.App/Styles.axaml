@@ -115,4 +115,15 @@
     <Setter Property="Foreground" Value="{DynamicResource Subtle}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
+  <!-- Typing text onto a page: see-through, with a thin outline showing the box. -->
+  <Style Selector="TextBox.ontext">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="#3C7BD9" />
+    <Setter Property="CornerRadius" Value="0" />
+  </Style>
+  <Style Selector="TextBox.ontext:pointerover /template/ Border#PART_BorderElement, TextBox.ontext:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="#3C7BD9" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
 </Styles>

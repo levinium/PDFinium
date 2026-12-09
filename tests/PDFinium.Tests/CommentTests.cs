@@ -146,6 +146,62 @@ public class CommentTests
         }
     }
 
+    [Fact]
+    public async Task Text_boxes_survive_saving_and_editing()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                doc.Comments.Add(new Comment
+                {
+                    Kind = CommentKind.TextBox,
+                    Rect = new PdfRect(100, 600, 220, 620),
+                    Text = "Approved by the board (see minutes)",
+                    FontSize = 14,
+                    Color = 0x1565C0,
+                });
+                await doc.SaveAsync();
+            }
+
+            var annot = Assert.Single(PageAnnots(path, 0));
+            Assert.Equal("FreeText", ((NameToken)annot.Data["Subtype"]).Data);
+            Assert.Equal("/Helv 14 Tf 0.082 0.396 0.753 rg", ((StringToken)annot.Data["DA"]).Data);
+            Assert.True(annot.Data.ContainsKey("AP"));
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var box = Assert.Single(doc.Comments);
+                Assert.Equal(CommentKind.TextBox, box.Kind);
+                Assert.Equal("Approved by the board (see minutes)", box.Text);
+                Assert.Equal(14, box.FontSize);
+                Assert.Equal(0x1565C0u, box.Color);
+                Assert.Equal(100, box.Rect.Left);
+                Assert.Equal(620, box.Rect.Top);
+
+                // Wrapped to its 120pt width: three lines, so the saved box is three lines tall.
+                Assert.Equal(["Approved by the", "board (see", "minutes)"], TextBoxLayout.Lines(box));
+                Assert.Equal(2 * TextBoxLayout.Inset + 3 * 14 * TextBoxLayout.LineSpacing, box.Rect.Top - box.Rect.Bottom, 3);
+
+                box.Text = "Approved";
+                box.FontSize = 10;
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var box = Assert.Single(doc.Comments);
+                Assert.Equal("Approved", box.Text);
+                Assert.Equal(10, box.FontSize);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private static PageChar Ch(char c, double left, double bottom, double width = 6, double height = 10) =>
         new(c, new PdfRect(left, bottom, left + width, bottom + height), 10, false);
 

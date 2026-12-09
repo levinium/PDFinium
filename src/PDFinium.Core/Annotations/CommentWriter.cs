@@ -90,6 +90,11 @@ public static class CommentWriter
                         dict["AP"] = new PdfDict().Set("N", writer.Add(MarkupAppearance(c)));
                     }
 
+                    if (c.IsTextBox)
+                    {
+                        TextBoxEntries(dict, c, writer);
+                    }
+
                     if (record.PageIndex != c.PageIndex)
                     {
                         edits.Remove.Add(reference.Number);
@@ -107,6 +112,29 @@ public static class CommentWriter
                     edits.Append(c.PageIndex, writer.Add(State(c, reference, pageRef, now)));
                 }
 
+                continue;
+            }
+
+            if (c.IsTextBox && !c.IsReply)
+            {
+                var box = new PdfDict()
+                    .Name("Type", "Annot")
+                    .Name("Subtype", "FreeText")
+                    .Name("IT", "FreeTextTypeWriter")
+                    .Set("NM", new PdfTextString(Guid.NewGuid().ToString()))
+                    .Set("CreationDate", new PdfTextString(CommentReader.FormatDate(c.Modified)))
+                    .Set("F", PdfNumber.Int(4))
+                    .Set("P", pageRef)
+                    .Set("BS", new PdfDict().Set("W", PdfNumber.Int(0)));
+                Fill(box, c, now);
+                TextBoxEntries(box, c, writer);
+                edits.Append(c.PageIndex, reference);
+                if (c.Resolved)
+                {
+                    edits.Append(c.PageIndex, writer.Add(State(c, reference, pageRef, now)));
+                }
+
+                writer.Set(reference, box);
                 continue;
             }
 
@@ -187,6 +215,17 @@ public static class CommentWriter
         {
             edits.Remove.Add(state.Number);
         }
+    }
+
+    /// <summary>What a text box needs beyond any comment: its size from its text, how it looks, and its font.</summary>
+    private static void TextBoxEntries(PdfDict dict, Comment c, IncrementalWriter writer)
+    {
+        var b = TextBoxLayout.Bounds(c);
+        dict["Rect"] = PdfArray.Numbers(b.Left, b.Bottom, b.Right, b.Top);
+        dict["DA"] = new PdfTextString(TextBoxLayout.DefaultAppearance(c));
+        dict["C"] = null; // No border colour: the text carries the colour.
+        dict["RC"] = null;
+        dict["AP"] = new PdfDict().Set("N", writer.Add(TextBoxLayout.Appearance(c)));
     }
 
     private static PdfArray Bounds(IReadOnlyList<Pdfium.PdfRect> quads) => PdfArray.Numbers(
