@@ -10,6 +10,14 @@ namespace PDFinium.Core.Text;
 /// </summary>
 public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bounds)
 {
+    /// <summary>Set on content added in PDFinium (not yet saved), so each one is its own item.</summary>
+    public Guid Added { get; init; }
+
+    public bool IsAdded => Added != Guid.Empty;
+
+    /// <summary>Text the Edit tool types into: a line of the file's text, or text added to the page.</summary>
+    public bool IsText => this is TextLine or AddedText;
+
     /// <summary>Pictures and graphics can be stretched; text only moves.</summary>
     public virtual bool CanResize => true;
 
@@ -40,8 +48,30 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
 public sealed record PagePicture(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bounds) : PageItem(PageIndex, Objects, Bounds);
 
 /// <summary>A drawn path: a line, a box, a fill, a curve.</summary>
-public sealed record PageGraphic(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bounds, uint? Fill, uint? Stroke, double StrokeWidth)
+public record PageGraphic(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bounds, uint? Fill, uint? Stroke, double StrokeWidth)
     : PageItem(PageIndex, Objects, Bounds);
+
+/// <summary>
+/// Text added to the page: its words wrap to the width of <see cref="PageItem.Bounds"/> under
+/// its top edge; its height follows from the words.
+/// </summary>
+public sealed record AddedText(int PageIndex, PdfRect Bounds) : PageItem(PageIndex, [], Bounds);
+
+/// <summary>
+/// A rectangle, ellipse, line or arrow added to the page. Lines and arrows run from
+/// (Ends.Left, Ends.Bottom) to (Ends.Right, Ends.Top).
+/// </summary>
+public sealed record AddedShape(int PageIndex, PdfRect Bounds, Annotations.CommentKind Kind, PdfRect Ends, uint? Fill, uint? Stroke, double StrokeWidth)
+    : PageGraphic(PageIndex, [], Bounds, Fill, Stroke, StrokeWidth)
+{
+    public bool IsLine => Kind is Annotations.CommentKind.Line or Annotations.CommentKind.Arrow;
+}
+
+/// <summary>How text is drawn: font, size, weight, slant and colour.</summary>
+public sealed record TextStyle(FieldFont Family, double Size, bool Bold, bool Italic, uint Color)
+{
+    public string StandardFont => TextLine.FontName(Family, Bold, Italic);
+}
 
 /// <summary>
 /// How an item has been changed since the file was opened or saved. Unset parts are as they were.
@@ -83,8 +113,10 @@ public sealed record ItemEdit
 
     public bool FlipY { get; init; }
 
-    /// <summary>Pictures: a different picture in their place.</summary>
+    /// <summary>Pictures: a different picture in their place, first drawn filling <see cref="PictureAt"/>.</summary>
     public Annotations.ImageData? Picture { get; init; }
+
+    public PdfRect? PictureAt { get; init; }
 
     /// <summary>Text drawn again in a standard font (rather than kept and moved or recoloured).</summary>
     public bool Redraws => Text != null || Size != null || Family != null || Bold != null || Italic != null;
@@ -106,7 +138,10 @@ public sealed record TextLine(
     public override bool CanResize => false;
 
     /// <summary>The standard PDF font the edited words are drawn in.</summary>
-    public string StandardFont => (Family, Bold, Italic) switch
+    public string StandardFont => FontName(Family, Bold, Italic);
+
+    /// <summary>The standard PDF font for a family, weight and slant.</summary>
+    public static string FontName(FieldFont family, bool bold, bool italic) => (family, bold, italic) switch
     {
         (FieldFont.Times, false, false) => "Times-Roman",
         (FieldFont.Times, true, false) => "Times-Bold",

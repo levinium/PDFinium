@@ -156,7 +156,8 @@ each lands:
 - [x] Text: change font, size, colour, bold, italic
 - [ ] Paragraphs: several lines edited as one block that rewraps
 - [ ] Keep the file's own embedded font when it has every letter typed
-- [ ] Add new text, pictures and shapes as page content (not comments)
+- [x] Add new text, pictures and shapes as page content (not comments)
+- [ ] Added shapes: a "no fill" choice, dashed lines
 - [ ] Rotated text and text inside nested content (Form XObjects)
 
 **B. Pages and margins**

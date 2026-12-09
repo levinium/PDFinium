@@ -350,9 +350,22 @@ public sealed class PageCanvas : Control
 
         if (_lineEditor != null && _editingLine is { } editingLine && Document is { } lineDoc && PageRect(editingLine.PageIndex) is { } linePage)
         {
-            // From the line's left to the page's right edge, so longer words have room.
-            var r = ToView(editingLine.PageIndex, lineDoc.Session.BoundsOf(editingLine)).Inflate(new Thickness(2, 3));
-            _lineEditor.Arrange(new Rect(r.Left, r.Top, Math.Max(r.Width, linePage.Right - r.Left), r.Height));
+            if (editingLine is AddedText)
+            {
+                var s = Scale;
+                var style = _editingDraft ? lineDoc.PageTextStyle : lineDoc.Session.StyleOf(editingLine);
+                var box = _editingDraft ? editingLine.Bounds : lineDoc.Session.EditOf(editingLine).Bounds ?? editingLine.Bounds;
+                var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(style.Family, _lineEditor.Text ?? "", style.Size, Math.Max(style.Size, box.Width)).Count;
+                var step = style.Size * DocumentSession.AddedLineSpacing;
+                var corner = ViewPoint(editingLine.PageIndex, box.Left, box.Top);
+                _lineEditor.Arrange(new Rect(corner.X - 2, corner.Y - 2, box.Width * s + 4, (Math.Max(1, lines) + 1) * step * s + 4));
+            }
+            else
+            {
+                // From the line's left to the page's right edge, so longer words have room.
+                var r = ToView(editingLine.PageIndex, lineDoc.Session.BoundsOf(editingLine)).Inflate(new Thickness(2, 3));
+                _lineEditor.Arrange(new Rect(r.Left, r.Top, Math.Max(r.Width, linePage.Right - r.Left), r.Height));
+            }
         }
 
         if (_boxEditor != null && _boxDraft is { } draft && PageRect(draft.PageIndex) != null)
@@ -632,7 +645,8 @@ public sealed class PageCanvas : Control
     private PdfRect _itemStart;
     private int _itemHandle;
     private PdfRect? _itemPreview;
-    private TextLine? _editingLine;
+    private PageItem? _editingLine;
+    private bool _editingDraft;
     private TextBox? _lineEditor;
 
     // A move or delete the page picture doesn't show yet: drawn over it until a picture made
@@ -660,8 +674,8 @@ public sealed class PageCanvas : Control
         }
 
         var items = LiveItems(doc, page).ToList();
-        return items.OfType<TextLine>().LastOrDefault(l => ToView(page, doc.Session.BoundsOf(l)).Inflate(2).Contains(p))
-            ?? items.Where(i => i is not TextLine && ToView(page, doc.Session.BoundsOf(i)).Inflate(3).Contains(p))
+        return items.LastOrDefault(i => i.IsText && ToView(page, doc.Session.BoundsOf(i)).Inflate(2).Contains(p))
+            ?? items.Where(i => !i.IsText && ToView(page, doc.Session.BoundsOf(i)).Inflate(3).Contains(p))
                 .MinBy(i => doc.Session.BoundsOf(i).Width * doc.Session.BoundsOf(i).Height);
     }
 
@@ -710,7 +724,7 @@ public sealed class PageCanvas : Control
             {
                 var bounds = ReferenceEquals(item, _selectedItem) && _itemPreview is { } moving ? moving : doc.Session.BoundsOf(item);
                 var r = ToView(page, bounds).Inflate(1.5);
-                if (ReferenceEquals(item, _editingLine))
+                if (ReferenceEquals(item, _editingLine) && !_editingDraft)
                 {
                     // The page still shows the old words under the box being typed into.
                     context.FillRectangle(Brushes.White, r);
@@ -719,7 +733,7 @@ public sealed class PageCanvas : Control
                 {
                     context.DrawRectangle(null, HoverLinePen, r);
                 }
-                else if (IsEditingContent && item is not PageGraphic)
+                else if (IsEditingContent && (item is not PageGraphic || item.IsAdded))
                 {
                     context.DrawRectangle(null, EditableLinePen, r);
                 }
@@ -820,9 +834,9 @@ public sealed class PageCanvas : Control
             doc.Session.MoveItem(item, bounds);
             _held.Add((item, _itemStart, bounds, doc.Session.ContentVersion));
         }
-        else if (!_dragMoved && item is TextLine line)
+        else if (!_dragMoved && item.IsText)
         {
-            OpenLineEditor(doc, line);
+            OpenTextEditor(doc, item, draft: false);
         }
 
         InvalidateVisual();
@@ -856,31 +870,44 @@ public sealed class PageCanvas : Control
         InvalidateVisual();
     }
 
-    private void OpenLineEditor(DocumentViewModel doc, TextLine line)
+    /// <summary>
+    /// Opens the editor on text: one line for a line of the file's text, wrapping lines for
+    /// added text. A draft is new text, put on the page only once it has words.
+    /// </summary>
+    private void OpenTextEditor(DocumentViewModel doc, PageItem item, bool draft)
     {
         CloseEditor(commit: true);
         var s = Scale;
-        var color = Color.FromRgb((byte)(line.Color >> 16), (byte)(line.Color >> 8), (byte)line.Color);
+        var style = draft ? doc.PageTextStyle : doc.Session.StyleOf(item);
+        var multi = item is AddedText;
+        var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
         var box = new TextBox
         {
-            Text = doc.Session.TextOf(line),
-            FontFamily = FontFamilyFor(line.Family),
-            FontWeight = line.Bold ? FontWeight.Bold : FontWeight.Normal,
-            FontStyle = line.Italic ? FontStyle.Italic : FontStyle.Normal,
-            FontSize = Math.Max(4, line.Size * s),
+            Text = draft ? "" : doc.Session.TextOf(item),
+            FontFamily = FontFamilyFor(style.Family),
+            FontWeight = style.Bold ? FontWeight.Bold : FontWeight.Normal,
+            FontStyle = style.Italic ? FontStyle.Italic : FontStyle.Normal,
+            FontSize = Math.Max(4, style.Size * s),
             Foreground = new SolidColorBrush(color),
-            AcceptsReturn = false,
-            TextWrapping = TextWrapping.NoWrap,
+            AcceptsReturn = multi,
+            TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap,
             Padding = new Thickness(0),
             BorderThickness = new Thickness(1),
             MinHeight = 0,
             MinWidth = 0,
-            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            VerticalContentAlignment = multi ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Center,
             Classes = { "ontext" },
         };
+        if (multi)
+        {
+            box.LineHeight = style.Size * DocumentSession.AddedLineSpacing * s;
+        }
+
+        box.TextChanged += (_, _) => InvalidateArrange();
         box.KeyDown += (_, e) =>
         {
-            if (e.Key is Key.Escape or Key.Enter)
+            // Enter ends a line of the file's text; in added text it starts a new line.
+            if (e.Key == Key.Escape || (e.Key == Key.Enter && !multi))
             {
                 CloseLineEditor(commit: e.Key == Key.Enter);
                 Focus();
@@ -888,8 +915,13 @@ public sealed class PageCanvas : Control
             }
         };
         box.LostFocus += (_, _) => { if (_lineEditor == box) CloseLineEditor(commit: true); };
-        _selectedItem = line;
-        _editingLine = line;
+        if (!draft)
+        {
+            _selectedItem = item;
+        }
+
+        _editingLine = item;
+        _editingDraft = draft;
         _lineEditor = box;
         VisualChildren.Add(box);
         LogicalChildren.Add(box);
@@ -898,24 +930,47 @@ public sealed class PageCanvas : Control
         Dispatcher.UIThread.Post(() =>
         {
             box.Focus();
-            box.SelectAll();
+            if (multi)
+            {
+                box.CaretIndex = box.Text?.Length ?? 0;
+            }
+            else
+            {
+                box.SelectAll();
+            }
         }, DispatcherPriority.Input);
     }
 
     private void CloseLineEditor(bool commit)
     {
-        if (_lineEditor is not { } editor || _editingLine is not { } line || Document is not { } doc)
+        if (_lineEditor is not { } editor || _editingLine is not { } item || Document is not { } doc)
         {
             return;
         }
 
+        var draft = _editingDraft;
         _lineEditor = null;
         _editingLine = null;
+        _editingDraft = false;
         VisualChildren.Remove(editor);
         LogicalChildren.Remove(editor);
-        if (commit)
+        var text = editor.Text ?? "";
+        if (commit && draft)
         {
-            doc.Session.EditText(line, editor.Text ?? "");
+            if (text.Trim().Length > 0)
+            {
+                var b = item.Bounds;
+                doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, text.TrimEnd());
+            }
+        }
+        else if (commit && item is AddedText && text.Trim().Length == 0)
+        {
+            doc.Session.DeleteItem(item);
+            _selectedItem = null;
+        }
+        else if (commit)
+        {
+            doc.Session.EditText(item, text);
         }
 
         InvalidateVisual();
@@ -1087,7 +1142,14 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        DrawShape(context, kind, _dragPage, rect, drawn, doc.ShapeWidth, doc.ShapeColor);
+        if (doc.IsPageShapeTool)
+        {
+            DrawShape(context, kind, _dragPage, rect, drawn, doc.PageShapeWidth, doc.PageShapeColor);
+        }
+        else
+        {
+            DrawShape(context, kind, _dragPage, rect, drawn, doc.ShapeWidth, doc.ShapeColor);
+        }
     }
 
     private static CommentKind? ShapeKind(EditorTool tool) => tool switch
@@ -1097,6 +1159,10 @@ public sealed class PageCanvas : Control
         EditorTool.Line => CommentKind.Line,
         EditorTool.Arrow => CommentKind.Arrow,
         EditorTool.Whiteout => CommentKind.Whiteout,
+        EditorTool.PageRectangle => CommentKind.Rectangle,
+        EditorTool.PageEllipse => CommentKind.Ellipse,
+        EditorTool.PageLine => CommentKind.Line,
+        EditorTool.PageArrow => CommentKind.Arrow,
         _ => null,
     };
 
@@ -1825,6 +1891,30 @@ public sealed class PageCanvas : Control
             return;
         }
 
+        if (doc.Tool == EditorTool.PageText)
+        {
+            if (_lineEditor != null)
+            {
+                // A click away from text being typed finishes it.
+                CloseEditor(commit: true);
+                e.Handled = true;
+                return;
+            }
+
+            var page = PageAt(p);
+            if (page >= 0 && Pages[page].Geometry.Rotate == 0)
+            {
+                var (x, y) = UserPoint(page, p);
+                var right = ToUser(page, PageRect(page)!.Value).Right - 36;
+                var width = Math.Max(72, Math.Min(300, right - x));
+                var size = doc.PageTextStyle.Size;
+                OpenTextEditor(doc, new AddedText(page, new PdfRect(x, y + size * 0.6 - size, x + width, y + size * 0.6)), draft: true);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (doc.Tool == EditorTool.AddText && TextBoxAt(p) is { } typed)
         {
             OpenBoxEditor(doc, typed, CopyForEditing(typed));
@@ -2298,6 +2388,12 @@ public sealed class PageCanvas : Control
                     // A click, not a drag: a shape of a usual size.
                     var line = shapeKind is CommentKind.Line or CommentKind.Arrow;
                     end = _dragStart + new Point(120 * Scale, line ? 0 : 70 * Scale);
+                }
+
+                if (doc.IsPageShapeTool)
+                {
+                    doc.AddPageShape(shapeKind, _dragPage, DrawnShape(_dragStart, end));
+                    break;
                 }
 
                 doc.AddShape(shapeKind, _dragPage, DrawnShape(_dragStart, end));

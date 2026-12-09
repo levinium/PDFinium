@@ -228,6 +228,30 @@ internal static partial class Native
     public static partial nint FPDFPageObj_NewImageObj(nint document);
 
     [LibraryImport(Lib)]
+    public static partial nint FPDFPageObj_CreateNewPath(float x, float y);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPath_MoveTo(nint path, float x, float y);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPath_LineTo(nint path, float x, float y);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPath_BezierTo(nint path, float x1, float y1, float x2, float y2, float x3, float y3);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPath_Close(nint path);
+
+    /// <summary>Fill mode 0 none, 1 even-odd, 2 nonzero winding; stroke 0 or 1.</summary>
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPath_SetDrawMode(nint path, int fillMode, int stroke);
+
+    [LibraryImport(Lib)]
     [return: MarshalAs(UnmanagedType.I4)]
     public static partial int FPDFImageObj_SetBitmap(nint pages, int count, nint imageObject, nint bitmap);
 

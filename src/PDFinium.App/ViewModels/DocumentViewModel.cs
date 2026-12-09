@@ -39,6 +39,16 @@ public enum EditorTool
     Arrow,
     Whiteout,
 
+    /// <summary>
+    /// Adds to the page itself (not comments): click to type text, drag to draw. After adding,
+    /// the Edit tool is on with the new content picked.
+    /// </summary>
+    PageText,
+    PageRectangle,
+    PageEllipse,
+    PageLine,
+    PageArrow,
+
     /// <summary>Drag across text to mark it up. These tools stay on until Esc or another tool.</summary>
     Highlight,
     Underline,
@@ -148,12 +158,15 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     public SharedSettings Shared { get; }
 
     /// <summary>A click on the page places a field or a note (not Select, Hand or the text tools).</summary>
-    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand or EditorTool.EditContent) && !IsMarkupTool;
+    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand or EditorTool.EditContent or EditorTool.PageText) && !IsMarkupTool;
 
     /// <summary>A drag across text marks it up.</summary>
     public bool IsMarkupTool => Tool is EditorTool.Highlight or EditorTool.Underline or EditorTool.StrikeOut;
 
-    public bool IsShapeTool => Tool is EditorTool.Rectangle or EditorTool.Ellipse or EditorTool.Line or EditorTool.Arrow or EditorTool.Whiteout;
+    public bool IsShapeTool => Tool is EditorTool.Rectangle or EditorTool.Ellipse or EditorTool.Line or EditorTool.Arrow or EditorTool.Whiteout || IsPageShapeTool;
+
+    /// <summary>Drawing a shape into the page itself rather than as a comment.</summary>
+    public bool IsPageShapeTool => Tool is EditorTool.PageRectangle or EditorTool.PageEllipse or EditorTool.PageLine or EditorTool.PageArrow;
 
     public string SelectionSummary => Selected.Count switch
     {

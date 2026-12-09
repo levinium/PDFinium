@@ -1,0 +1,413 @@
+using PDFinium.Core.Annotations;
+using PDFinium.Core.Forms;
+using PDFinium.Core.Text;
+using PDFinium.Pdfium;
+
+namespace PDFinium.Core;
+
+/// <summary>
+/// Editing the page's own content: changes to the text, pictures and graphics the file has, and
+/// new ones added to it. Each change is one undo step; the pages are drawn again with them, and
+/// saving writes them into the pages.
+/// </summary>
+public sealed partial class DocumentSession
+{
+    public const double AddedLineSpacing = 1.15;
+
+    private readonly Dictionary<int, Task<List<PageItem>>> _items = [];
+    private readonly Dictionary<PageItem, ItemEdit> _edits = [];
+    private readonly List<PageItem> _added = [];
+
+    /// <summary>Items changed since the file was opened or saved, with how.</summary>
+    public IReadOnlyDictionary<PageItem, ItemEdit> Edits => _edits;
+
+    /// <summary>Content added since the file was opened or saved.</summary>
+    public IReadOnlyList<PageItem> Added => _added;
+
+    /// <summary>Something to write into the pages on the next save.</summary>
+    public bool HasContentChanges => _edits.Count > 0 || _added.Count > 0;
+
+    /// <summary>After the pages show changed content: the page pictures need drawing again.</summary>
+    public event EventHandler? ContentChanged;
+
+    /// <summary>Counts every content change; <see cref="ShownVersion"/> catches up once the pages show it.</summary>
+    public int ContentVersion { get; private set; }
+
+    public int ShownVersion { get; private set; }
+
+    /// <summary>The page's text, pictures and graphics, as the file has them (edits don't change this list).</summary>
+    public Task<List<PageItem>> PageItemsAsync(int page)
+    {
+        if (!_items.TryGetValue(page, out var task) || task.IsFaulted)
+        {
+            _items[page] = task = ReadItems(page);
+        }
+
+        return task;
+    }
+
+    private async Task<List<PageItem>> ReadItems(int page)
+    {
+        var g = Pages[page].Geometry;
+        return PageItem.Read(page, await Pdfium.ReadPageObjectsAsync(page), g.Width, g.Height);
+    }
+
+    /// <summary>The page's lines of text.</summary>
+    public async Task<List<TextLine>> TextLinesAsync(int page) => [.. (await PageItemsAsync(page)).OfType<TextLine>()];
+
+    /// <summary>How an item has been changed (an empty edit when it hasn't).</summary>
+    public ItemEdit EditOf(PageItem item) => _edits.TryGetValue(item, out var e) ? e : new ItemEdit();
+
+    /// <summary>The words a line of text, or added text, shows now.</summary>
+    public string TextOf(PageItem item) => EditOf(item).Text ?? (item as TextLine)?.Text ?? "";
+
+    /// <summary>How text draws now: its own style with any changes made to it.</summary>
+    public TextStyle StyleOf(PageItem item)
+    {
+        var e = EditOf(item);
+        var line = item as TextLine;
+        return new TextStyle(
+            e.Family ?? line?.Family ?? FieldFont.Helvetica,
+            e.Size ?? line?.Size ?? 12,
+            e.Bold ?? line?.Bold ?? false,
+            e.Italic ?? line?.Italic ?? false,
+            e.Color ?? line?.Color ?? 0);
+    }
+
+    /// <summary>Added text, wrapped to its width.</summary>
+    public List<string> LinesOf(AddedText item)
+    {
+        var style = StyleOf(item);
+        var box = EditOf(item).Bounds ?? item.Bounds;
+        return AppearanceBuilder.Wrap(style.Family, TextOf(item), style.Size, Math.Max(style.Size, box.Width));
+    }
+
+    /// <summary>Where an item is now: moved, stretched, or as large as its words.</summary>
+    public PdfRect BoundsOf(PageItem item)
+    {
+        var edit = EditOf(item);
+        if (item is AddedText added)
+        {
+            var box = edit.Bounds ?? added.Bounds;
+            var style = StyleOf(added);
+            var height = Math.Max(1, LinesOf(added).Count) * style.Size * AddedLineSpacing;
+            return new PdfRect(box.Left, box.Top - height, box.Right, box.Top);
+        }
+
+        if (item is not TextLine line)
+        {
+            return edit.Bounds ?? item.Bounds;
+        }
+
+        var bounds = line.Bounds;
+        if (edit.Redraws)
+        {
+            var size = edit.Size ?? line.Size;
+            var k = size / line.Size;
+            var width = Math.Max(4, FontMetrics.Measure(edit.Family ?? line.Family, TextOf(line), size));
+            bounds = new PdfRect(bounds.Left, line.Y - (line.Y - bounds.Bottom) * k, bounds.Left + width, line.Y + (bounds.Top - line.Y) * k);
+        }
+
+        if (edit.Bounds is { } moved)
+        {
+            var (dx, dy) = (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom);
+            bounds = new PdfRect(bounds.Left + dx, bounds.Bottom + dy, bounds.Right + dx, bounds.Top + dy);
+        }
+
+        return bounds;
+    }
+
+    /// <summary>Changes an item as one undo step.</summary>
+    public void Edit(PageItem item, Func<ItemEdit, ItemEdit> change, string description, object? mergeKey = null)
+    {
+        var before = EditOf(item);
+        var after = change(before);
+        if (item is TextLine line && after.Text == line.Text)
+        {
+            after = after with { Text = null }; // Its own words again: no new words to draw.
+        }
+
+        if (after == before)
+        {
+            return;
+        }
+
+        Set(item, after);
+        Undo.Push(new UndoStep(description, () => Set(item, before), () => Set(item, after), mergeKey));
+    }
+
+    private void Set(PageItem item, ItemEdit value)
+    {
+        if (value.IsEmpty)
+        {
+            _edits.Remove(item);
+        }
+        else
+        {
+            _edits[item] = value;
+        }
+
+        _ = ShowContentAsync();
+    }
+
+    /// <summary>Puts new content on its page as one undo step.</summary>
+    public void AddItem(PageItem item, ItemEdit start, string description)
+    {
+        void Add()
+        {
+            _added.Add(item);
+            Set(item, start);
+        }
+
+        void Remove()
+        {
+            _added.Remove(item);
+            _edits.Remove(item);
+            _ = ShowContentAsync();
+        }
+
+        Add();
+        Undo.Push(new UndoStep(description, Remove, Add));
+    }
+
+    /// <summary>Content added to a page, still there (not deleted).</summary>
+    public IEnumerable<PageItem> AddedOn(int page) => _added.Where(a => a.PageIndex == page);
+
+    /// <summary>New text on a page, with its top-left corner at (x, y), wrapping at <paramref name="width"/>.</summary>
+    public AddedText AddText(int page, double x, double y, double width, string text, TextStyle style)
+    {
+        var item = new AddedText(page, new PdfRect(x, y - style.Size, x + width, y)) { Added = Guid.NewGuid() };
+        AddItem(item, new ItemEdit { Text = text, Family = style.Family, Size = style.Size, Bold = style.Bold, Italic = style.Italic, Color = style.Color }, "Add text");
+        return item;
+    }
+
+    /// <summary>A new picture on a page, filling <paramref name="at"/>.</summary>
+    public PagePicture AddPicture(int page, ImageData image, PdfRect at)
+    {
+        var item = new PagePicture(page, [], at) { Added = Guid.NewGuid() };
+        AddItem(item, new ItemEdit { Picture = image, PictureAt = at }, "Add picture");
+        return item;
+    }
+
+    /// <summary>
+    /// A new rectangle or ellipse filling a box, or a line or arrow between two points (start at
+    /// (Left, Bottom), end at (Right, Top)).
+    /// </summary>
+    public AddedShape AddShape(int page, CommentKind kind, PdfRect drawn, uint stroke, double width)
+    {
+        var line = kind is CommentKind.Line or CommentKind.Arrow;
+        var bounds = line
+            ? Comment.LineBounds(drawn, width, kind == CommentKind.Arrow)
+            : new PdfRect(Math.Min(drawn.Left, drawn.Right), Math.Min(drawn.Bottom, drawn.Top), Math.Max(drawn.Left, drawn.Right), Math.Max(drawn.Bottom, drawn.Top));
+        var item = new AddedShape(page, bounds, kind, line ? drawn : default, null, stroke, width) { Added = Guid.NewGuid() };
+        AddItem(item, new ItemEdit(), kind switch
+        {
+            CommentKind.Ellipse => "Add ellipse",
+            CommentKind.Line => "Add line",
+            CommentKind.Arrow => "Add arrow",
+            _ => "Add rectangle",
+        });
+        return item;
+    }
+
+    /// <summary>Gives a line or added text new words (a line's own words again take the edit away).</summary>
+    public void EditText(PageItem item, string text) =>
+        Edit(item, e => e with { Text = item is TextLine ? text.ReplaceLineEndings(" ").TrimEnd() : text.TrimEnd() }, "Edit text");
+
+    public void MoveItem(PageItem item, PdfRect bounds) =>
+        Edit(item, e => e with { Bounds = bounds }, item.CanResize && Math.Abs(bounds.Width - BoundsOf(item).Width) > 0.01 ? "Resize" : "Move");
+
+    public void DeleteItem(PageItem item) => Edit(item, e => e with { Deleted = true }, "Delete");
+
+    /// <summary>The edits and additions as PDFium makes them.</summary>
+    private IReadOnlyList<PageObjectEdit> ObjectEdits() =>
+        [.. _edits.Where(pair => !pair.Key.IsAdded).Select(pair => ObjectEdit(pair.Key, pair.Value)), .. _added.Select(a => ObjectEdit(a, EditOf(a)))];
+
+    private PageObjectEdit ObjectEdit(PageItem item, ItemEdit edit)
+    {
+        var result = new PageObjectEdit(item.PageIndex, item.Objects) { Remove = edit.Deleted };
+        if (edit.Deleted)
+        {
+            return result;
+        }
+
+        if (item is TextLine line)
+        {
+            var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
+            var style = StyleOf(line);
+            return edit.Redraws
+                ? result with { Replace = true, Texts = [new NewText(TextOf(line), style.StandardFont, style.Size, line.X + dx, line.Y + dy, style.Color)] }
+                : result with { Transform = ObjectMatrix.Translate(dx, dy), Fill = edit.Color };
+        }
+
+        if (item is AddedText added)
+        {
+            var style = StyleOf(added);
+            var box = BoundsOf(added);
+            var (ascent, _) = FontMetrics.Vertical(style.Family);
+            var step = style.Size * AddedLineSpacing;
+            var top = box.Top - (step - style.Size) / 2 - style.Size * ascent;
+            return result with
+            {
+                Replace = true,
+                Texts = [.. LinesOf(added).Select((text, i) => new NewText(text, style.StandardFont, style.Size, box.Left, top - i * step, style.Color))],
+            };
+        }
+
+        var to = edit.Bounds ?? item.Bounds;
+        if (edit.Picture is { } picture)
+        {
+            var at = edit.PictureAt ?? item.Bounds;
+            var unit = new ObjectMatrix(at.Width, 0, 0, at.Height, at.Left, at.Bottom);
+            return result with { Replace = true, Picture = NewPicture(picture, unit.Then(Placement(at, to, edit.Turns, edit.FlipX, edit.FlipY))) };
+        }
+
+        if (item is AddedShape shape)
+        {
+            return result with { Replace = true, Paths = ShapePaths(shape, edit, Placement(shape.Bounds, to, edit.Turns, edit.FlipX, edit.FlipY)) };
+        }
+
+        return result with
+        {
+            Transform = Placement(item.Bounds, to, edit.Turns, edit.FlipX, edit.FlipY),
+            Fill = item is PageGraphic { Fill: not null } ? edit.Color : null,
+            Stroke = item is PageGraphic { Stroke: not null } ? edit.Stroke : null,
+            StrokeWidth = item is PageGraphic { Stroke: not null } ? edit.StrokeWidth : null,
+        };
+    }
+
+    /// <summary>An added shape's outline (and arrowhead), placed by <paramref name="m"/>.</summary>
+    private static List<NewPath> ShapePaths(AddedShape shape, ItemEdit edit, ObjectMatrix m)
+    {
+        (double X, double Y) P(double x, double y) => (m.A * x + m.C * y + m.E, m.B * x + m.D * y + m.F);
+        PathSegment Seg(SegmentKind kind, double x, double y)
+        {
+            var (px, py) = P(x, y);
+            return new PathSegment(kind, px, py);
+        }
+
+        var fill = edit.Color ?? shape.Fill;
+        var stroke = edit.Stroke ?? shape.Stroke;
+        var width = edit.StrokeWidth ?? shape.StrokeWidth;
+        if (shape.IsLine)
+        {
+            var e = shape.Ends;
+            var paths = new List<NewPath> { new([Seg(SegmentKind.Move, e.Left, e.Bottom), Seg(SegmentKind.Line, e.Right, e.Top)], null, stroke, width) };
+            if (shape.Kind == CommentKind.Arrow && CommentWriter.ArrowHead(e, width) is { } head)
+            {
+                paths.Add(new([Seg(SegmentKind.Move, head.A.X, head.A.Y), Seg(SegmentKind.Line, e.Right, e.Top), Seg(SegmentKind.Line, head.B.X, head.B.Y)], null, stroke, width));
+            }
+
+            return paths;
+        }
+
+        // Inset by half the line, so the outline's outer edge is the shape's box.
+        var inset = stroke != null ? width / 2 : 0;
+        var r = shape.Bounds;
+        var (l, bt, rt, t) = (r.Left + inset, r.Bottom + inset, r.Right - inset, r.Top - inset);
+        if (shape.Kind == CommentKind.Ellipse)
+        {
+            const double K = 0.5523;
+            var (cx, cy, rx, ry) = ((l + rt) / 2, (bt + t) / 2, (rt - l) / 2, (t - bt) / 2);
+            PathSegment Curve(double x1, double y1, double x2, double y2, double x, double y)
+            {
+                var (p1x, p1y) = P(x1, y1);
+                var (p2x, p2y) = P(x2, y2);
+                var (px, py) = P(x, y);
+                return new PathSegment(SegmentKind.Curve, px, py, p1x, p1y, p2x, p2y);
+            }
+
+            return [new([
+                Seg(SegmentKind.Move, cx + rx, cy),
+                Curve(cx + rx, cy + K * ry, cx + K * rx, cy + ry, cx, cy + ry),
+                Curve(cx - K * rx, cy + ry, cx - rx, cy + K * ry, cx - rx, cy),
+                Curve(cx - rx, cy - K * ry, cx - K * rx, cy - ry, cx, cy - ry),
+                Curve(cx + K * rx, cy - ry, cx + rx, cy - K * ry, cx + rx, cy),
+                new PathSegment(SegmentKind.Close, 0, 0)], fill, stroke, width)];
+        }
+
+        return [new([
+            Seg(SegmentKind.Move, l, bt), Seg(SegmentKind.Line, rt, bt), Seg(SegmentKind.Line, rt, t), Seg(SegmentKind.Line, l, t),
+            new PathSegment(SegmentKind.Close, 0, 0)], fill, stroke, width)];
+    }
+
+    /// <summary>
+    /// Takes what is drawn in <paramref name="from"/> to <paramref name="to"/>: mirrored and
+    /// turned about its middle, then stretched to fit.
+    /// </summary>
+    public static ObjectMatrix Placement(PdfRect from, PdfRect to, int turns, bool flipX, bool flipY)
+    {
+        if (turns % 4 == 0 && !flipX && !flipY)
+        {
+            return ObjectMatrix.Fit(from, to);
+        }
+
+        var (w, h) = turns % 2 == 0 ? (from.Width, from.Height) : (from.Height, from.Width);
+        return ObjectMatrix.Translate(-(from.Left + from.Right) / 2, -(from.Bottom + from.Top) / 2)
+            .Then(ObjectMatrix.Scale(flipX ? -1 : 1, flipY ? -1 : 1))
+            .Then(ObjectMatrix.Turn(turns))
+            .Then(ObjectMatrix.Scale(w > 0.01 ? to.Width / w : 1, h > 0.01 ? to.Height / h : 1))
+            .Then(ObjectMatrix.Translate((to.Left + to.Right) / 2, (to.Bottom + to.Top) / 2));
+    }
+
+    private static NewPicture NewPicture(ImageData image, ObjectMatrix matrix)
+    {
+        if (image.Jpeg != null)
+        {
+            return new NewPicture(image.Width, image.Height, image.Jpeg, null, matrix);
+        }
+
+        var rgba = image.Rgba!;
+        var bgra = new byte[rgba.Length];
+        for (var i = 0; i + 3 < rgba.Length; i += 4)
+        {
+            (bgra[i], bgra[i + 1], bgra[i + 2], bgra[i + 3]) = (rgba[i + 2], rgba[i + 1], rgba[i], rgba[i + 3]);
+        }
+
+        return new NewPicture(image.Width, image.Height, null, bgra, matrix);
+    }
+
+    /// <summary>Turns a picture or graphic a quarter turn (anticlockwise for positive), keeping its middle.</summary>
+    public void Turn(PageItem item, int turns)
+    {
+        var b = BoundsOf(item);
+        var (cx, cy) = ((b.Left + b.Right) / 2, (b.Bottom + b.Top) / 2);
+        var turned = turns % 2 == 0 ? b : new PdfRect(cx - b.Height / 2, cy - b.Width / 2, cx + b.Height / 2, cy + b.Width / 2);
+        Edit(item, e => e with { Turns = ((e.Turns + turns) % 4 + 4) % 4, Bounds = turned }, "Rotate");
+    }
+
+    /// <summary>Puts a different picture in a picture's place, as large as fits with its own proportions.</summary>
+    public void ReplacePicture(PagePicture item, ImageData image)
+    {
+        var b = BoundsOf(item);
+        var k = Math.Min(b.Width / image.Width, b.Height / image.Height);
+        var (w, h) = (image.Width * k, image.Height * k);
+        var (cx, cy) = ((b.Left + b.Right) / 2, (b.Bottom + b.Top) / 2);
+        var at = new PdfRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+        Edit(item, e => e with { Picture = image, PictureAt = at, Turns = 0, FlipX = false, FlipY = false, Bounds = at }, "Replace picture");
+    }
+
+    /// <summary>Redraws the pages from the file with the edits made.</summary>
+    private async Task ShowContentAsync()
+    {
+        var version = ++ContentVersion;
+        await Pdfium.ReloadAsync(_source.Bytes, ObjectEdits());
+        if (version == ContentVersion)
+        {
+            ShownVersion = version;
+            ContentChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>After a save the changes are part of the file: the items are read again from it.</summary>
+    private async Task ForgetContentChangesAsync(byte[] saved)
+    {
+        _edits.Clear();
+        _added.Clear();
+        _items.Clear();
+        Undo.Clear();
+        await Pdfium.ReloadAsync(saved, []);
+        ShownVersion = ++ContentVersion;
+        ContentChanged?.Invoke(this, EventArgs.Empty);
+    }
+}

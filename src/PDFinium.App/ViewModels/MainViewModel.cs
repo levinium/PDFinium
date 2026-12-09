@@ -205,6 +205,25 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Puts a picture into the current page itself (not as a comment).</summary>
+    [RelayCommand]
+    private async Task AddPagePicture()
+    {
+        if (Current is not { } doc || await _shell.PickImageAsync() is not { } path)
+        {
+            return;
+        }
+
+        try
+        {
+            doc.AddPagePicture(await Task.Run(() => ImageLoader.Load(path)));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await _shell.ShowMessageAsync("Can't add this picture", e.Message);
+        }
+    }
+
     /// <summary>Puts a different picture in place of the page's own picture picked with Edit.</summary>
     [RelayCommand]
     private async Task ReplacePicture()

@@ -24,17 +24,18 @@ public sealed partial class PageItemSettings : ObservableObject
 
     private ItemEdit Edit => _session.EditOf(Item);
 
-    private TextLine? Line => Item as TextLine;
+    private TextStyle Style => _session.StyleOf(Item);
 
     private PageGraphic? Graphic => Item as PageGraphic;
 
-    public bool IsText => Item is TextLine;
+    public bool IsText => Item.IsText;
 
     public bool IsPicture => Item is PagePicture;
 
     public bool IsGraphic => Item is PageGraphic;
 
-    public bool HasFill => Graphic?.Fill != null;
+    /// <summary>Shapes that have a fill, and added boxes and ellipses (which can be given one).</summary>
+    public bool HasFill => Graphic?.Fill != null || Item is AddedShape { IsLine: false };
 
     public bool HasStroke => Graphic?.Stroke != null;
 
@@ -42,7 +43,7 @@ public sealed partial class PageItemSettings : ObservableObject
 
     public string KindLabel => Item switch
     {
-        TextLine => "Text on the page",
+        TextLine or AddedText => "Text on the page",
         PagePicture => "Picture on the page",
         _ => "Line or shape on the page",
     };
@@ -50,6 +51,7 @@ public sealed partial class PageItemSettings : ObservableObject
     public string Hint => Item switch
     {
         TextLine => "Click the line to change its words. A new font or size draws the line again in the closest standard font; a new colour keeps its own font.",
+        AddedText => "Click the text to change its words. Drag a corner to change the width it wraps to.",
         PagePicture => "Drag the picture to move it and a corner to resize it (hold Shift to stretch it).",
         _ => "Drag it to move it and a corner to resize it (hold Shift to keep its shape).",
     };
@@ -60,13 +62,13 @@ public sealed partial class PageItemSettings : ObservableObject
 
     public FieldFont Family
     {
-        get => Edit.Family ?? Line?.Family ?? FieldFont.Helvetica;
+        get => Style.Family;
         set => Change(e => e with { Family = value }, "Change font");
     }
 
     public double FontSize
     {
-        get => Math.Round(Edit.Size ?? Line?.Size ?? 12, 1);
+        get => Math.Round(Style.Size, 1);
         set
         {
             if (value >= 1 && value <= 400 && Math.Abs(value - FontSize) > 0.01)
@@ -78,13 +80,13 @@ public sealed partial class PageItemSettings : ObservableObject
 
     public bool Bold
     {
-        get => Edit.Bold ?? Line?.Bold ?? false;
+        get => Style.Bold;
         set => Change(e => e with { Bold = value }, value ? "Bold" : "Not bold");
     }
 
     public bool Italic
     {
-        get => Edit.Italic ?? Line?.Italic ?? false;
+        get => Style.Italic;
         set => Change(e => e with { Italic = value }, value ? "Italic" : "Not italic");
     }
 
@@ -119,7 +121,9 @@ public sealed partial class PageItemSettings : ObservableObject
     [RelayCommand]
     private void FlipDown() => Change(e => e with { FlipY = !e.FlipY }, "Flip");
 
-    /// <summary>Puts the item back as the file has it.</summary>
+    /// <summary>Puts the item back as the file has it (or as it was added).</summary>
+    public bool CanReset => !Item.IsAdded;
+
     [RelayCommand]
     private void Reset() => _session.Edit(Item, _ => new ItemEdit(), "Undo changes");
 

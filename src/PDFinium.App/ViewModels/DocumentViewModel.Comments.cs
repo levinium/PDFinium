@@ -164,7 +164,7 @@ public sealed partial class DocumentViewModel
             task.ContinueWith(_ => PagePicturesChanged?.Invoke(this, EventArgs.Empty), TaskScheduler.FromCurrentSynchronizationContext());
         }
 
-        return task.IsCompletedSuccessfully ? task.Result : null;
+        return task.IsCompletedSuccessfully ? [.. task.Result, .. Session.AddedOn(page)] : null;
     }
 
     private void OnTextChanged(object? sender, EventArgs e)

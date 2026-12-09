@@ -55,5 +55,50 @@ public sealed partial class DocumentViewModel
         }
     }
 
-    private void OnContentEdited(object? sender, EventArgs e) => _itemSettings?.Refresh();
+    private void OnContentEdited(object? sender, EventArgs e)
+    {
+        // Undoing an addition takes the new item away: it can't stay picked.
+        if (_selectedItem is { IsAdded: true } added && !Session.Added.Contains(added))
+        {
+            SelectedItem = null;
+        }
+
+        _itemSettings?.Refresh();
+    }
+
+    /// <summary>How new text on the page looks: the last style used, Helvetica 12 black to start.</summary>
+    public TextStyle PageTextStyle { get; set; } = new(PDFinium.Core.Forms.FieldFont.Helvetica, 12, false, false, 0);
+
+    public uint PageShapeColor { get; set; }
+
+    public double PageShapeWidth { get; set; } = 1;
+
+    /// <summary>Picks what was just added, with Edit on, so it can be moved and changed straight away.</summary>
+    private void PickAdded(PageItem item)
+    {
+        Tool = EditorTool.EditContent;
+        SelectedItem = item;
+    }
+
+    public void AddPageText(int page, double x, double top, double width, string text)
+    {
+        PickAdded(Session.AddText(page, x, top, width, text, PageTextStyle));
+    }
+
+    public void AddPageShape(PDFinium.Core.Annotations.CommentKind kind, int page, PDFinium.Pdfium.PdfRect drawn)
+    {
+        PickAdded(Session.AddShape(page, kind, drawn, PageShapeColor, PageShapeWidth));
+    }
+
+    /// <summary>Puts a picture into the current page, in its middle, at its own size or smaller to fit.</summary>
+    public void AddPagePicture(PDFinium.Core.Annotations.ImageData image)
+    {
+        var page = Math.Clamp(CurrentPage - 1, 0, Session.Pages.Count - 1);
+        var crop = Session.Pages[page].Geometry.CropBox;
+        var (w, h) = (image.Width * 0.75, image.Height * 0.75);
+        var fit = Math.Min(1, Math.Min((crop.Right - crop.Left) * 0.6 / w, (crop.Top - crop.Bottom) * 0.6 / h));
+        (w, h) = (w * fit, h * fit);
+        var (cx, cy) = ((crop.Left + crop.Right) / 2, (crop.Bottom + crop.Top) / 2);
+        PickAdded(Session.AddPicture(page, image, new PDFinium.Pdfium.PdfRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)));
+    }
 }

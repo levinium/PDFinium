@@ -41,6 +41,9 @@ macOS Preview. If you can use Word, you can use PDFinium.
   nudge, and press Delete to take what is picked off the page. The Properties panel changes
   what is picked: a line's font, size, colour, bold and italic; a picture's rotation and
   mirroring, or a different picture in its place; a line or box's colours and thickness.
+- **Add to the page**: Text, Picture, Rectangle, Ellipse, Line and Arrow on the Home tab put new
+  content into the page itself, as if it had always been part of the document (the tools on the
+  Comment tab add comments instead). New content can then be moved, resized and changed with Edit.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment

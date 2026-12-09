@@ -694,6 +694,26 @@ if (settings != null)
 }
 
 Shot("18-edit-text");
+
+// Add to the page: a rectangle drawn into the page (then filled from the panel), and new text.
+doc.SetToolCommand.Execute(EditorTool.PageRectangle);
+DragTo(PagePoint(470, 100), PagePoint(540, 130));
+var newBox = doc.Session.Added.OfType<PDFinium.Core.Text.AddedShape>().LastOrDefault();
+Check(newBox != null && doc.Tool == EditorTool.EditContent && ReferenceEquals(doc.SelectedItem, newBox) && doc.ItemSettings is { HasFill: true },
+    "dragging with the page Rectangle adds one to the page and picks it with Edit");
+doc.ItemSettings?.SetColorCommand.Execute("1565C0");
+doc.SetToolCommand.Execute(EditorTool.PageText);
+Click(PagePoint(420, 40));
+Pump();
+window.KeyTextInput("Hello page");
+Pump();
+Click(PagePoint(500, 70));
+Pump(600);
+var newText = doc.Session.Added.OfType<PDFinium.Core.Text.AddedText>().LastOrDefault();
+Check(newText != null && doc.Session.TextOf(newText) == "Hello page" && doc.Tool == EditorTool.EditContent,
+    $"clicking with the page Text tool and typing adds text to the page ({(newText == null ? "none" : doc.Session.TextOf(newText))})");
+Shot("19-add-to-page");
+doc.SetToolCommand.Execute(EditorTool.Select);
 doc.SetToolCommand.Execute(EditorTool.Select);
 
 var commented = Path.Combine(work, "Commented.pdf");
@@ -712,6 +732,10 @@ Check(string.Concat(savedText.Chars.Select(c => (char)c.CodePoint)).Contains("Me
 var savedLines = Wait(reread.TextLinesAsync(0));
 Check(savedLines.Any(l => l.Text == "Name" && Math.Abs(l.X - nameLine.X - 40) < 1) && savedLines.All(l => l.Text != "Email"),
     "and the moved line, without the deleted one");
+var savedItems = Wait(reread.PageItemsAsync(0));
+Check(savedItems.OfType<PDFinium.Core.Text.TextLine>().Any(l => l.Text == "Hello page")
+    && savedItems.OfType<PDFinium.Core.Text.PageGraphic>().Any(g => g.Fill == 0x1565C0),
+    "and the text and filled rectangle added to the page");
 WaitTask(reread.DisposeAsync().AsTask());
 ribbon.SelectedIndex = 2;
 Pump();

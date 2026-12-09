@@ -145,6 +145,41 @@
               </Border>
               <Border Classes="group">
                 <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Add to the page" />
+                  <StackPanel Orientation="Horizontal">
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Add text to the page itself: click where it goes and type. It wraps at the page edge; drag a corner later to change the width."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=PageText, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageText}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextT" FontSize="24" /><TextBlock Text="Text" /></StackPanel>
+                    </ToggleButton>
+                    <Button Classes="rb big" Command="{Binding AddPagePictureCommand}" ToolTip.Tip="Put a picture into the page itself (PNG, JPEG, GIF, BMP or WebP)">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Image" FontSize="24" /><TextBlock Text="Picture" /></StackPanel>
+                    </Button>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Draw a rectangle into the page itself: drag on the page"
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=PageRectangle, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageRectangle}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="RectangleLandscape" FontSize="24" /><TextBlock Text="Rectangle" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Draw an ellipse into the page itself: drag on the page"
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=PageEllipse, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageEllipse}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Circle" FontSize="24" /><TextBlock Text="Ellipse" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Draw a line into the page itself: drag from one end to the other"
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=PageLine, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageLine}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="LineHorizontal1" FontSize="24" /><TextBlock Text="Line" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Draw an arrow into the page itself: drag from its tail to its tip"
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=PageArrow, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageArrow}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowUpRight" FontSize="24" /><TextBlock Text="Arrow" /></StackPanel>
+                    </ToggleButton>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Find" />
                   <Button Classes="rb big" Command="{Binding Current.OpenFindCommand, FallbackValue={x:Null}}" ToolTip.Tip="Find text in the document (Ctrl+F)">
                     <StackPanel Spacing="2"><ic:FluentIcon Icon="Search" FontSize="24" /><TextBlock Text="Find" /></StackPanel>

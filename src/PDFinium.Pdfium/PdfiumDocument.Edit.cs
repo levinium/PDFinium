@@ -60,10 +60,25 @@ public readonly record struct ObjectMatrix(double A, double B, double C, double 
 }
 
 /// <summary>
-/// A picture to put on the page filling <see cref="At"/>: JPEG bytes kept as they are, or
-/// pixels as straight (not premultiplied) BGRA.
+/// A picture to put on the page: JPEG bytes kept as they are, or pixels as straight (not
+/// premultiplied) BGRA. <see cref="Matrix"/> takes the unit square to where it is drawn.
 /// </summary>
-public sealed record NewPicture(int Width, int Height, byte[]? Jpeg, byte[]? Bgra, PdfRect At);
+public sealed record NewPicture(int Width, int Height, byte[]? Jpeg, byte[]? Bgra, ObjectMatrix Matrix);
+
+public enum SegmentKind
+{
+    Move,
+    Line,
+
+    /// <summary>A Bézier curve through (X1, Y1) and (X2, Y2) to (X, Y).</summary>
+    Curve,
+    Close,
+}
+
+public readonly record struct PathSegment(SegmentKind Kind, double X, double Y, double X1 = 0, double Y1 = 0, double X2 = 0, double Y2 = 0);
+
+/// <summary>A drawn path to put on the page. It starts with a move.</summary>
+public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, uint? Stroke, double Width);
 
 /// <summary>New words drawn in one of the standard PDF fonts, with their baseline starting at (X, Y).</summary>
 public sealed record NewText(string Text, string FontName, double Size, double X, double Y, uint Color);
@@ -84,11 +99,14 @@ public sealed record PageObjectEdit(int PageIndex, IReadOnlyList<int> Objects)
 
     public double? StrokeWidth { get; init; }
 
-    /// <summary>Drawn in place of the objects (which are then removed).</summary>
-    public NewText? Text { get; init; }
+    /// <summary>The objects are taken away and the new content below drawn instead.</summary>
+    public bool Replace { get; init; }
 
-    /// <summary>Put in place of the objects (which are then removed).</summary>
+    public IReadOnlyList<NewText> Texts { get; init; } = [];
+
     public NewPicture? Picture { get; init; }
+
+    public IReadOnlyList<NewPath> Paths { get; init; } = [];
 }
 
 public sealed partial class PdfiumDocument
@@ -320,7 +338,7 @@ public sealed partial class PdfiumDocument
                 foreach (var edit in onPage)
                 {
                     var objects = edit.Objects.Select(ObjectAt).Where(o => o != 0);
-                    if (edit.Remove || edit.Text != null || edit.Picture != null)
+                    if (edit.Remove || edit.Replace)
                     {
                         old.AddRange(objects);
                     }
@@ -362,7 +380,15 @@ public sealed partial class PdfiumDocument
                     }
                 }
 
-                foreach (var r in onPage.Where(e => !e.Remove).Select(e => e.Text).OfType<NewText>().Where(t => t.Text.Length > 0))
+                foreach (var path in onPage.Where(e => !e.Remove).SelectMany(e => e.Paths))
+                {
+                    if (NewPathObject(path) is var drawn && drawn != 0)
+                    {
+                        Native.FPDFPage_InsertObject(page, drawn);
+                    }
+                }
+
+                foreach (var r in onPage.Where(e => !e.Remove).SelectMany(e => e.Texts).Where(t => t.Text.Length > 0))
                 {
                     var text = Native.FPDFPageObj_NewTextObj(doc, r.FontName, (float)r.Size);
                     if (text == 0)
@@ -437,10 +463,49 @@ public sealed partial class PdfiumDocument
             return 0;
         }
 
-        // An image draws into the unit square; the matrix stretches it over its place.
-        var at = picture.At;
-        Native.FPDFPageObj_SetMatrix(image, new Native.Matrix { A = (float)at.Width, D = (float)at.Height, E = (float)at.Left, F = (float)at.Bottom });
+        // An image draws into the unit square; the matrix takes it to its place.
+        var m = picture.Matrix;
+        Native.FPDFPageObj_SetMatrix(image, new Native.Matrix { A = (float)m.A, B = (float)m.B, C = (float)m.C, D = (float)m.D, E = (float)m.E, F = (float)m.F });
         return image;
+    }
+
+    private static nint NewPathObject(NewPath shape)
+    {
+        if (shape.Segments.Count < 2 || shape.Segments[0].Kind != SegmentKind.Move)
+        {
+            return 0;
+        }
+
+        var path = Native.FPDFPageObj_CreateNewPath((float)shape.Segments[0].X, (float)shape.Segments[0].Y);
+        if (path == 0)
+        {
+            return 0;
+        }
+
+        foreach (var s in shape.Segments.Skip(1))
+        {
+            _ = s.Kind switch
+            {
+                SegmentKind.Move => Native.FPDFPath_MoveTo(path, (float)s.X, (float)s.Y),
+                SegmentKind.Line => Native.FPDFPath_LineTo(path, (float)s.X, (float)s.Y),
+                SegmentKind.Curve => Native.FPDFPath_BezierTo(path, (float)s.X1, (float)s.Y1, (float)s.X2, (float)s.Y2, (float)s.X, (float)s.Y),
+                _ => Native.FPDFPath_Close(path),
+            };
+        }
+
+        Native.FPDFPath_SetDrawMode(path, shape.Fill != null ? 2 : 0, shape.Stroke != null ? 1 : 0);
+        if (shape.Fill is { } fill)
+        {
+            Native.FPDFPageObj_SetFillColor(path, (fill >> 16) & 0xFF, (fill >> 8) & 0xFF, fill & 0xFF, 255);
+        }
+
+        if (shape.Stroke is { } stroke)
+        {
+            Native.FPDFPageObj_SetStrokeColor(path, (stroke >> 16) & 0xFF, (stroke >> 8) & 0xFF, stroke & 0xFF, 255);
+            Native.FPDFPageObj_SetStrokeWidth(path, (float)shape.Width);
+        }
+
+        return path;
     }
 
     [ThreadStatic]
