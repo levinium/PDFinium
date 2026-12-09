@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PDFinium.App.Services;
 using PDFinium.Core;
+using PDFinium.Core.Pdf;
 using PDFinium.Pdfium;
 
 namespace PDFinium.App.ViewModels;
@@ -140,6 +141,16 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task OpenRecent(string path) => OpenPathAsync(path);
 
+    /// <summary>A new document with one blank page in the local paper size, ready for fields.</summary>
+    [RelayCommand]
+    private async Task New()
+    {
+        var (width, height) = BlankPdf.LocalPaper();
+        var session = await DocumentSession.OpenAsync(BlankPdf.Create(width, height), path: null);
+        Add(new DocumentViewModel(session));
+        Status = "New blank page. Add fields from the Forms tab, then save.";
+    }
+
     /// <summary>Opens a file, or switches to it if it is already open.</summary>
     public async Task OpenPathAsync(string path)
     {
@@ -199,6 +210,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void Add(DocumentViewModel doc)
     {
+        doc.Notice += message => Status = message;
         Documents.Add(doc);
         Current = doc;
     }

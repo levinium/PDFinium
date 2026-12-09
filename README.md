@@ -9,9 +9,14 @@ macOS Preview. If you can use Word, you can use PDFinium.
 ## What it does today
 
 - **View**: page thumbnails, zoom, find, several documents in tabs, recent files, drag and drop.
-- **Build forms**: text boxes, check boxes, radio buttons, dropdowns, list boxes, date fields
-  and signature boxes. Pick a field type, click the page, drag to size. Fields snap to each
-  other; align, match sizes and space them evenly from the ribbon.
+- **Build forms** on an existing PDF or a new blank page: text boxes (single or multi-line),
+  check boxes, radio buttons, dropdowns, list boxes, date fields and signature boxes. Pick a
+  field type, click the page, drag to size; hold Shift to place several. Fields snap to each
+  other; align, match sizes and space them evenly from the ribbon or the right-click menu.
+- **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
+  field on every page.
+- **Change several fields at once**: select them and set Required, font, size or alignment
+  in one go.
 - **Edit existing forms**: fields already in a PDF are picked up and can be changed.
 - **Tab order**: shown as numbers on the page, set automatically or by hand.
 - **Preview & Fill**: try the form the way someone filling it in will see it.

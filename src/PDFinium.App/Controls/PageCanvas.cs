@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -74,7 +75,7 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan }
     private Drag _drag;
     private Point _dragStart;
     private int _dragPage;
@@ -86,6 +87,13 @@ public sealed class PageCanvas : Control
     private bool _dragMoved;
     private IDisposable? _dragGroup;
 
+    // Ctrl/Cmd on a field: a drag copies the selection, a click without one toggles the field.
+    private FormField? _copyFrom;
+
+    // Panning: where the pointer and the scroll position were when the drag began.
+    private Point _panStart;
+    private Vector _panOffset;
+
     // Fill mode: the control editing a field, if any.
     private Control? _editor;
     private FormField? _editing;
@@ -94,7 +102,15 @@ public sealed class PageCanvas : Control
     {
         Focusable = true;
         ClipToBounds = true;
+        ContextRequested += OnContextRequested;
     }
+
+    private Cursor ToolCursor() => Document switch
+    {
+        { IsPlacing: true } => new Cursor(StandardCursorType.Cross),
+        { Tool: EditorTool.Hand } => new Cursor(StandardCursorType.Hand),
+        _ => Cursor.Default,
+    };
 
     /// <summary>Device-independent pixels per PDF point at the current zoom.</summary>
     private double Scale => (Document?.Zoom ?? 1) * 96.0 / 72.0;
@@ -135,6 +151,11 @@ public sealed class PageCanvas : Control
     {
         if (_subscribed != null)
         {
+            if (_scroller != null)
+            {
+                _subscribed.ScrollOffset = _scroller.Offset;
+            }
+
             _subscribed.Changed -= OnDocumentChanged;
             _subscribed.ScrollRequested -= OnScrollRequested;
             _subscribed.PropertyChanged -= OnDocumentPropertyChanged;
@@ -162,6 +183,21 @@ public sealed class PageCanvas : Control
         ApplyZoomMode();
         InvalidateMeasure();
         InvalidateVisual();
+
+        // Each tab comes back where it was left; a new one starts at the top. After layout, so
+        // the pages are measured and the offset isn't clamped to the previous document's size.
+        var offset = doc?.ScrollOffset ?? default;
+        if (_scroller != null)
+        {
+            _scroller.Offset = default;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_scroller != null && ReferenceEquals(Document, doc))
+                {
+                    _scroller.Offset = offset;
+                }
+            }, DispatcherPriority.Loaded);
+        }
     }
 
     private void OnDocumentChanged(object? sender, EventArgs e)
@@ -186,7 +222,7 @@ public sealed class PageCanvas : Control
                 ApplyZoomMode();
                 break;
             case nameof(DocumentViewModel.Tool):
-                Cursor = Document?.Tool is EditorTool.Select or null ? Cursor.Default : new Cursor(StandardCursorType.Cross);
+                Cursor = ToolCursor();
                 break;
             case nameof(DocumentViewModel.IsFillMode):
                 CloseEditor(commit: true);
@@ -727,7 +763,20 @@ public sealed class PageCanvas : Control
     {
         base.OnPointerPressed(e);
         var doc = Document;
-        if (doc == null || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        var point = e.GetCurrentPoint(this).Properties;
+        if (doc != null && _scroller != null && (point.IsMiddleButtonPressed || (point.IsLeftButtonPressed && doc.Tool == EditorTool.Hand && !doc.IsFillMode)))
+        {
+            _drag = Drag.Pan;
+            _dragStart = e.GetPosition(this);
+            _panStart = e.GetPosition(_scroller);
+            _panOffset = _scroller.Offset;
+            Cursor = new Cursor(StandardCursorType.SizeAll);
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (doc == null || !point.IsLeftButtonPressed)
         {
             return;
         }
@@ -746,7 +795,7 @@ public sealed class PageCanvas : Control
         _dragMoved = false;
         _guides.Clear();
 
-        if (doc.Tool != EditorTool.Select)
+        if (doc.IsPlacing)
         {
             _dragPage = PageAt(p);
             if (_dragPage >= 0)
@@ -760,7 +809,8 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (e.ClickCount == 2 && FieldAt(p) is { } dbl)
+        // Not with Ctrl/Cmd: two quick Ctrl+clicks add and remove a field, they don't open it.
+        if (e.ClickCount == 2 && !e.KeyModifiers.HasFlag(PlatformKeys.Command) && FieldAt(p) is { } dbl)
         {
             doc.Select(dbl);
             EditPropertiesRequested?.Invoke(this, EventArgs.Empty);
@@ -779,6 +829,18 @@ public sealed class PageCanvas : Control
         }
         else if (FieldAt(p) is { } field)
         {
+            if (e.KeyModifiers.HasFlag(PlatformKeys.Command) && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+            {
+                // Decided on the first move (copy) or on release (toggle).
+                _copyFrom = field;
+                _drag = Drag.Move;
+                _dragPage = field.PageIndex;
+                _dragGroup = doc.Session.Undo.Group("Copy fields");
+                e.Pointer.Capture(this);
+                e.Handled = true;
+                return;
+            }
+
             if (additive)
             {
                 doc.Select(field, add: true);
@@ -840,6 +902,30 @@ public sealed class PageCanvas : Control
             return;
         }
 
+        if (_drag == Drag.Pan)
+        {
+            if (_scroller != null)
+            {
+                var now = e.GetPosition(_scroller);
+                _scroller.Offset = _panOffset + (_panStart - now);
+            }
+
+            return;
+        }
+
+        if (!_dragMoved && _copyFrom is { } source)
+        {
+            // Ctrl/Cmd+drag: copy the selection (with this field in it) and move the copies.
+            if (!doc.Selected.Contains(source))
+            {
+                doc.Select(source, add: true);
+            }
+
+            doc.CopySelectionInPlace();
+            _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
+            _copyFrom = null;
+        }
+
         _dragMoved = true;
         var snap = !e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         switch (_drag)
@@ -877,7 +963,7 @@ public sealed class PageCanvas : Control
 
         if (doc.Tool != EditorTool.Select)
         {
-            Cursor = new Cursor(StandardCursorType.Cross);
+            Cursor = ToolCursor();
         }
         else if (HandleAt(p) is { } h)
         {
@@ -901,10 +987,21 @@ public sealed class PageCanvas : Control
         // Finish the gesture before letting go of the pointer: losing capture resets the drag state.
         var drag = _drag;
         _drag = Drag.None;
+        if (_copyFrom is { } toggled)
+        {
+            // Ctrl/Cmd+click without a drag adds the field to the selection or takes it out.
+            doc.Select(toggled, add: true);
+            _copyFrom = null;
+        }
+
         switch (drag)
         {
             case Drag.Place:
-                PlaceField(doc);
+                // Shift keeps the tool for placing several fields in a row.
+                PlaceField(doc, keepTool: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                break;
+            case Drag.Pan:
+                Cursor = ToolCursor();
                 break;
             case Drag.Marquee when _marquee is { } m:
                 doc.SelectMany(doc.Session.Fields.Where(f => f.PageIndex < _pageTops.Length && m.Intersects(FieldViewRect(f))), add: true);
@@ -926,13 +1023,14 @@ public sealed class PageCanvas : Control
         _dragGroup?.Dispose();
         _dragGroup = null;
         _drag = Drag.None;
+        _copyFrom = null;
         _marquee = null;
         _placing = null;
         _guides.Clear();
         InvalidateVisual();
     }
 
-    private void PlaceField(DocumentViewModel doc)
+    private void PlaceField(DocumentViewModel doc, bool keepTool)
     {
         var kind = DocumentViewModel.KindOf(doc.Tool);
         var page = PageRect(_dragPage)!.Value;
@@ -944,7 +1042,7 @@ public sealed class PageCanvas : Control
         else
         {
             // A click: the default size, its top-left corner at the click, kept on the page.
-            var (w, h) = DocumentViewModel.DefaultSize(kind);
+            var (w, h) = DocumentViewModel.DefaultSize(doc.Tool);
             var s = Scale;
             var rotated = Pages[_dragPage].Geometry.Rotate is 90 or 270;
             var (vw, vh) = rotated ? (h * s, w * s) : (w * s, h * s);
@@ -953,8 +1051,11 @@ public sealed class PageCanvas : Control
             view = new Rect(x, y, Math.Min(vw, page.Width), Math.Min(vh, page.Height));
         }
 
-        doc.AddField(kind, _dragPage, ToUser(_dragPage, view));
-        doc.Tool = EditorTool.Select;
+        doc.AddField(kind, _dragPage, ToUser(_dragPage, view), multiline: doc.Tool == EditorTool.MultilineText);
+        if (!keepTool)
+        {
+            doc.Tool = EditorTool.Select;
+        }
     }
 
     /// <summary>Moves every selected field by the drag, snapping the primary field's edges to neighbours.</summary>
@@ -1074,6 +1175,123 @@ public sealed class PageCanvas : Control
         }
 
         return (bestX ?? 0, bestY ?? 0);
+    }
+
+    // ---- Right-click menus ---------------------------------------------------------------
+
+    private static readonly (EditorTool Tool, string Label)[] AddableFields =
+    [
+        (EditorTool.Text, "Text field"),
+        (EditorTool.MultilineText, "Multi-line text"),
+        (EditorTool.CheckBox, "Check box"),
+        (EditorTool.Radio, "Radio button"),
+        (EditorTool.Dropdown, "Dropdown"),
+        (EditorTool.ListBox, "List box"),
+        (EditorTool.Date, "Date"),
+        (EditorTool.Signature, "Signature"),
+    ];
+
+    /// <summary>
+    /// Right-click (or the menu key): on a field, what can be done to the selection; on the page,
+    /// paste and adding a field right there.
+    /// </summary>
+    private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
+    {
+        var doc = Document;
+        if (doc == null || doc.IsFillMode || _drag != Drag.None)
+        {
+            return;
+        }
+
+        var p = e.TryGetPosition(this, out var at) ? at : doc.Primary is { } primary ? FieldViewRect(primary).Center : default;
+        var cmd = PlatformKeys.Command;
+        var items = new List<Control>();
+        if (FieldAt(p) is { } field)
+        {
+            if (!doc.Selected.Contains(field))
+            {
+                doc.Select(field);
+            }
+
+            items.Add(Item("Cut", doc.CutCommand, new KeyGesture(Key.X, cmd)));
+            items.Add(Item("Copy", doc.CopyCommand, new KeyGesture(Key.C, cmd)));
+            items.Add(Item("Paste", doc.PasteCommand, new KeyGesture(Key.V, cmd)));
+            items.Add(Item("Duplicate", doc.DuplicateCommand, new KeyGesture(Key.D, cmd)));
+            items.Add(Item("Duplicate across pages", doc.DuplicateAcrossPagesCommand));
+            items.Add(Item("Delete", doc.DeleteCommand, new KeyGesture(Key.Delete)));
+            items.Add(new Separator());
+            if (doc.HasMultipleSelected)
+            {
+                items.Add(new MenuItem
+                {
+                    Header = "Align",
+                    ItemsSource = new Control[]
+                    {
+                        Item("Left edges", doc.AlignLeftCommand),
+                        Item("Centers", doc.AlignCenterCommand),
+                        Item("Right edges", doc.AlignRightCommand),
+                        new Separator(),
+                        Item("Top edges", doc.AlignTopCommand),
+                        Item("Middles", doc.AlignMiddleCommand),
+                        Item("Bottom edges", doc.AlignBottomCommand),
+                        new Separator(),
+                        Item("Same size", doc.SameSizeCommand),
+                    },
+                });
+            }
+
+            items.Add(new MenuItem
+            {
+                Header = "Tab order",
+                ItemsSource = new Control[] { Item("Earlier", doc.TabEarlierCommand), Item("Later", doc.TabLaterCommand) },
+            });
+            items.Add(new Separator());
+            var properties = new MenuItem { Header = "Properties…" };
+            properties.Click += (_, _) => EditPropertiesRequested?.Invoke(this, EventArgs.Empty);
+            items.Add(properties);
+        }
+        else
+        {
+            var page = PageAt(p);
+            items.Add(Item("Paste", doc.PasteCommand, new KeyGesture(Key.V, cmd)));
+            items.Add(Item("Select all on this page", doc.SelectAllCommand, new KeyGesture(Key.A, cmd)));
+            if (page >= 0)
+            {
+                items.Add(new Separator());
+                var add = new MenuItem { Header = "Add a field here" };
+                add.ItemsSource = AddableFields.Select(t =>
+                {
+                    var item = new MenuItem { Header = t.Label };
+                    item.Click += (_, _) => PlaceAt(doc, t.Tool, page, p);
+                    return item;
+                }).ToList();
+                items.Add(add);
+            }
+        }
+
+        var menu = new ContextMenu { ItemsSource = items, Placement = PlacementMode.Pointer };
+        LastMenu = menu;
+        menu.Open(this);
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    /// <summary>The menu shown last (for the UI check).</summary>
+    internal ContextMenu? LastMenu { get; private set; }
+
+    private static MenuItem Item(string header, System.Windows.Input.ICommand command, KeyGesture? gesture = null) =>
+        new() { Header = header, Command = command, InputGesture = gesture };
+
+    /// <summary>Places a field of the default size with its top-left corner at a point.</summary>
+    private void PlaceAt(DocumentViewModel doc, EditorTool tool, int page, Point p)
+    {
+        doc.IsFillMode = false;
+        doc.Tool = tool;
+        _dragPage = page;
+        _dragStart = p;
+        _dragMoved = false;
+        PlaceField(doc, keepTool: false);
+        InvalidateVisual();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

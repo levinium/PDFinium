@@ -131,6 +131,7 @@ public partial class MainWindow : Window, IShell
         }
 
         DocumentViewModel? Doc() => model.Current;
+        Add(Key.N, KeyModifiers.None, () => model.NewCommand);
         Add(Key.O, KeyModifiers.None, () => model.OpenCommand);
         Add(Key.S, KeyModifiers.None, () => model.SaveCommand);
         Add(Key.S, KeyModifiers.Shift, () => model.SaveAsCommand);
@@ -140,6 +141,7 @@ public partial class MainWindow : Window, IShell
         Add(Key.Y, KeyModifiers.None, () => Doc()?.RedoCommand);
         Add(Key.F, KeyModifiers.None, () => Doc()?.OpenFindCommand);
         Add(Key.D, KeyModifiers.None, () => Doc()?.DuplicateCommand);
+        Add(Key.X, KeyModifiers.None, () => Doc()?.CutCommand);
         Add(Key.C, KeyModifiers.None, () => Doc()?.CopyCommand);
         Add(Key.V, KeyModifiers.None, () => Doc()?.PasteCommand);
         Add(Key.A, KeyModifiers.None, () => Doc()?.SelectAllCommand);
@@ -186,6 +188,7 @@ public partial class MainWindow : Window, IShell
             {
                 Menu =
                 [
+                    Item("New", () => model.NewCommand, new KeyGesture(Key.N, cmd)),
                     Item("Open…", () => model.OpenCommand, new KeyGesture(Key.O, cmd)),
                     Item("Save", () => model.SaveCommand, new KeyGesture(Key.S, cmd)),
                     Item("Save As…", () => model.SaveAsCommand, new KeyGesture(Key.S, cmd | KeyModifiers.Shift)),
@@ -200,6 +203,7 @@ public partial class MainWindow : Window, IShell
                     Item("Undo", () => model.Current?.UndoCommand, new KeyGesture(Key.Z, cmd)),
                     Item("Redo", () => model.Current?.RedoCommand, new KeyGesture(Key.Z, cmd | KeyModifiers.Shift)),
                     new NativeMenuItemSeparator(),
+                    Item("Cut", () => model.Current?.CutCommand, new KeyGesture(Key.X, cmd)),
                     Item("Copy", () => model.Current?.CopyCommand, new KeyGesture(Key.C, cmd)),
                     Item("Paste", () => model.Current?.PasteCommand, new KeyGesture(Key.V, cmd)),
                     Item("Duplicate", () => model.Current?.DuplicateCommand, new KeyGesture(Key.D, cmd)),

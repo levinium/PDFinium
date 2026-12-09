@@ -13,9 +13,41 @@
       <TextBlock Classes="hint" Margin="0,8,0,0" IsVisible="{Binding !HasSelection}"
                  Text="Pick a field type on the Forms tab, then click the page to place it. Select a field to change it here." />
 
-      <TextBlock Classes="hint" Margin="0,6,0,0" IsVisible="{Binding HasMultipleSelected}" Text="{Binding SelectionSummary}" />
+      <!-- Several fields: the settings they share. "Mixed" where they differ. -->
+      <Border IsVisible="{Binding HasMultipleSelected}">
+      <StackPanel DataContext="{Binding Shared}" x:DataType="vm:SharedSettings">
+        <TextBlock Classes="hint" Margin="0,6,0,0" Text="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).SelectionSummary}" />
+        <TextBlock Classes="hint" Margin="0,3,0,0" Text="Changes here apply to every selected field. A filled box means the fields differ." />
+        <WrapPanel Margin="0,8,0,0">
+          <CheckBox x:Name="SharedRequired" Content="Required" IsChecked="{Binding Required}" Margin="0,0,16,0" />
+          <CheckBox Content="Read only" IsChecked="{Binding ReadOnly}" />
+        </WrapPanel>
+        <StackPanel IsVisible="{Binding HasTextFields}">
+          <TextBlock Classes="section" Text="Appearance" />
+          <Grid ColumnDefinitions="*,8,118">
+            <StackPanel>
+              <TextBlock Classes="label" Text="Font" />
+              <ComboBox ItemsSource="{x:Static v:Labels.Fonts}" SelectedItem="{Binding Font}" HorizontalAlignment="Stretch" PlaceholderText="Mixed">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="f:FieldFont">
+                    <TextBlock Text="{Binding Converter={x:Static v:Labels.Font}}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Classes="label" Text="Size (0 = auto)" />
+              <NumericUpDown Value="{Binding FontSize}" Minimum="0" Maximum="144" Increment="1" FormatString="0.#" PlaceholderText="Mixed" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Classes="label" Text="Alignment" />
+          <ComboBox ItemsSource="{x:Static v:Labels.Aligns}" SelectedItem="{Binding Align}" HorizontalAlignment="Stretch" PlaceholderText="Mixed" />
+        </StackPanel>
+        <CheckBox Content="Show border and background" Margin="0,10,0,0" IsChecked="{Binding ShowBorder}" />
+      </StackPanel>
+      </Border>
 
-      <Border IsVisible="{Binding HasSelection}">
+      <Border IsVisible="{Binding HasSingleSelection}">
       <StackPanel DataContext="{Binding Primary}" x:DataType="f:FormField">
         <TextBlock Classes="hint" Margin="0,6,0,0" Text="{Binding Kind, Converter={x:Static v:Labels.Kind}}" />
 

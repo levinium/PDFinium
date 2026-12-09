@@ -6,6 +6,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using PDFinium.App;
 using PDFinium.App.Controls;
@@ -13,6 +14,7 @@ using PDFinium.App.Services;
 using PDFinium.App.ViewModels;
 using PDFinium.Core.Forms;
 using PDFinium.Core.Pdf;
+using PDFinium.Pdfium;
 
 // Runs the real main window headlessly, scripts the main flows (open, place fields, move, undo,
 // fill, save) and saves a screenshot after each. Usage: PDFinium.UiCheck <output folder>
@@ -254,6 +256,133 @@ model.Theme = ThemeChoice.Dark;
 doc.Select(dropdown);
 Shot("05-dark");
 model.Theme = ThemeChoice.Light;
+
+// ---- Editing extras ----------------------------------------------------------------------
+var cmd = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+var scroller = canvas.FindAncestorOfType<ScrollViewer>()!;
+scroller.Offset = new Vector(0, 0);
+Pump();
+
+void DragWith(Point from, Point to, RawInputModifiers mods)
+{
+    window.MouseMove(from, mods);
+    window.MouseDown(from, MouseButton.Left, mods | RawInputModifiers.LeftMouseButton);
+    for (var i = 1; i <= 6; i++)
+    {
+        window.MouseMove(new Point(from.X + (to.X - from.X) * i / 6, from.Y + (to.Y - from.Y) * i / 6), mods | RawInputModifiers.LeftMouseButton);
+        Pump(20);
+    }
+
+    window.MouseUp(to, MouseButton.Left, mods);
+    Pump(150);
+}
+
+// Multi-line text: a taller box that wraps.
+doc.SetToolCommand.Execute(EditorTool.MultilineText);
+Click(PagePoint(160, 420));
+var notes = doc.Session.Fields[^1];
+Check(notes.Multiline && Math.Abs(notes.Rect.Right - notes.Rect.Left - 220) < 1, "Multi-line places a wide wrapping text box");
+
+// Shift keeps the tool for placing several in a row.
+doc.SetToolCommand.Execute(EditorTool.CheckBox);
+var before2 = doc.Session.Fields.Count;
+Click(PagePoint(420, 236), RawInputModifiers.Shift);
+Check(doc.Tool == EditorTool.CheckBox, "Shift+click keeps the tool");
+Click(PagePoint(450, 236));
+Check(doc.Session.Fields.Count == before2 + 2 && doc.Tool == EditorTool.Select, "a plain click places the last one and goes back to Select");
+
+// Ctrl/Cmd+click adds to the selection and takes away again.
+doc.Select(name);
+Click(PagePoint(200, 190), cmd);
+Check(doc.Selected.Count == 2 && doc.Selected.Contains(email), "Ctrl+click adds a field to the selection");
+Click(PagePoint(200, 190), cmd);
+Check(doc.Selected.Count == 1 && !doc.Selected.Contains(email), "Ctrl+click again takes it out");
+
+// Ctrl/Cmd+drag copies; one undo takes the copy away.
+var countBeforeCopy = doc.Session.Fields.Count;
+var nameRect = name.Rect;
+DragWith(PagePoint(200, 150), PagePoint(200, 480), cmd);
+var copy = doc.Primary!;
+Check(doc.Session.Fields.Count == countBeforeCopy + 1 && name.Rect == nameRect && copy != name && copy.Rect.Top < nameRect.Top - 200,
+    $"Ctrl+drag copies the field and leaves the original ({copy.Name})");
+doc.UndoCommand.Execute(null);
+Pump();
+Check(doc.Session.Fields.Count == countBeforeCopy, "one undo removes the copy");
+
+// Several selected: shared settings, "Mixed" where they differ, one undo step.
+doc.SelectMany([name, email], add: false);
+email.Font = FieldFont.Times;
+Pump();
+Check(doc.Shared.Font == null && doc.Shared.Required == false, "two fields with different fonts show Mixed");
+doc.Shared.Required = true;
+Check(name.Required && email.Required, "Required set on both at once");
+Shot("07-multi-select");
+doc.UndoCommand.Execute(null);
+Check(!name.Required && !email.Required, "one undo clears it on both");
+
+// Duplicate across pages keeps the name, so the copies share the value.
+doc.Select(email);
+doc.DuplicateAcrossPagesCommand.Execute(null);
+Check(doc.Session.Fields.Any(f => f.PageIndex == 1 && f.Name == "email" && f.Rect == email.Rect), "Across pages puts a copy on page 2");
+doc.UndoCommand.Execute(null);
+
+// Clear form, then undo it.
+doc.ClearFormCommand.Execute(null);
+Check(name.Value == "" && !agree.IsOn, "Clear form empties the fields");
+doc.UndoCommand.Execute(null);
+Check(name.Value == "Ada Lovelace" && agree.IsOn, "undo brings the values back");
+
+// Cut and paste.
+var countBeforeCut = doc.Session.Fields.Count;
+doc.Select(date);
+doc.CutCommand.Execute(null);
+Check(doc.Session.Fields.Count == countBeforeCut - 1, "Cut removes the field");
+doc.PasteCommand.Execute(null);
+Check(doc.Session.Fields.Count == countBeforeCut, "Paste puts it back");
+
+// Right-click on a field: the field menu.
+doc.Select(null);
+var at = PagePoint(200, 150);
+window.MouseMove(at);
+window.MouseDown(at, MouseButton.Right, RawInputModifiers.RightMouseButton);
+window.MouseUp(at, MouseButton.Right);
+Pump();
+var headers = canvas.LastMenu?.ItemsSource?.OfType<MenuItem>().Select(m => m.Header as string).ToList() ?? [];
+Check(canvas.LastMenu?.IsOpen == true && headers.Contains("Duplicate") && headers.Contains("Properties…") && doc.Primary == name,
+    $"right-click on a field opens its menu ({string.Join(", ", headers)})");
+canvas.LastMenu?.Close();
+Pump();
+
+// Hand: dragging scrolls the page.
+doc.SetToolCommand.Execute(EditorTool.Hand);
+var offset = scroller.Offset.Y;
+DragWith(PagePoint(300, 380), PagePoint(300, 230), RawInputModifiers.None);
+Check(scroller.Offset.Y > offset + 100, $"Hand drag scrolls ({offset:0} to {scroller.Offset.Y:0})");
+doc.SetToolCommand.Execute(EditorTool.Select);
+var panned = scroller.Offset.Y;
+
+// Every button has a name a screen reader can say.
+var unnamed = window.GetLogicalDescendants().OfType<Button>()
+    .Where(b => string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetName(b)))
+    .Select(b => b.Name ?? b.GetType().Name).ToList();
+Check(unnamed.Count == 0, $"every button has an accessible name ({unnamed.Count} without: {string.Join(", ", unnamed.Take(5))})");
+
+// New: a blank page to build on, savable as a form.
+model.NewCommand.Execute(null);
+Pump(800);
+var blank = model.Current!;
+Check(blank != doc && blank.PageCount == 1 && blank.Title.StartsWith("Untitled.pdf", StringComparison.Ordinal), $"New opens a blank page ({blank.Title})");
+blank.AddField(FieldKind.Text, 0, new PdfRect(72, 700, 272, 722));
+using (var built = PdfSource.Open(blank.Session.Build()))
+{
+    Check(FormReader.Read(built).Fields.Count == 1, "a field on the blank page saves");
+}
+
+Check(scroller.Offset.Y < 1, $"a new tab starts at the top ({scroller.Offset.Y:0})");
+Shot("08-new-blank");
+model.Current = doc;
+Pump();
+Check(Math.Abs(scroller.Offset.Y - panned) < 1, $"going back to a tab restores its scroll position ({scroller.Offset.Y:0} vs {panned:0})");
 
 Console.WriteLine(failures.Count == 0 ? "ALL PASSED" : $"{failures.Count} FAILED");
 try

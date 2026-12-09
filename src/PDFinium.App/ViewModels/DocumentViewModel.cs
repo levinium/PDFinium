@@ -11,7 +11,11 @@ namespace PDFinium.App.ViewModels;
 public enum EditorTool
 {
     Select,
+
+    /// <summary>Drag to scroll the page, as with a hand.</summary>
+    Hand,
     Text,
+    MultilineText,
     CheckBox,
     Radio,
     Dropdown,
@@ -59,8 +63,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
             Changed?.Invoke(this, EventArgs.Empty);
         };
+        Shared = new SharedSettings(this);
+        Changed += (_, _) => Shared.Refresh();
         Selected.CollectionChanged += (_, _) =>
         {
+            OnPropertyChanged(nameof(HasSingleSelection));
             OnPropertyChanged(nameof(Primary));
             OnPropertyChanged(nameof(HasSelection));
             OnPropertyChanged(nameof(HasMultipleSelected));
@@ -107,6 +114,14 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     public bool HasMultipleSelected => Selected.Count > 1;
 
+    public bool HasSingleSelection => Selected.Count == 1;
+
+    /// <summary>What several selected fields share, for the properties panel.</summary>
+    public SharedSettings Shared { get; }
+
+    /// <summary>A click on the page places a field (not Select or Hand).</summary>
+    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand);
+
     public string SelectionSummary => Selected.Count switch
     {
         0 => "",
@@ -149,6 +164,9 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     public ObservableCollection<SearchHit> Hits { get; } = [];
 
+    /// <summary>Where the view was scrolled to, kept while another tab is showing.</summary>
+    public Avalonia.Vector ScrollOffset { get; set; }
+
     public string ZoomText => $"{Math.Round(Zoom * 100)}%";
 
     partial void OnZoomChanged(double value) => OnPropertyChanged(nameof(ZoomText));
@@ -164,7 +182,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    partial void OnToolChanged(EditorTool value) => Changed?.Invoke(this, EventArgs.Empty);
+    partial void OnToolChanged(EditorTool value)
+    {
+        OnPropertyChanged(nameof(IsPlacing));
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 
     // ---- History -------------------------------------------------------------------------
 
@@ -186,6 +208,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         IsFillMode = false;
         Tool = Tool == tool && tool != EditorTool.Select ? EditorTool.Select : tool;
     }
+
+    /// <summary>The size a field gets from a click with this tool, in points.</summary>
+    public static (double W, double H) DefaultSize(EditorTool tool) =>
+        tool == EditorTool.MultilineText ? (220, 66) : DefaultSize(KindOf(tool));
 
     /// <summary>The size a field gets from a click without a drag, in points.</summary>
     public static (double W, double H) DefaultSize(FieldKind kind) => kind switch
@@ -212,9 +238,9 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     /// Places a new field. A radio button placed while another radio is selected joins its group,
     /// which is how a set of choices is built: place one, then the next beside it.
     /// </summary>
-    public FormField AddField(FieldKind kind, int pageIndex, PdfRect rect)
+    public FormField AddField(FieldKind kind, int pageIndex, PdfRect rect, bool multiline = false)
     {
-        var field = new FormField { Kind = kind, PageIndex = pageIndex, Rect = rect };
+        var field = new FormField { Kind = kind, PageIndex = pageIndex, Rect = rect, Multiline = multiline && kind == FieldKind.Text };
         if (kind == FieldKind.Radio && Primary is { Kind: FieldKind.Radio } group)
         {
             field.Name = group.Name;
@@ -310,7 +336,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     private IEnumerable<IRelayCommand> SelectionCommands =>
     [
-        DeleteCommand, DuplicateCommand, CopyCommand, AlignLeftCommand, AlignRightCommand, AlignTopCommand, AlignBottomCommand,
+        DeleteCommand, DuplicateCommand, CopyCommand, CutCommand, DuplicateAcrossPagesCommand, AlignLeftCommand, AlignRightCommand, AlignTopCommand, AlignBottomCommand,
         AlignCenterCommand, AlignMiddleCommand, SameWidthCommand, SameHeightCommand, SameSizeCommand, DistributeAcrossCommand, DistributeDownCommand,
         TabEarlierCommand, TabLaterCommand,
     ];
@@ -340,6 +366,100 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     [RelayCommand(CanExecute = nameof(AnySelected))]
     private void Copy() => _clipboard = [.. Selected.Select(f => f.Clone())];
+
+    [RelayCommand(CanExecute = nameof(AnySelected))]
+    private void Cut()
+    {
+        Copy();
+        using (Session.Undo.Group(Selected.Count == 1 ? "Cut field" : "Cut fields"))
+        {
+            foreach (var f in Selected.ToList())
+            {
+                Session.Fields.Remove(f);
+            }
+        }
+
+        Selected.Clear();
+    }
+
+    /// <summary>
+    /// Copies the selection onto every other page at the same place, keeping the names so each
+    /// copy shows the same value (a name or date repeated in every page's header, say).
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(AnySelected))]
+    private void DuplicateAcrossPages()
+    {
+        var copies = new List<FormField>();
+        using (Session.Undo.Group("Duplicate across pages"))
+        {
+            foreach (var s in Selected.ToList())
+            {
+                for (var page = 0; page < PageCount; page++)
+                {
+                    if (page == s.PageIndex || Session.Fields.Any(f => f.PageIndex == page && f.Name == s.Name && f.Rect == s.Rect))
+                    {
+                        continue;
+                    }
+
+                    var copy = s.Clone();
+                    copy.PageIndex = page;
+                    Session.Fields.Add(copy);
+                    copies.Add(copy);
+                }
+            }
+        }
+
+        if (copies.Count == 0)
+        {
+            return;
+        }
+
+        Notice?.Invoke($"Added {copies.Count} {(copies.Count == 1 ? "copy" : "copies")} on the other pages.");
+    }
+
+    /// <summary>Tells the window what a command did, for the status bar.</summary>
+    public event Action<string>? Notice;
+
+    /// <summary>Puts every field back to its default value (blank, or the default set for it).</summary>
+    [RelayCommand]
+    private void ClearForm()
+    {
+        using (Session.Undo.Group("Clear form"))
+        {
+            foreach (var f in Session.Fields)
+            {
+                f.Value = f.Kind is FieldKind.CheckBox or FieldKind.Radio
+                    ? (f.DefaultValue == f.ExportValue ? f.ExportValue : "")
+                    : f.DefaultValue;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Copies of the selection in the same place, selected (Ctrl/Cmd+drag copies, then moves them).
+    /// </summary>
+    public void CopySelectionInPlace()
+    {
+        var copies = new List<FormField>();
+        foreach (var s in Selected.ToList())
+        {
+            var copy = s.Clone();
+            if (copy.Kind != FieldKind.Radio)
+            {
+                copy.Name = NextName(s.Name);
+            }
+            else
+            {
+                copy.ExportValue = UniqueExport(copy.Name);
+            }
+
+            copy.Value = copy.Kind == FieldKind.Radio ? "" : copy.Value;
+            Session.Fields.Add(copy);
+            copies.Add(copy);
+        }
+
+        SelectMany(copies, false);
+    }
 
     [RelayCommand]
     private void Paste()
