@@ -103,11 +103,13 @@ jobs:
       - name: Pack
         run: |
           $icon = switch ($env:RUNNER_OS) { 'Windows' { 'src/PDFinium.App/Assets/pdfinium.ico' } 'macOS' { 'pdfinium.icns' } default { 'src/PDFinium.App/Assets/pdfinium-256.png' } }
-          $extra = switch ($env:RUNNER_OS) {
-            'Windows' { @('--msi') }
-            'macOS' { @('--bundleId', 'io.github.levinium.pdfinium', '--plist', 'Info.plist') }
-            default { @('--categories', 'Office;Viewer') }
-          }
+          # @(...) keeps a one-item list a list; otherwise splatting spells the string out.
+          # macOS: the Info.plist carries the bundle id (vpk refuses --bundleId with --plist).
+          $extra = @(switch ($env:RUNNER_OS) {
+            'Windows' { '--msi' }
+            'macOS' { '--plist', 'Info.plist' }
+            default { '--categories', 'Office;Viewer' }
+          })
           dotnet vpk pack --packId PDFinium --packVersion ${{ steps.version.outputs.value }} --packDir publish --mainExe ${{ matrix.exe }} `
             --packTitle PDFinium --packAuthors levinium --icon $icon --channel ${{ matrix.rid }} --runtime ${{ matrix.rid }} -o releases @extra
           if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
