@@ -44,6 +44,7 @@ public sealed partial class PageItemSettings : ObservableObject
     public string KindLabel => Item switch
     {
         TextLine or AddedText => "Text on the Page",
+        TextParagraph => "Paragraph on the Page",
         PagePicture => "Picture on the Page",
         _ => "Line or Shape on the Page",
     };
@@ -51,6 +52,7 @@ public sealed partial class PageItemSettings : ObservableObject
     public string Hint => Item switch
     {
         TextLine => "Click the words to change them; drag the four-arrow handle or the edge to move the line. A new font or size draws the line again in the closest standard font; a new colour keeps its own font.",
+        TextParagraph => "Click the words to change the whole paragraph; it rewraps to its width. Drag the four-arrow handle or the edge to move it, and the side grips to change its width. New words, a new font or size, or a new width draw it in the closest standard font.",
         AddedText => "Click the words to change them. Drag the four-arrow handle or the edge to move it, and the side grips to change the width it wraps to (also while typing).",
         AddedShape { IsLine: true } => "Drag it to move it, or drag an end to move just that end (hold Shift to keep it level, upright or at 45 degrees).",
         PageGraphic { IsAdded: false } g when Math.Min(g.Bounds.Width, g.Bounds.Height) < 4 => "Drag it to move it, or drag an end to make it longer or shorter.",

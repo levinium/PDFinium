@@ -350,13 +350,13 @@ public sealed class PageCanvas : Control
 
         if (_lineEditor != null && _editingLine is { } editingLine && Document is { } lineDoc && PageRect(editingLine.PageIndex) is { } linePage)
         {
-            if (editingLine is AddedText)
+            if (editingLine.Wraps)
             {
                 var s = Scale;
                 var style = _editingDraft ? lineDoc.PageTextStyle : lineDoc.Session.StyleOf(editingLine);
                 var box = TypingBox(lineDoc, editingLine);
                 var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(style.Family, _lineEditor.Text ?? "", style.Size, Math.Max(style.Size, box.Width)).Count;
-                var step = style.Size * DocumentSession.AddedLineSpacing;
+                var step = LineStep(lineDoc, editingLine);
                 var corner = ViewPoint(editingLine.PageIndex, box.Left, box.Top);
                 _lineEditor.Arrange(new Rect(corner.X - 1, corner.Y - 1, box.Width * s + 2, (Math.Max(1, lines) + 1) * step * s + 2));
             }
@@ -711,7 +711,7 @@ public sealed class PageCanvas : Control
 
         var bounds = ReferenceEquals(item, _selectedItem) && _itemPreview is { } preview ? preview : doc.Session.BoundsOf(item);
         var r = ToView(page, bounds).Inflate(1.5);
-        if (item is AddedText)
+        if (item.Wraps)
         {
             var (left, right) = SideGrips(r);
             return [(left, 4), (right, 5), (MoveGripAt(r), MoveGrip)];
@@ -815,8 +815,20 @@ public sealed class PageCanvas : Control
         _ => StandardCursorType.Cross,
     };
 
-    /// <summary>Drawn from the model, not from the page picture: stretching a picture of them would distort them.</summary>
-    private static bool DrawsFromModel(PageItem item) => item is AddedText or AddedShape;
+    /// <summary>
+    /// Drawn from the model, not from the page picture: stretching a picture of them would distort them.
+    /// A paragraph of the file's text is, once it rewraps; moved as it is, the page's own picture of it moves.
+    /// </summary>
+    private bool DrawsFromModel(DocumentViewModel doc, PageItem item, PdfRect? preview = null) => item switch
+    {
+        AddedText or AddedShape => true,
+        TextParagraph p => doc.Session.Rewraps(p) || preview is { } b && Math.Abs(b.Width - doc.Session.BoundsOf(p).Width) > 0.5,
+        _ => false,
+    };
+
+    /// <summary>The distance between the lines of wrapping text being typed or drawn.</summary>
+    private double LineStep(DocumentViewModel doc, PageItem item) =>
+        _editingDraft && ReferenceEquals(item, _editingLine) ? doc.PageTextStyle.Size * DocumentSession.AddedLineSpacing : doc.Session.LineStepOf(item);
 
     /// <summary>
     /// In Edit: a faint outline round the text and pictures that can be edited, a stronger one
@@ -827,7 +839,7 @@ public sealed class PageCanvas : Control
         _held.RemoveAll(h => _bitmapVersions.GetValueOrDefault(h.Item.PageIndex) >= h.Version);
         foreach (var held in _held.Where(h => visible.Contains(h.Item.PageIndex)))
         {
-            if (DrawsFromModel(held.Item))
+            if (DrawsFromModel(doc, held.Item))
             {
                 FillWhite(context, held.Item.PageIndex, held.From);
                 if (!doc.Session.EditOf(held.Item).Deleted && (!held.Item.IsAdded || doc.Session.Added.Contains(held.Item)))
@@ -843,7 +855,7 @@ public sealed class PageCanvas : Control
 
         if (_itemPreview is { } preview && _selectedItem is { } dragged)
         {
-            if (DrawsFromModel(dragged))
+            if (DrawsFromModel(doc, dragged, preview))
             {
                 FillWhite(context, dragged.PageIndex, _itemStart);
                 DrawFromModel(context, doc, dragged, preview, _endsPreview);
@@ -906,19 +918,19 @@ public sealed class PageCanvas : Control
         var s = Scale;
         var page = item.PageIndex;
         var session = doc.Session;
-        if (item is AddedText)
+        if (item.Wraps)
         {
             var style = session.StyleOf(item);
-            var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(style.Family, session.TextOf(item), style.Size, Math.Max(style.Size, box.Width));
-            var (ascent, _) = PDFinium.Core.Forms.FontMetrics.Vertical(style.Family);
-            var step = style.Size * DocumentSession.AddedLineSpacing;
-            var baseline = box.Top - (step - style.Size) / 2 - style.Size * ascent;
+            var lines = session.LinesOf(item, box);
+            var step = session.LineStepOf(item);
+            var baseline = session.FirstBaselineAt(item, box);
+            var x = item is TextParagraph para ? para.First.X + box.Left - para.Bounds.Left : box.Left;
             var typeface = new Typeface(FontFamilyFor(style.Family), style.Italic ? FontStyle.Italic : FontStyle.Normal, style.Bold ? FontWeight.Bold : FontWeight.Normal);
             var brush = new SolidColorBrush(Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color));
             for (var i = 0; i < lines.Count; i++)
             {
                 var text = new FormattedText(lines[i], CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, style.Size * s), brush);
-                var at = ViewPoint(page, box.Left, baseline - i * step);
+                var at = ViewPoint(page, x, baseline - i * step);
                 context.DrawText(text, new Point(at.X, at.Y - text.Baseline));
             }
 
@@ -1003,8 +1015,8 @@ public sealed class PageCanvas : Control
         if (_itemHandle is 4 or 5)
         {
             return _itemHandle == 4
-                ? r with { Left = Math.Min(r.Left + dx, r.Right - Math.Max(minW, _selectedItem is AddedText ? 24 : 0)) }
-                : r with { Right = Math.Max(r.Right + dx, r.Left + Math.Max(minW, _selectedItem is AddedText ? 24 : 0)) };
+                ? r with { Left = Math.Min(r.Left + dx, r.Right - Math.Max(minW, _selectedItem?.Wraps == true ? 24 : 0)) }
+                : r with { Right = Math.Max(r.Right + dx, r.Left + Math.Max(minW, _selectedItem?.Wraps == true ? 24 : 0)) };
         }
 
         if (_itemHandle is 8 or 9)
@@ -1086,7 +1098,7 @@ public sealed class PageCanvas : Control
         }
         else if (!_dragMoved && item.IsText && !_pressToMove)
         {
-            OpenTextEditor(doc, item, draft: false);
+            OpenTextEditor(doc, item, draft: false, at: _dragStart);
         }
 
         InvalidateVisual();
@@ -1141,7 +1153,7 @@ public sealed class PageCanvas : Control
             return null;
         }
 
-        if (_lineEditor != null && _editingLine is AddedText added)
+        if (_lineEditor != null && _editingLine is { Wraps: true } added)
         {
             return (added.PageIndex, TypingBox(doc, added));
         }
@@ -1169,7 +1181,7 @@ public sealed class PageCanvas : Control
             spare = Document!.PageTextStyle.Size;
         }
 
-        var lineHeight = spare * (_lineEditor != null ? DocumentSession.AddedLineSpacing : TextBoxLayout.LineSpacing) * Scale;
+        var lineHeight = (_lineEditor != null ? LineStep(Document!, _editingLine!) : spare * TextBoxLayout.LineSpacing) * Scale;
         var r = editor.Bounds;
         var text = new Rect(r.Left, r.Top, r.Width, Math.Max(lineHeight, r.Height - lineHeight));
         var (left, right) = SideGrips(text);
@@ -1247,12 +1259,13 @@ public sealed class PageCanvas : Control
     /// Opens the editor on text: one line for a line of the file's text, wrapping lines for
     /// added text. A draft is new text, put on the page only once it has words.
     /// </summary>
-    private void OpenTextEditor(DocumentViewModel doc, PageItem item, bool draft)
+    /// <param name="at">Where the words were clicked: wrapping text puts the caret there.</param>
+    private void OpenTextEditor(DocumentViewModel doc, PageItem item, bool draft, Point? at = null)
     {
         CloseEditor(commit: true);
         var s = Scale;
         var style = draft ? doc.PageTextStyle : doc.Session.StyleOf(item);
-        var multi = item is AddedText;
+        var multi = item.Wraps;
         var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
         var box = new TextBox
         {
@@ -1275,7 +1288,7 @@ public sealed class PageCanvas : Control
         };
         if (multi)
         {
-            box.LineHeight = style.Size * DocumentSession.AddedLineSpacing * s;
+            box.LineHeight = (draft ? style.Size * DocumentSession.AddedLineSpacing : doc.Session.LineStepOf(item)) * s;
         }
 
         box.TextChanged += (_, _) => InvalidateArrange();
@@ -1316,13 +1329,27 @@ public sealed class PageCanvas : Control
             box.Focus();
             if (multi)
             {
-                box.CaretIndex = box.Text?.Length ?? 0;
+                box.CaretIndex = at is { } clicked && CaretAt(box, clicked) is { } index ? index : box.Text?.Length ?? 0;
             }
             else
             {
                 box.SelectAll();
             }
         }, DispatcherPriority.Input);
+    }
+
+    /// <summary>The place in an editor's words under a point of this canvas, if it is over them.</summary>
+    private int? CaretAt(TextBox box, Point point)
+    {
+        box.UpdateLayout();
+        var presenter = box.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().FirstOrDefault();
+        if (presenter?.TextLayout is not { } layout || this.TranslatePoint(point, presenter) is not { } local)
+        {
+            return null;
+        }
+
+        var hit = layout.HitTestPoint(local);
+        return Math.Clamp(hit.TextPosition + (hit.IsTrailing ? 1 : 0), 0, box.Text?.Length ?? 0);
     }
 
     private void CloseLineEditor(bool commit)
@@ -1349,7 +1376,7 @@ public sealed class PageCanvas : Control
                 doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, text.TrimEnd());
             }
         }
-        else if (commit && item is AddedText && text.Trim().Length == 0)
+        else if (commit && item.Wraps && text.Trim().Length == 0)
         {
             doc.Session.DeleteItem(item);
             _selectedItem = null;
@@ -1359,7 +1386,7 @@ public sealed class PageCanvas : Control
             // A new width and new words are one step to undo.
             using (doc.Session.Undo.Group("Edit text"))
             {
-                if (typedBox is { } resized && item is AddedText && !resized.Equals(doc.Session.EditOf(item).Bounds ?? item.Bounds))
+                if (typedBox is { } resized && item.Wraps && !resized.Equals(doc.Session.EditOf(item).Bounds ?? item.Bounds))
                 {
                     doc.Session.MoveItem(item, resized);
                 }
@@ -2313,7 +2340,7 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (_lineEditor != null && _editingLine is AddedText)
+        if (_lineEditor != null && _editingLine is { Wraps: true })
         {
             // A click away from added text being typed finishes it, and nothing else: the
             // click mustn't also pick or start something with the tool the text switched to.
@@ -2663,7 +2690,7 @@ public sealed class PageCanvas : Control
                 break;
             case Drag.Item:
                 _itemPreview = DraggedBounds(p, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-                if (_selectedItem is AddedText typed)
+                if (_selectedItem is { Wraps: true } typed)
                 {
                     _itemPreview = doc.Session.TextBoundsAt(typed, _itemPreview.Value);
                 }

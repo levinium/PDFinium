@@ -59,13 +59,13 @@ public sealed partial class DocumentSession
     public ItemEdit EditOf(PageItem item) => _edits.TryGetValue(item, out var e) ? e : new ItemEdit();
 
     /// <summary>The words a line of text, or added text, shows now.</summary>
-    public string TextOf(PageItem item) => EditOf(item).Text ?? (item as TextLine)?.Text ?? "";
+    public string TextOf(PageItem item) => EditOf(item).Text ?? (item as TextLine)?.Text ?? (item as TextParagraph)?.Text ?? "";
 
     /// <summary>How text draws now: its own style with any changes made to it.</summary>
     public TextStyle StyleOf(PageItem item)
     {
         var e = EditOf(item);
-        var line = item as TextLine;
+        var line = item as TextLine ?? (item as TextParagraph)?.First;
         return new TextStyle(
             e.Family ?? line?.Family ?? FieldFont.Helvetica,
             e.Size ?? line?.Size ?? 12,
@@ -74,18 +74,58 @@ public sealed partial class DocumentSession
             e.Color ?? line?.Color ?? 0);
     }
 
-    /// <summary>Added text, wrapped to its width (or to the width of <paramref name="box"/>).</summary>
-    public List<string> LinesOf(AddedText item, PdfRect? box = null)
+    /// <summary>
+    /// Wrapping text's lines: wrapped to its width (or to the width of <paramref name="box"/>),
+    /// or a paragraph's own lines while nothing has made it rewrap.
+    /// </summary>
+    public List<string> LinesOf(PageItem item, PdfRect? box = null)
     {
+        if (box == null && item is TextParagraph kept && !Rewraps(kept))
+        {
+            return [.. kept.Lines.Select(l => l.Text)];
+        }
+
         var style = StyleOf(item);
         var width = (box ?? EditOf(item).Bounds ?? item.Bounds).Width;
         return AppearanceBuilder.Wrap(style.Family, TextOf(item), style.Size, Math.Max(style.Size, width));
     }
 
-    /// <summary>Where added text sits if its box is <paramref name="box"/>: that top, left and width, as tall as its lines.</summary>
-    public PdfRect TextBoundsAt(AddedText item, PdfRect box)
+    /// <summary>A paragraph is drawn again, wrapped, once its words, style or width change; added text always is.</summary>
+    public bool Rewraps(PageItem item) => item switch
     {
-        var height = Math.Max(1, LinesOf(item, box).Count) * StyleOf(item).Size * AddedLineSpacing;
+        AddedText => true,
+        TextParagraph p => EditOf(p) is var e && (e.Redraws || e.Bounds is { } b && Math.Abs(b.Width - p.Bounds.Width) > 0.5),
+        _ => false,
+    };
+
+    /// <summary>The distance between the baselines of wrapping text: a paragraph keeps its own spacing.</summary>
+    public double LineStepOf(PageItem item) =>
+        item is TextParagraph p ? p.Step * StyleOf(p).Size / p.First.Size : StyleOf(item).Size * AddedLineSpacing;
+
+    /// <summary>Where the first baseline of wrapping text falls when its box's top is <paramref name="box"/>'s.</summary>
+    public double FirstBaselineAt(PageItem item, PdfRect box)
+    {
+        var style = StyleOf(item);
+        if (item is TextParagraph p)
+        {
+            return box.Top - (p.Bounds.Top - p.First.Y) * style.Size / p.First.Size;
+        }
+
+        var (ascent, _) = FontMetrics.Vertical(style.Family);
+        return box.Top - (LineStepOf(item) - style.Size) / 2 - style.Size * ascent;
+    }
+
+    /// <summary>Where wrapping text sits if its box is <paramref name="box"/>: that top, left and width, as tall as its lines.</summary>
+    public PdfRect TextBoundsAt(PageItem item, PdfRect box)
+    {
+        var lines = Math.Max(1, LinesOf(item, box).Count);
+        if (item is TextParagraph p)
+        {
+            var descent = (p.First.Y - p.First.Bounds.Bottom) * StyleOf(p).Size / p.First.Size;
+            return new PdfRect(box.Left, FirstBaselineAt(p, box) - (lines - 1) * LineStepOf(p) - descent, box.Right, box.Top);
+        }
+
+        var height = lines * StyleOf(item).Size * AddedLineSpacing;
         return new PdfRect(box.Left, box.Top - height, box.Right, box.Top);
     }
 
@@ -96,6 +136,19 @@ public sealed partial class DocumentSession
         if (item is AddedText added)
         {
             return TextBoundsAt(added, edit.Bounds ?? added.Bounds);
+        }
+
+        if (item is TextParagraph paragraph)
+        {
+            var box = edit.Bounds ?? paragraph.Bounds;
+            if (Rewraps(paragraph))
+            {
+                return TextBoundsAt(paragraph, box);
+            }
+
+            var (dx, dy) = (box.Left - paragraph.Bounds.Left, box.Top - paragraph.Bounds.Top);
+            var b = paragraph.Bounds;
+            return new PdfRect(b.Left + dx, b.Bottom + dy, b.Right + dx, b.Top + dy);
         }
 
         if (item is AddedShape { IsLine: true } drawnLine)
@@ -134,7 +187,7 @@ public sealed partial class DocumentSession
     {
         var before = EditOf(item);
         var after = change(before);
-        if (item is TextLine line && after.Text == line.Text)
+        if (((item as TextLine)?.Text ?? (item as TextParagraph)?.Text) is { } own && after.Text == own)
         {
             after = after with { Text = null }; // Its own words again: no new words to draw.
         }
@@ -237,7 +290,7 @@ public sealed partial class DocumentSession
         }
 
         var now = BoundsOf(item);
-        var resized = Math.Abs(bounds.Width - now.Width) > 0.01 || (item is not AddedText && Math.Abs(bounds.Height - now.Height) > 0.01);
+        var resized = Math.Abs(bounds.Width - now.Width) > 0.01 || (!item.Wraps && Math.Abs(bounds.Height - now.Height) > 0.01);
         Edit(item, e => e with { Bounds = bounds }, resized ? "Resize" : "Move");
     }
 
@@ -361,13 +414,32 @@ public sealed partial class DocumentSession
                 : result with { Transform = ObjectMatrix.Translate(dx, dy), Fill = edit.Color };
         }
 
+        if (item is TextParagraph para)
+        {
+            var box = edit.Bounds ?? para.Bounds;
+            var (dx, dy) = (box.Left - para.Bounds.Left, box.Top - para.Bounds.Top);
+            if (!Rewraps(para))
+            {
+                return result with { Transform = ObjectMatrix.Translate(dx, dy), Fill = edit.Color };
+            }
+
+            var style = StyleOf(para);
+            var step = LineStepOf(para);
+            var first = FirstBaselineAt(para, box);
+            var x = para.First.X + dx;
+            return result with
+            {
+                Replace = true,
+                Texts = [.. LinesOf(para, box).Select((text, i) => new NewText(text, style.StandardFont, style.Size, x, first - i * step, style.Color))],
+            };
+        }
+
         if (item is AddedText added)
         {
             var style = StyleOf(added);
             var box = BoundsOf(added);
-            var (ascent, _) = FontMetrics.Vertical(style.Family);
-            var step = style.Size * AddedLineSpacing;
-            var top = box.Top - (step - style.Size) / 2 - style.Size * ascent;
+            var step = LineStepOf(added);
+            var top = FirstBaselineAt(added, box);
             return result with
             {
                 Replace = true,

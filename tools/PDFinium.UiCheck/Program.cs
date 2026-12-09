@@ -885,12 +885,65 @@ var savedLines = Wait(reread.TextLinesAsync(0));
 Check(savedLines.Any(l => l.Text == "Name" && Math.Abs(l.X - nameLine.X - 40) < 1) && savedLines.All(l => l.Text != "Email"),
     "and the moved line, without the deleted one");
 var savedItems = Wait(reread.PageItemsAsync(0));
-Check(savedItems.OfType<PDFinium.Core.Text.TextLine>().Any(l => l.Text.StartsWith("Hello page", StringComparison.Ordinal))
+Check(savedItems.Any(i => i.IsText && reread.TextOf(i).StartsWith("Hello page", StringComparison.Ordinal))
     && savedItems.OfType<PDFinium.Core.Text.PageGraphic>().Any(g => g.Fill == 0x1565C0),
     "and the text and filled rectangle added to the page");
 WaitTask(reread.DisposeAsync().AsTask());
 ribbon.SelectedIndex = 2;
 Pump();
+
+// A paragraph of the file's own text: click it, type at the end, and it rewraps; its side grip narrows it.
+var paraPath = Path.Combine(work, "Paragraph.pdf");
+File.WriteAllBytes(paraPath, SampleForm(
+    "BT /F1 12 Tf 72 700 Td (The quick brown fox jumps over the lazy dog and keeps) Tj ET "
+    + "BT /F1 12 Tf 72 686 Td (running across the open field until it reaches) Tj ET "
+    + "BT /F1 12 Tf 72 672 Td (the river.) Tj ET BT /F1 12 Tf 72 620 Td (Total) Tj ET"));
+WaitTask(model.OpenPathAsync(paraPath));
+doc = model.Current!;
+Pump(800);
+canvas.FindAncestorOfType<ScrollViewer>()!.Offset = default;
+Pump();
+doc.SetToolCommand.Execute(EditorTool.EditContent);
+var para = Wait(doc.Session.PageItemsAsync(0)).OfType<PDFinium.Core.Text.TextParagraph>().FirstOrDefault();
+Check(para is { Lines.Count: 3 }, $"three lines one under another read as one paragraph ({para?.Lines.Count})");
+if (para != null)
+{
+    var paraTop = 792 - para.First.Y - 4;
+    Click(PagePoint(para.Bounds.Left + 40, paraTop));
+    Pump();
+    Check(doc.ItemSettings is { KindLabel: "Paragraph on the Page" }, "clicking it picks the whole paragraph");
+    // The caret goes where the words were clicked: here, just after "The quick".
+    var caretAt = window.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsFocused)?.CaretIndex;
+    Check(caretAt is >= 6 and <= 12, $"the caret goes where the words were clicked ({caretAt})");
+    var paraEditor = window.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsFocused);
+    if (paraEditor != null)
+    {
+        paraEditor.CaretIndex = paraEditor.Text?.Length ?? 0;
+    }
+
+    window.KeyTextInput(" Then it rests by the water for the afternoon.");
+    Pump();
+    Shot("20a-paragraph-typing");
+    Click(PagePoint(400, 250));
+    Pump(600);
+    var paraText = doc.Session.TextOf(para);
+    Check(paraText.EndsWith("the river. Then it rests by the water for the afternoon.", StringComparison.Ordinal) && doc.Session.Rewraps(para)
+        && doc.Session.LinesOf(para).Count == 3,
+        $"typing in it changes the paragraph, which rewraps to its width ({doc.Session.LinesOf(para).Count} lines)");
+    var paraBefore = doc.Session.BoundsOf(para);
+    var paraMid = 792 - (paraBefore.Top + paraBefore.Bottom) / 2;
+    Point ParaGrip(double x) { var at = PagePoint(x, paraMid); return new Point(at.X + 9.5, at.Y); }
+    DragTo(ParaGrip(paraBefore.Right), ParaGrip(paraBefore.Right - 120));
+    Pump(600);
+    var paraAfter = doc.Session.BoundsOf(para);
+    Check(Math.Abs(paraAfter.Width - (paraBefore.Width - 120)) < 2 && Math.Abs(paraAfter.Top - paraBefore.Top) < 0.5 && doc.Session.LinesOf(para).Count > 4,
+        $"its side grip narrows it and the words rewrap under the same top ({paraAfter.Width:0} pt, {doc.Session.LinesOf(para).Count} lines)");
+    Shot("20-paragraph");
+    doc.Session.Undo.Undo();
+    doc.Session.Undo.Undo();
+    Pump(600);
+    Check(doc.Session.TextOf(para) == para.Text && !doc.Session.Rewraps(para), "undo puts the paragraph back as it was");
+}
 
 // From Word: a Word form becomes a PDF with proposed fields. Converting needs Word or LibreOffice,
 // so that part runs only where one is installed (not on CI runners).

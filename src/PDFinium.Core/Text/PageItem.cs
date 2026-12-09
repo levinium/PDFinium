@@ -16,7 +16,10 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
     public bool IsAdded => Added != Guid.Empty;
 
     /// <summary>Text the Edit tool types into: a line of the file's text, or text added to the page.</summary>
-    public bool IsText => this is TextLine or AddedText;
+    public bool IsText => this is TextLine or AddedText or TextParagraph;
+
+    /// <summary>Text that wraps to a width: added text, and paragraphs of the file's text.</summary>
+    public bool Wraps => this is AddedText or TextParagraph;
 
     /// <summary>Pictures and graphics can be stretched; text only moves.</summary>
     public virtual bool CanResize => true;
@@ -27,7 +30,7 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
     /// </summary>
     public static List<PageItem> Read(int pageIndex, PageObjects objects, double pageWidth, double pageHeight)
     {
-        var items = new List<PageItem>(TextLine.Group(pageIndex, objects.Text));
+        var items = TextParagraph.Gather(TextLine.Group(pageIndex, objects.Text));
         foreach (var shape in objects.Shapes)
         {
             if (shape.IsPicture)
@@ -228,5 +231,78 @@ public sealed record TextLine(
         var italic = first.ItalicAngle != 0 || (first.FontFlags & 64) != 0 || lower.Contains("italic") || lower.Contains("oblique");
         var bounds = new PdfRect(runs.Min(r => r.Bounds.Left), runs.Min(r => r.Bounds.Bottom), runs.Max(r => r.Bounds.Right), runs.Max(r => r.Bounds.Top));
         return new TextLine(pageIndex, [.. runs.Select(r => r.Index)], text.ToString().TrimEnd(), bounds, first.X, first.Y, first.Size, family, bold, italic, first.Color);
+    }
+}
+
+/// <summary>
+/// Lines of the file's text that read as one block: the same font, size and colour, the same
+/// left edge, one under the other at an even spacing. It is edited as one: the words rewrap to
+/// its width when they, its style or its width change.
+/// </summary>
+/// <param name="Lines">Its lines, top first.</param>
+/// <param name="Step">The distance between its baselines.</param>
+/// <param name="Text">Its words: lines that run on joined by a space, a short line ending its own line.</param>
+public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bounds, IReadOnlyList<TextLine> Lines, double Step, string Text)
+    : PageItem(PageIndex, Objects, Bounds)
+{
+    public TextLine First => Lines[0];
+
+    /// <summary>Lines one under the other become paragraphs; a line on its own stays a line.</summary>
+    public static List<PageItem> Gather(IReadOnlyList<TextLine> lines)
+    {
+        var items = new List<PageItem>();
+        var run = new List<TextLine>();
+        foreach (var line in lines)
+        {
+            if (run.Count > 0 && !Follows(run, line))
+            {
+                items.Add(Make(run));
+                run = [];
+            }
+
+            run.Add(line);
+        }
+
+        if (run.Count > 0)
+        {
+            items.Add(Make(run));
+        }
+
+        return items;
+    }
+
+    private static bool Follows(List<TextLine> run, TextLine next)
+    {
+        var first = run[0];
+        if (next.Family != first.Family || next.Bold != first.Bold || next.Italic != first.Italic || next.Color != first.Color
+            || Math.Abs(next.Size - first.Size) > 0.05 * first.Size || Math.Abs(next.X - first.X) > 0.5 * first.Size)
+        {
+            return false;
+        }
+
+        var step = run[^1].Y - next.Y;
+        return step >= first.Size && step <= 1.8 * first.Size
+            && (run.Count == 1 || Math.Abs(step - (first.Y - run[1].Y)) <= 0.15 * first.Size);
+    }
+
+    private static PageItem Make(List<TextLine> run)
+    {
+        if (run.Count == 1)
+        {
+            return run[0];
+        }
+
+        // A line nearly as wide as the widest runs on into the next; a shorter one ended where the writer ended it.
+        var widest = run.Max(l => l.Bounds.Width);
+        var text = new System.Text.StringBuilder(run[0].Text);
+        for (var i = 1; i < run.Count; i++)
+        {
+            var before = run[i - 1];
+            text.Append(before.Bounds.Width < 0.75 * widest ? "\n" : before.Text.EndsWith('-') ? "" : " ");
+            text.Append(run[i].Text);
+        }
+
+        var bounds = new PdfRect(run.Min(l => l.Bounds.Left), run.Min(l => l.Bounds.Bottom), run.Max(l => l.Bounds.Right), run.Max(l => l.Bounds.Top));
+        return new TextParagraph(run[0].PageIndex, [.. run.SelectMany(l => l.Objects)], bounds, run, (run[0].Y - run[^1].Y) / (run.Count - 1), text.ToString());
     }
 }
