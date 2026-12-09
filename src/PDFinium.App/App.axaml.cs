@@ -41,6 +41,23 @@ public partial class App : Application
                 {
                     await model.OpenPathAsync(file);
                 }
+
+                model.Update.Start();
+
+                // Files from later launches (double-clicking another PDF) open here as tabs.
+                SingleInstance.Listen(paths => Dispatcher.UIThread.Post(async () =>
+                {
+                    if (window.WindowState == WindowState.Minimized)
+                    {
+                        window.WindowState = WindowState.Normal;
+                    }
+
+                    window.Activate();
+                    foreach (var path in paths)
+                    {
+                        await model.OpenPathAsync(path);
+                    }
+                }));
             };
 
             // macOS hands files over through activation rather than the command line.

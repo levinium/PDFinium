@@ -1,0 +1,177 @@
+name: Packages
+
+# Installers for every platform, made with Velopack (vpk, pinned in .config/dotnet-tools.json).
+# - A push to main builds them as downloadable workflow artifacts (kept 14 days), no release.
+# - A version tag (v0.2.0) also publishes a GitHub release with them; installed copies update
+#   themselves from it. Builds are unsigned for now (SmartScreen and Gatekeeper warn).
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  REPO_URL: https://github.com/${{ github.repository }}
+
+jobs:
+  # Tags only: the release the packages are added to. Made once, before the platform jobs, so
+  # they don't race to create it.
+  release:
+    name: Create the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --title "PDFinium ${GITHUB_REF_NAME#v}" --notes \
+            "Unsigned build: Windows SmartScreen and macOS Gatekeeper will warn before the first run. Installed copies update themselves."
+
+  package:
+    name: Package ${{ matrix.rid }}
+    needs: release
+    # Runs on pushes too, when the release job is skipped.
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64, exe: PDFinium.exe, native: pdfium.dll }
+          - { os: windows-latest, rid: win-arm64, exe: PDFinium.exe, native: pdfium.dll }
+          - { os: macos-latest, rid: osx-arm64, exe: PDFinium, native: libpdfium.dylib }
+          - { os: macos-latest, rid: osx-x64, exe: PDFinium, native: libpdfium.dylib }
+          - { os: ubuntu-latest, rid: linux-x64, exe: PDFinium, native: libpdfium.so }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64, exe: PDFinium, native: libpdfium.so }
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore vpk
+        run: dotnet tool restore
+
+      # The tag's number for a release; otherwise the project's version marked as a CI build.
+      - name: Version
+        id: version
+        run: |
+          if ("$env:GITHUB_REF" -like 'refs/tags/v*') { $v = "$env:GITHUB_REF_NAME".Substring(1) }
+          else {
+            $base = ([xml](Get-Content src/PDFinium.App/PDFinium.App.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+            $v = "$base-ci.$env:GITHUB_RUN_NUMBER"
+          }
+          "value=$v" >> $env:GITHUB_OUTPUT
+          "Version $v"
+
+      - name: Publish
+        run: dotnet publish src/PDFinium.App/PDFinium.App.csproj -c Release -r ${{ matrix.rid }} --self-contained -o publish -p:Version=${{ steps.version.outputs.value }} -p:DebugType=none
+
+      # PDFium is a native library: a package without it opens no PDF at all.
+      - name: Check PDFium is included
+        run: |
+          if (-not (Test-Path publish/${{ matrix.native }})) { Get-ChildItem publish | Select-Object -ExpandProperty Name; throw "publish/${{ matrix.native }} is missing" }
+
+      # macOS: an .icns made from the 1024 px master, and the Info.plist with this version.
+      - name: macOS icon and Info.plist
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir pdfinium.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s src/PDFinium.App/Assets/pdfinium-1024.png --out pdfinium.iconset/icon_${s}x${s}.png >/dev/null
+            sips -z $((s*2)) $((s*2)) src/PDFinium.App/Assets/pdfinium-1024.png --out pdfinium.iconset/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns pdfinium.iconset -o pdfinium.icns
+          sed "s/VERSION/${{ steps.version.outputs.value }}/g" packaging/macos/Info.plist > Info.plist
+          plutil -lint Info.plist
+
+      # The previous release, so this one can include a small update (delta) from it.
+      - name: Previous release
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        run: dotnet vpk download github --repoUrl $env:REPO_URL --channel ${{ matrix.rid }} --pre --token ${{ github.token }} -o releases
+
+      - name: Pack
+        run: |
+          $icon = switch ($env:RUNNER_OS) { 'Windows' { 'src/PDFinium.App/Assets/pdfinium.ico' } 'macOS' { 'pdfinium.icns' } default { 'src/PDFinium.App/Assets/pdfinium-256.png' } }
+          $extra = switch ($env:RUNNER_OS) {
+            'Windows' { @('--msi') }
+            'macOS' { @('--bundleId', 'io.github.levinium.pdfinium', '--plist', 'Info.plist') }
+            default { @('--categories', 'Office;Viewer') }
+          }
+          dotnet vpk pack --packId PDFinium --packVersion ${{ steps.version.outputs.value }} --packDir publish --mainExe ${{ matrix.exe }} `
+            --packTitle PDFinium --packAuthors levinium --icon $icon --channel ${{ matrix.rid }} --runtime ${{ matrix.rid }} -o releases @extra
+          if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
+          Get-ChildItem releases | ForEach-Object { "{0,12:N0}  {1}" -f $_.Length, $_.Name }
+
+      # The bundle must say it opens PDFs, or Finder won't offer it.
+      - name: Check the macOS bundle
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          app=$(mktemp -d)
+          unzip -q releases/*-Portable.zip -d "$app"
+          plist=$(find "$app" -maxdepth 3 -name Info.plist -path '*Contents*' | head -1)
+          echo "$plist"
+          plutil -p "$plist" | grep -q com.adobe.pdf || { plutil -p "$plist"; echo "Info.plist has no PDF document type"; exit 1; }
+          test -f "$(dirname "$plist")/MacOS/${{ matrix.native }}" || { ls "$(dirname "$plist")/MacOS"; echo "PDFium missing from the bundle"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdfinium-${{ steps.version.outputs.value }}-${{ matrix.rid }}
+          path: releases/*
+          retention-days: 14
+
+      - name: Add to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: dotnet vpk upload github --repoUrl $env:REPO_URL --channel ${{ matrix.rid }} --tag $env:GITHUB_REF_NAME --merge --publish --token ${{ github.token }} -o releases
+
+  # Tags only: installed copies read the release lists (releases.<rid>.json) from the updates
+  # branch, so their checks don't count as release downloads; packages still come from the
+  # releases. Each list is merged into the branch's copy (same file name: this release's entry wins).
+  feed:
+    name: Publish the update lists
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pdfinium-*
+          path: packs
+          merge-multiple: true
+
+      - name: Merge into the updates branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if ! git clone --depth 1 --branch updates "$remote" feed; then
+            git init -b updates feed
+            git -C feed remote add origin "$remote"
+          fi
+          python3 - <<'PY'
+          import glob, json, os
+          for path in sorted(glob.glob('packs/releases.*.json')):
+              target = os.path.join('feed', os.path.basename(path))
+              new = json.load(open(path, encoding='utf-8-sig'))
+              old = json.load(open(target, encoding='utf-8-sig')) if os.path.exists(target) else {'Assets': []}
+              names = {a['FileName'] for a in new['Assets']}
+              new['Assets'] = [a for a in old['Assets'] if a['FileName'] not in names] + new['Assets']
+              json.dump(new, open(target, 'w', encoding='utf-8'), indent=2)
+              print(os.path.basename(path), len(new['Assets']), 'entries')
+          PY
+          cd feed
+          git add releases.*.json
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Update lists for ${GITHUB_REF_NAME}" || exit 0
+          git push origin updates

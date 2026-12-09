@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The app bundle's Info.plist. The Packages workflow fills in VERSION. The document type is
+     what puts PDFinium under Finder's "Open With" for PDFs. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>PDFinium</string>
+  <key>CFBundleDisplayName</key>
+  <string>PDFinium</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.levinium.pdfinium</string>
+  <key>CFBundleExecutable</key>
+  <string>PDFinium</string>
+  <key>CFBundleIconFile</key>
+  <string>pdfinium.icns</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>VERSION</string>
+  <key>CFBundleVersion</key>
+  <string>VERSION</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>PDF Document</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.adobe.pdf</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

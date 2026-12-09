@@ -18,6 +18,9 @@
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="FluentIcons.Avalonia" Version="2.1.344" />
 
+    <!-- Installers and auto-update: MIT. Keep in step with vpk in .config/dotnet-tools.json. -->
+    <PackageVersion Include="Velopack" Version="1.2.161" />
+
     <!-- PDFium native builds for Windows, Linux and macOS (x64 + ARM64): BSD-3/Apache-2.0
          (PDFium) and MIT (the packaging). Keep the three in step. -->
     <PackageVersion Include="bblanchon.PDFium.Win32" Version="160.0.8193" />

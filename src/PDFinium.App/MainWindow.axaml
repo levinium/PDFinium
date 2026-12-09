@@ -1,4 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui"
+        Icon="avares://PDFinium/Assets/pdfinium-256.png"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:PDFinium.App.ViewModels"
         xmlns:c="using:PDFinium.App.Controls"
@@ -73,6 +74,20 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </ScrollViewer>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="PDFinium" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding Update.CheckCommand}" ToolTip.Tip="Look for a newer version now">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowSync" FontSize="24" /><TextBlock Text="Check for updates" /></StackPanel>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center" Margin="6,0,10,0" Spacing="2" MaxWidth="240">
+                      <TextBlock FontSize="12" Text="{Binding Update.Version, StringFormat='Version {0}'}" />
+                      <TextBlock FontSize="12" Foreground="{DynamicResource Subtle}" Text="{Binding Update.Text}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </StackPanel>
                 </DockPanel>
               </Border>
             </StackPanel>
@@ -287,6 +302,8 @@
     <!-- ===== Status bar ===== -->
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource RibbonBg}" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,1,0,0" Padding="10,3">
       <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="accent" Padding="10,2" Margin="14,0,0,0" FontSize="12" IsVisible="{Binding Update.IsReady}"
+                Command="{Binding Update.RestartCommand}" ToolTip.Tip="{Binding Update.Text}" Content="Restart to update" />
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasDocument}">
           <TextBlock VerticalAlignment="Center" Margin="0,0,14,0" Foreground="{DynamicResource Subtle}" FontSize="12">
             <Run Text="Page" />

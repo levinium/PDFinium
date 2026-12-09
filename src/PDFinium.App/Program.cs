@@ -1,5 +1,6 @@
 using Avalonia;
 using PDFinium.App.Services;
+using Velopack;
 
 namespace PDFinium.App;
 
@@ -8,9 +9,31 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // First: the installer runs the app briefly with its own arguments for these hooks.
+        var velopack = VelopackApp.Build();
+        if (OperatingSystem.IsWindows())
+        {
+            AddWindowsHooks(velopack);
+        }
+
+        velopack.Run();
+
+        // A second launch hands its files to the window already open.
+        if (SingleInstance.TryForward(args))
+        {
+            return;
+        }
+
         AppDomain.CurrentDomain.UnhandledException += (_, e) => WriteCrashLog(e.ExceptionObject);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
+
+    /// <summary>Install and update offer PDFinium for .pdf files; uninstall takes that back.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void AddWindowsHooks(VelopackApp velopack) => velopack
+        .OnAfterInstallFastCallback(_ => FileAssociation.Register())
+        .OnAfterUpdateFastCallback(_ => FileAssociation.Register())
+        .OnBeforeUninstallFastCallback(_ => FileAssociation.Unregister());
 
     // Named exactly this because Avalonia's XAML previewer looks it up by convention.
     public static AppBuilder BuildAvaloniaApp() =>

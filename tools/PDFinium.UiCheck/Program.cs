@@ -200,12 +200,54 @@ Shot("04-filled");
 doc.IsFillMode = false;
 var saved = Wait(model.SaveAsync(doc, saveAs: false));
 Check(saved, "save succeeds");
+// Kept for opening in other viewers (Acrobat, Preview, browsers).
+File.Copy(sample, Path.Combine(output, "saved-form.pdf"), overwrite: true);
 Check(!doc.IsDirty, "document is clean after saving");
 using (var source = PdfSource.Open(File.ReadAllBytes(sample)))
 {
     var read = FormReader.Read(source);
     Check(read.Fields.Count == 7, $"saved file has 7 widgets ({read.Fields.Count})");
     Check(read.Fields.Any(f => f.Name == "full_name" && f.Value == "Ada Lovelace"), "saved value reads back");
+}
+
+// The File tab, with the version and update status.
+model.Update.Start();
+ribbon.SelectedIndex = 0;
+Shot("06-file-tab");
+Check(model.Update.Text.Length > 0, $"update status is shown ({model.Update.Text})");
+ribbon.SelectedIndex = 2;
+
+// A second launch hands its files to this window (not on macOS, which does it itself).
+if (!OperatingSystem.IsMacOS())
+{
+    var received = new TaskCompletionSource<IReadOnlyList<string>>();
+    SingleInstance.Listen(paths => received.TrySetResult(paths));
+    Thread.Sleep(300);
+    Check(SingleInstance.TryForward(["second.pdf", "--flag"]), "a second launch finds the running copy");
+    var forwarded = Wait(received.Task);
+    Check(forwarded.Count == 1 && forwarded[0] == Path.GetFullPath("second.pdf"), $"it forwards full paths ({string.Join(", ", forwarded)})");
+}
+
+// File association: writes to the current user's registry, so only on CI runners.
+if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("CI") == "true")
+{
+    FileAssociation.Register();
+    using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\PDFinium.Document\shell\open\command"))
+    {
+        var command = key?.GetValue("") as string ?? "";
+        Check(command.Contains("\"%1\"", StringComparison.Ordinal), $"Open with command is registered ({command})");
+    }
+
+    using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\.pdf\OpenWithProgids"))
+    {
+        Check(key?.GetValueNames().Contains("PDFinium.Document") == true, ".pdf lists PDFinium under Open with");
+    }
+
+    FileAssociation.Unregister();
+    using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\PDFinium.Document"))
+    {
+        Check(key == null, "uninstall removes the association");
+    }
 }
 
 model.Theme = ThemeChoice.Dark;

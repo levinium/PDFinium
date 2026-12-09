@@ -1,0 +1,58 @@
+# PDFinium
+
+A free, open-source PDF editor for Windows, macOS and Linux. Open a PDF, add fillable form fields
+by clicking where they go, and save a standard form that works in Acrobat Reader, browsers and
+macOS Preview. If you can use Word, you can use PDFinium.
+
+![PDFinium icon](src/PDFinium.App/Assets/pdfinium-256.png)
+
+## What it does today
+
+- **View**: page thumbnails, zoom, find, several documents in tabs, recent files, drag and drop.
+- **Build forms**: text boxes, check boxes, radio buttons, dropdowns, list boxes, date fields
+  and signature boxes. Pick a field type, click the page, drag to size. Fields snap to each
+  other; align, match sizes and space them evenly from the ribbon.
+- **Edit existing forms**: fields already in a PDF are picked up and can be changed.
+- **Tab order**: shown as numbers on the page, set automatically or by hand.
+- **Preview & Fill**: try the form the way someone filling it in will see it.
+- **Undo** for every change, **autosave** with recovery after a crash, light and dark themes.
+
+Saves add the changes to the end of the file and leave the original content untouched.
+
+## Download
+
+Installers are on the [Releases](https://github.com/levinium/PDFinium/releases) page:
+
+| System | File |
+|---|---|
+| Windows | `PDFinium-win-x64-Setup.exe` (or `.msi`); `win-arm64` for ARM PCs |
+| macOS | `PDFinium-osx-arm64-Setup.pkg` (Apple silicon) or `osx-x64` (Intel) |
+| Linux | `PDFinium.AppImage` (`linux-x64` or `linux-arm64`) |
+
+Installed copies update themselves. The builds are not code-signed yet, so Windows SmartScreen
+("More info", then "Run anyway") and macOS Gatekeeper (right-click the app, then "Open") ask
+before the first run.
+
+## Build from source
+
+Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+```
+dotnet build PDFinium.slnx
+dotnet test PDFinium.slnx
+dotnet run --project src/PDFinium.App
+```
+
+`tools/PDFinium.UiCheck` runs the app's window without a screen, goes through placing, filling
+and saving a form, and writes screenshots: `dotnet run --project tools/PDFinium.UiCheck -- uicheck`.
+
+## Built with
+
+[Avalonia](https://avaloniaui.net/) (UI), [PDFium](https://pdfium.googlesource.com/pdfium/)
+(page rendering, via [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries)),
+[PdfPig](https://github.com/UglyToad/PdfPig) (reading PDF structure) and
+[Velopack](https://velopack.io/) (installers and updates). The form writer is PDFinium's own.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

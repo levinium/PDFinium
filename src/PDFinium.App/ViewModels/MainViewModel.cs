@@ -43,11 +43,14 @@ public sealed partial class MainViewModel : ObservableObject
         _shell = shell;
         Settings = settings;
         Recent = new ObservableCollection<string>(settings.RecentFiles);
+        Update = new UpdateViewModel(CloseAllAsync);
         _autosave.Elapsed += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Autosave);
         _autosave.Start();
     }
 
     public AppSettings Settings { get; }
+
+    public UpdateViewModel Update { get; }
 
     public ObservableCollection<DocumentViewModel> Documents { get; } = [];
 
