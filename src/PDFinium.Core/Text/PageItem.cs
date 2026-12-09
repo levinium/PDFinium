@@ -130,6 +130,12 @@ public sealed record ItemEdit
     /// <summary>Added lines and arrows: where their two ends are now.</summary>
     public PdfRect? Ends { get; init; }
 
+    /// <summary>Graphics: their fill taken away (a new fill colour puts one back).</summary>
+    public bool NoFill { get; init; }
+
+    /// <summary>Graphics: their line solid, dashed or dotted; null leaves it as it is.</summary>
+    public LineDash? Dash { get; init; }
+
     /// <summary>Text drawn again in a standard font (rather than kept and moved or recoloured).</summary>
     public bool Redraws => Text != null || Size != null || Family != null || Bold != null || Italic != null;
 
@@ -337,4 +343,23 @@ public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, Pd
         var bounds = new PdfRect(run.Min(l => l.Bounds.Left), run.Min(l => l.Bounds.Bottom), run.Max(l => l.Bounds.Right), run.Max(l => l.Bounds.Top));
         return new TextParagraph(run[0].PageIndex, [.. run.SelectMany(l => l.Objects)], bounds, run, (run[0].Y - run[^1].Y) / (run.Count - 1), text.ToString());
     }
+}
+
+/// <summary>How a line is drawn.</summary>
+public enum LineDash
+{
+    Solid,
+    Dashed,
+    Dotted,
+}
+
+public static class LineDashes
+{
+    /// <summary>The dashes and gaps for a line of <paramref name="width"/> points: in step with its thickness.</summary>
+    public static IReadOnlyList<double> Pattern(LineDash dash, double width) => dash switch
+    {
+        LineDash.Dashed => [Math.Max(3, 3 * width), Math.Max(2, 2 * width)],
+        LineDash.Dotted => [Math.Max(1, width), Math.Max(2, 2 * width)],
+        _ => [],
+    };
 }

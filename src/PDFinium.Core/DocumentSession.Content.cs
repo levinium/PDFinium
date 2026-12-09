@@ -481,9 +481,11 @@ public sealed partial class DocumentSession
         return result with
         {
             Transform = Placement(item.Bounds, to, edit.Turns, edit.FlipX, edit.FlipY),
-            Fill = item is PageGraphic { Fill: not null } ? edit.Color : null,
+            Fill = item is PageGraphic { Fill: not null } && !edit.NoFill ? edit.Color : null,
+            NoFill = item is PageGraphic { Fill: not null, Stroke: not null } && edit.NoFill,
             Stroke = item is PageGraphic { Stroke: not null } ? edit.Stroke : null,
             StrokeWidth = item is PageGraphic { Stroke: not null } ? edit.StrokeWidth : null,
+            Dash = item is PageGraphic { Stroke: not null } g && edit.Dash is { } d ? LineDashes.Pattern(d, edit.StrokeWidth ?? g.StrokeWidth) : null,
         };
     }
 
@@ -497,13 +499,14 @@ public sealed partial class DocumentSession
             return new PathSegment(kind, px, py);
         }
 
-        var fill = edit.Color ?? shape.Fill;
+        var fill = edit.NoFill ? null : edit.Color ?? shape.Fill;
         var stroke = edit.Stroke ?? shape.Stroke;
         var width = edit.StrokeWidth ?? shape.StrokeWidth;
+        var dash = LineDashes.Pattern(edit.Dash ?? LineDash.Solid, width);
         if (shape.IsLine)
         {
             var e = edit.Ends ?? shape.Ends;
-            var paths = new List<NewPath> { new([Seg(SegmentKind.Move, e.Left, e.Bottom), Seg(SegmentKind.Line, e.Right, e.Top)], null, stroke, width) };
+            var paths = new List<NewPath> { new([Seg(SegmentKind.Move, e.Left, e.Bottom), Seg(SegmentKind.Line, e.Right, e.Top)], null, stroke, width) { Dash = dash } };
             if (shape.Kind == CommentKind.Arrow && CommentWriter.ArrowHead(e, width) is { } head)
             {
                 paths.Add(new([Seg(SegmentKind.Move, head.A.X, head.A.Y), Seg(SegmentKind.Line, e.Right, e.Top), Seg(SegmentKind.Line, head.B.X, head.B.Y)], null, stroke, width));
@@ -534,12 +537,12 @@ public sealed partial class DocumentSession
                 Curve(cx - K * rx, cy + ry, cx - rx, cy + K * ry, cx - rx, cy),
                 Curve(cx - rx, cy - K * ry, cx - K * rx, cy - ry, cx, cy - ry),
                 Curve(cx + K * rx, cy - ry, cx + rx, cy - K * ry, cx + rx, cy),
-                new PathSegment(SegmentKind.Close, 0, 0)], fill, stroke, width)];
+                new PathSegment(SegmentKind.Close, 0, 0)], fill, stroke, width) { Dash = dash }];
         }
 
         return [new([
             Seg(SegmentKind.Move, l, bt), Seg(SegmentKind.Line, rt, bt), Seg(SegmentKind.Line, rt, t), Seg(SegmentKind.Line, l, t),
-            new PathSegment(SegmentKind.Close, 0, 0)], fill, stroke, width)];
+            new PathSegment(SegmentKind.Close, 0, 0)], fill, stroke, width) { Dash = dash }];
     }
 
     /// <summary>

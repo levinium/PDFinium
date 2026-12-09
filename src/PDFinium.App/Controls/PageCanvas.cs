@@ -945,9 +945,14 @@ public sealed class PageCanvas : Control
         var edit = session.EditOf(shape);
         var width = edit.StrokeWidth ?? shape.StrokeWidth;
         var stroke = edit.Stroke ?? shape.Stroke;
-        var fill = edit.Color ?? shape.Fill;
+        var fill = edit.NoFill ? null : edit.Color ?? shape.Fill;
         IBrush? Brush(uint? c) => c is { } v ? new SolidColorBrush(Color.FromRgb((byte)(v >> 16), (byte)(v >> 8), (byte)v)) : null;
         var pen = Brush(stroke) is { } strokeBrush ? new Pen(strokeBrush, Math.Max(0.5, width * s)) : null;
+        if (pen != null && edit.Dash is { } dash && dash != LineDash.Solid)
+        {
+            // Avalonia measures dashes in line widths; the page's pattern is in points.
+            pen.DashStyle = new DashStyle(LineDashes.Pattern(dash, width).Select(d => d / width), 0);
+        }
         if (shape.IsLine)
         {
             var e = ends ?? session.EndsOf(shape);

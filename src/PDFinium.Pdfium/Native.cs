@@ -279,6 +279,13 @@ internal static partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     public static partial nint FPDFPageObj_NewTextObj(nint document, string font, float size);
 
+    [LibraryImport(Lib)]
+    public static partial int FPDFPageObj_GetDashCount(nint pageObject);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_SetDashArray(nint pageObject, float[] dashArray, nuint dashCount, float phase);
+
     /// <summary>A text object in a font the document already has.</summary>
     [LibraryImport(Lib)]
     public static partial nint FPDFPageObj_CreateTextObj(nint document, nint font, float size);

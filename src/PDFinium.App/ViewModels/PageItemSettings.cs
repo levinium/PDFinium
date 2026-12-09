@@ -108,13 +108,30 @@ public sealed partial class PageItemSettings : ObservableObject
 
     /// <summary>Text colour, or a graphic's fill.</summary>
     [RelayCommand]
-    private void SetColor(string rgb) => Change(e => e with { Color = Convert.ToUInt32(rgb, 16) }, IsText ? "Change text colour" : "Change fill");
+    private void SetColor(string rgb) => Change(e => e with { Color = Convert.ToUInt32(rgb, 16), NoFill = false }, IsText ? "Change text colour" : "Change fill");
+
+    /// <summary>Whether a graphic is filled now.</summary>
+    private bool Filled => !Edit.NoFill && (Edit.Color ?? Graphic?.Fill) != null;
+
+    /// <summary>Takes a graphic's fill away; only one with an outline, which would otherwise vanish.</summary>
+    [RelayCommand(CanExecute = nameof(CanClearFill))]
+    private void ClearFill() => Change(e => e with { NoFill = true, Color = null }, "No fill");
+
+    private bool CanClearFill() => Filled && HasStroke;
+
+    /// <summary>How its line is drawn now; null when it is the file's own and unchanged (not known).</summary>
+    public LineDash? Dash => Edit.Dash ?? (Item is AddedShape ? LineDash.Solid : null);
+
+    [RelayCommand(CanExecute = nameof(CanSetDash))]
+    private void SetDash(string dash) => Change(e => e with { Dash = Enum.Parse<LineDash>(dash) }, "Change line style");
+
+    private bool CanSetDash(string? dash) => dash != null && Dash?.ToString() != dash;
 
     /// <summary>The full colour picker's colour: the text's, or a graphic's fill. Dragging through colours is one undo step.</summary>
     public Avalonia.Media.Color PickedColor
     {
         get => ToColor(IsText ? Style.Color : Edit.Color ?? Graphic?.Fill ?? 0xFFFFFF);
-        set => Change(e => e with { Color = ToRgb(value) }, IsText ? "Change text colour" : "Change fill", "color");
+        set => Change(e => e with { Color = ToRgb(value), NoFill = false }, IsText ? "Change text colour" : "Change fill", "color");
     }
 
     /// <summary>The full colour picker's line colour.</summary>
@@ -180,5 +197,7 @@ public sealed partial class PageItemSettings : ObservableObject
         BringForwardCommand.NotifyCanExecuteChanged();
         SendBackwardCommand.NotifyCanExecuteChanged();
         SendToBackCommand.NotifyCanExecuteChanged();
+        ClearFillCommand.NotifyCanExecuteChanged();
+        SetDashCommand.NotifyCanExecuteChanged();
     }
 }

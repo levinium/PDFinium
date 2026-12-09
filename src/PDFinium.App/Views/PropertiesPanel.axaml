@@ -73,6 +73,7 @@
               <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
               <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
             </StackPanel>
+            <Button Command="{Binding ClearFillCommand}" Margin="0,6,0,0" ToolTip.Tip="Keep the outline and take the fill away; pick a colour to fill it again"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Prohibited" /><TextBlock Text="No Fill" /></StackPanel></Button>
           </StackPanel>
           <StackPanel IsVisible="{Binding HasStroke}">
             <TextBlock Classes="label" Text="Line Colour" />
@@ -87,6 +88,12 @@
             </StackPanel>
             <TextBlock Classes="label" Text="Line Thickness (Points)" />
             <NumericUpDown Value="{Binding StrokeWidth}" Minimum="0.1" Maximum="72" Increment="0.5" FormatString="0.##" Width="120" HorizontalAlignment="Left" />
+            <TextBlock Classes="label" Text="Line Style" />
+            <UniformGrid Classes="buttons compact" Columns="3">
+              <Button Command="{Binding SetDashCommand}" CommandParameter="Solid" Margin="0,0,6,6" ToolTip.Tip="An unbroken line"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1" /><TextBlock Text="Solid" /></StackPanel></Button>
+              <Button Command="{Binding SetDashCommand}" CommandParameter="Dashed" Margin="0,0,6,6" ToolTip.Tip="Dashes, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dashes" /><TextBlock Text="Dashed" /></StackPanel></Button>
+              <Button Command="{Binding SetDashCommand}" CommandParameter="Dotted" Margin="0,0,6,6" ToolTip.Tip="Dots, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dot" /><TextBlock Text="Dotted" /></StackPanel></Button>
+            </UniformGrid>
           </StackPanel>
         </StackPanel>
 

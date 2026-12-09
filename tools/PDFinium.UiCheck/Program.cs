@@ -705,6 +705,24 @@ var newBox = doc.Session.Added.OfType<PDFinium.Core.Text.AddedShape>().LastOrDef
 Check(newBox != null && doc.Tool == EditorTool.EditContent && ReferenceEquals(doc.SelectedItem, newBox) && doc.ItemSettings is { HasFill: true },
     "dragging with the page Rectangle adds one to the page and picks it with Edit");
 doc.ItemSettings?.SetColorCommand.Execute("1565C0");
+if (doc.ItemSettings is { } boxSettings && newBox != null)
+{
+    // Line style and No Fill: the button for what it already is can't act.
+    Check(!boxSettings.SetDashCommand.CanExecute("Solid") && boxSettings.SetDashCommand.CanExecute("Dashed") && boxSettings.ClearFillCommand.CanExecute(null),
+        "a filled solid box offers Dashed, Dotted and No Fill");
+    boxSettings.SetDashCommand.Execute("Dashed");
+    boxSettings.ClearFillCommand.Execute(null);
+    Pump(400);
+    Check(doc.Session.EditOf(newBox) is { Dash: PDFinium.Core.Text.LineDash.Dashed, NoFill: true } && !boxSettings.ClearFillCommand.CanExecute(null)
+        && !boxSettings.SetDashCommand.CanExecute("Dashed"),
+        "Dashed and No Fill change the box, and their buttons then can't act");
+    Shot("19d-dashed-no-fill");
+    doc.Session.Undo.Undo();
+    doc.Session.Undo.Undo();
+    Pump(400);
+    Check(doc.Session.EditOf(newBox) is { Dash: null, NoFill: false, Color: 0x1565C0 }, "undo puts the fill and solid line back");
+}
+
 doc.SetToolCommand.Execute(EditorTool.PageText);
 Click(PagePoint(420, 40));
 Pump();

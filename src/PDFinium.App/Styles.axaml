@@ -146,6 +146,13 @@
     <Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="Margin" Value="0,0,6,6" />
   </Style>
+  <!-- Three to a row: less padding and a smaller gap, so the words fit. -->
+  <Style Selector="UniformGrid.buttons.compact > Button">
+    <Setter Property="Padding" Value="6,5" />
+  </Style>
+  <Style Selector="UniformGrid.buttons.compact StackPanel.iconText">
+    <Setter Property="Spacing" Value="4" />
+  </Style>
   <Style Selector="StackPanel.iconText">
     <Setter Property="Orientation" Value="Horizontal" />
     <Setter Property="Spacing" Value="6" />

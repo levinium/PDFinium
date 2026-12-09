@@ -23,7 +23,11 @@ public sealed record TextRun(
 /// <summary>A picture or a drawn path (line, box, fill) at the top level of a page.</summary>
 /// <param name="Fill">Its fill colour as 0xRRGGBB, or null when it isn't filled (pictures: null).</param>
 /// <param name="Stroke">Its line colour, or null when its outline isn't drawn.</param>
-public sealed record ShapeRun(int Index, bool IsPicture, PdfRect Bounds, uint? Fill, uint? Stroke, double StrokeWidth);
+public sealed record ShapeRun(int Index, bool IsPicture, PdfRect Bounds, uint? Fill, uint? Stroke, double StrokeWidth)
+{
+    /// <summary>How many dashes and gaps its line has: 0 for a solid line.</summary>
+    public int Dashes { get; init; }
+}
 
 /// <summary>What a page draws at its top level, by kind.</summary>
 public sealed record PageObjects(IReadOnlyList<TextRun> Text, IReadOnlyList<ShapeRun> Shapes);
@@ -82,7 +86,11 @@ public enum SegmentKind
 public readonly record struct PathSegment(SegmentKind Kind, double X, double Y, double X1 = 0, double Y1 = 0, double X2 = 0, double Y2 = 0);
 
 /// <summary>A drawn path to put on the page. It starts with a move.</summary>
-public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, uint? Stroke, double Width);
+public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, uint? Stroke, double Width)
+{
+    /// <summary>Its line as dashes and gaps, in points; empty for a solid line.</summary>
+    public IReadOnlyList<double> Dash { get; init; } = [];
+}
 
 /// <summary>
 /// New words drawn in one of the standard PDF fonts, with their baseline starting at (X, Y); or,
@@ -109,6 +117,12 @@ public sealed record PageObjectEdit(int PageIndex, IReadOnlyList<int> Objects)
     public uint? Stroke { get; init; }
 
     public double? StrokeWidth { get; init; }
+
+    /// <summary>Paths: their fill taken away, keeping their outline.</summary>
+    public bool NoFill { get; init; }
+
+    /// <summary>Paths: their line as dashes and gaps in points (empty for solid); null leaves it.</summary>
+    public IReadOnlyList<double>? Dash { get; init; }
 
     /// <summary>The objects are taken away and the new content below drawn instead.</summary>
     public bool Replace { get; init; }
@@ -200,7 +214,7 @@ public sealed partial class PdfiumDocument
         }
 
         Native.FPDFPageObj_GetStrokeWidth(obj, out var width);
-        return new ShapeRun(index, false, new PdfRect(l, b, r, t), fill, line, width);
+        return new ShapeRun(index, false, new PdfRect(l, b, r, t), fill, line, width) { Dashes = Math.Max(0, Native.FPDFPageObj_GetDashCount(obj)) };
     }
 
     private static uint Rgb(uint r, uint g, uint b) => (Math.Min(r, 255u) << 16) | (Math.Min(g, 255u) << 8) | Math.Min(b, 255u);
@@ -414,6 +428,16 @@ public sealed partial class PdfiumDocument
                     {
                         Native.FPDFPageObj_SetStrokeWidth(obj, (float)width);
                     }
+
+                    if (edit.NoFill && Native.FPDFPath_GetDrawMode(obj, out _, out var stroked) != 0)
+                    {
+                        Native.FPDFPath_SetDrawMode(obj, 0, stroked);
+                    }
+
+                    if (edit.Dash is { } dash)
+                    {
+                        SetDash(obj, dash);
+                    }
                 }
 
                 foreach (var edit in onPage.Where(e => !e.Remove && (e.Picture != null || e.Paths.Count > 0 || e.Texts.Count > 0)))
@@ -583,9 +607,19 @@ public sealed partial class PdfiumDocument
         {
             Native.FPDFPageObj_SetStrokeColor(path, (stroke >> 16) & 0xFF, (stroke >> 8) & 0xFF, stroke & 0xFF, 255);
             Native.FPDFPageObj_SetStrokeWidth(path, (float)shape.Width);
+            if (shape.Dash.Count > 0)
+            {
+                SetDash(path, shape.Dash);
+            }
         }
 
         return path;
+    }
+
+    private static void SetDash(nint obj, IReadOnlyList<double> dash)
+    {
+        var array = dash.Select(d => (float)d).ToArray();
+        Native.FPDFPageObj_SetDashArray(obj, array, (nuint)array.Length, 0);
     }
 
     [ThreadStatic]
