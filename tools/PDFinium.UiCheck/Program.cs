@@ -1062,7 +1062,10 @@ Check(PageWords().SequenceEqual(["Page two", "First", "First", ""]), $"dragging 
 Shot("21-pages");
 
 // Pick two with Ctrl-click and delete them with the Delete key; undo brings them back.
-var ctrl = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+// The list's own toggle key: Cmd on a real Mac, but the headless platform may use Ctrl there.
+var ctrl = Avalonia.Application.Current?.PlatformSettings?.HotkeyConfiguration.CommandModifiers.HasFlag(KeyModifiers.Meta) == true
+    ? RawInputModifiers.Meta
+    : RawInputModifiers.Control;
 Click(ThumbPoint(1));
 Click(ThumbPoint(2), ctrl);
 Check(doc.SelectedPages.SequenceEqual([1, 2]) && doc.PagesSummary == "2 pages", $"Ctrl-click picks more pages ({doc.PagesSummary})");
