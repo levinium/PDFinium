@@ -940,7 +940,8 @@ var paraPath = Path.Combine(work, "Paragraph.pdf");
 File.WriteAllBytes(paraPath, SampleForm(
     "BT /F1 12 Tf 72 700 Td (The quick brown fox jumps over the lazy dog and keeps) Tj ET "
     + "BT /F1 12 Tf 72 686 Td (running across the open field until it reaches) Tj ET "
-    + "BT /F1 12 Tf 72 672 Td (the river.) Tj ET BT /F1 12 Tf 72 620 Td (Total) Tj ET"));
+    + "BT /F1 12 Tf 72 672 Td (the river.) Tj ET BT /F1 12 Tf 72 620 Td (Total) Tj ET "
+    + "BT /F1 16 Tf 0.7071 0.7071 -0.7071 0.7071 420 560 Tm (Turned words) Tj ET"));
 WaitTask(model.OpenPathAsync(paraPath));
 doc = model.Current!;
 Pump(800);
@@ -986,6 +987,27 @@ if (para != null)
     doc.Session.Undo.Undo();
     Pump(600);
     Check(doc.Session.TextOf(para) == para.Text && !doc.Session.Rewraps(para), "undo puts the paragraph back as it was");
+}
+
+// Text at an angle: click it and type; the box being typed in is turned with it.
+var turnedLine = Wait(doc.Session.TextLinesAsync(0)).FirstOrDefault(l => l.Angle != 0);
+Check(turnedLine is { Text: "Turned words" } && Math.Abs(turnedLine.Angle - 45) < 0.5, $"text at 45 degrees reads as a line ({turnedLine?.Text}, {turnedLine?.Angle:0.#})");
+if (turnedLine != null)
+{
+    // A point on the words: a little way along the baseline and up from it.
+    var along = 30.0;
+    var (ax, ay) = (turnedLine.X + along * 0.7071 - 5 * 0.7071, turnedLine.Y + along * 0.7071 + 5 * 0.7071);
+    Click(PagePoint(ax, 792 - ay));
+    Pump();
+    window.KeyTextInput("Sideways words");
+    Pump();
+    var turnedEditor = window.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsFocused);
+    Check(turnedEditor?.RenderTransform is Avalonia.Media.RotateTransform { Angle: < -44 and > -46 }, "the box being typed in is turned with the words");
+    Shot("20b-turned-typing");
+    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+    Pump(600);
+    Check(doc.Session.TextOf(turnedLine) == "Sideways words", $"Enter puts the new words at the same angle ({doc.Session.TextOf(turnedLine)})");
+    Shot("20c-turned");
 }
 
 // From Word: a Word form becomes a PDF with proposed fields. Converting needs Word or LibreOffice,

@@ -183,7 +183,9 @@ public sealed partial class DocumentSession
             var size = edit.Size ?? line.Size;
             var k = size / line.Size;
             var width = Math.Max(4, Measure(line, TextOf(line), size));
-            bounds = new PdfRect(bounds.Left, line.Y - (line.Y - bounds.Bottom) * k, bounds.Left + width, line.Y + (bounds.Top - line.Y) * k);
+            bounds = line.Angle == 0
+                ? new PdfRect(bounds.Left, line.Y - (line.Y - bounds.Bottom) * k, bounds.Left + width, line.Y + (bounds.Top - line.Y) * k)
+                : TurnedBounds(line, width, size);
         }
 
         if (edit.Bounds is { } moved)
@@ -193,6 +195,17 @@ public sealed partial class DocumentSession
         }
 
         return bounds;
+    }
+
+    /// <summary>The box round turned text drawn again: its words' box, turned about where its baseline starts.</summary>
+    private PdfRect TurnedBounds(TextLine line, double width, double size)
+    {
+        var (ascent, descent) = FontMetrics.Vertical(StyleOf(line).Family);
+        var a = line.Angle * Math.PI / 180;
+        var (cos, sin) = (Math.Cos(a), Math.Sin(a));
+        var corners = new[] { (0.0, -descent * size), (width, -descent * size), (width, ascent * size), (0.0, ascent * size) }
+            .Select(p => (X: line.X + p.Item1 * cos - p.Item2 * sin, Y: line.Y + p.Item1 * sin + p.Item2 * cos)).ToList();
+        return new PdfRect(corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y));
     }
 
     /// <summary>Where an added line's ends are now: start at (Left, Bottom), end at (Right, Top).</summary>
@@ -468,7 +481,7 @@ public sealed partial class DocumentSession
             var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
             var style = StyleOf(line);
             return edit.Redraws
-                ? result with { Replace = true, Texts = [new NewText(TextOf(line), style.StandardFont, style.Size, line.X + dx, line.Y + dy, style.Color) { FontOf = OwnFontOf(line)?.Objects[0] }] }
+                ? result with { Replace = true, Texts = [new NewText(TextOf(line), style.StandardFont, style.Size, line.X + dx, line.Y + dy, style.Color) { FontOf = OwnFontOf(line)?.Objects[0], Angle = line.Angle }] }
                 : result with { Transform = ObjectMatrix.Translate(dx, dy), Fill = edit.Color };
         }
 

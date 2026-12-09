@@ -18,6 +18,12 @@ public sealed record TextRun(
     string FontName, int FontFlags, int FontWeight, int ItalicAngle, uint Color, int RenderMode, bool Upright)
 {
     public IReadOnlyDictionary<char, double> Advances { get; init; } = new Dictionary<char, double>();
+
+    /// <summary>Turned, not upright: still square and the same size both ways, not mirrored.</summary>
+    public bool Turned { get; init; }
+
+    /// <summary>Its baseline's direction, in degrees anticlockwise from the page's x axis.</summary>
+    public double Angle { get; init; }
 }
 
 /// <summary>A picture or a drawn path (line, box, fill) at the top level of a page.</summary>
@@ -100,6 +106,9 @@ public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, ui
 public sealed record NewText(string Text, string FontName, double Size, double X, double Y, uint Color)
 {
     public int? FontOf { get; init; }
+
+    /// <summary>Its baseline's direction, in degrees anticlockwise, turning about (X, Y).</summary>
+    public double Angle { get; init; }
 }
 
 /// <summary>
@@ -236,7 +245,10 @@ public sealed partial class PdfiumDocument
         // Upright: no turn or slant, not mirrored. The drawn size is the font size times the
         // matrix's vertical scale.
         var scaleY = Math.Sqrt(m.C * m.C + m.D * m.D);
+        var scaleX = Math.Sqrt(m.A * m.A + m.B * m.B);
         var upright = Math.Abs(m.B) < 0.01 * Math.Abs(m.A) && Math.Abs(m.C) < 0.01 * Math.Abs(m.D) && m.A > 0 && m.D > 0;
+        var turned = !upright && m.A * m.D - m.B * m.C > 0 && Math.Abs(m.A * m.C + m.B * m.D) < 0.01 * scaleX * scaleY
+            && Math.Abs(scaleX - scaleY) < 0.02 * scaleY;
         var advances = new Dictionary<char, double>();
         foreach (var c in text.Append(' ').Distinct())
         {
@@ -251,7 +263,7 @@ public sealed partial class PdfiumDocument
             FontName(font), Native.FPDFFont_GetFlags(font), Native.FPDFFont_GetWeight(font), angle,
             Rgb(red, green, blue),
             Native.FPDFTextObj_GetTextRenderMode(obj), upright)
-        { Advances = advances };
+        { Advances = advances, Turned = turned, Angle = turned ? Math.Atan2(m.B, m.A) * 180 / Math.PI : 0 };
     }
 
     private static unsafe string ObjectText(nint obj, nint textPage)
@@ -473,7 +485,8 @@ public sealed partial class PdfiumDocument
 
                         Native.FPDFText_SetText(text, r.Text);
                         Native.FPDFPageObj_SetFillColor(text, (r.Color >> 16) & 0xFF, (r.Color >> 8) & 0xFF, r.Color & 0xFF, 255);
-                        Native.FPDFPageObj_Transform(text, 1, 0, 0, 1, r.X, r.Y);
+                        var (cos, sin) = (Math.Cos(r.Angle * Math.PI / 180), Math.Sin(r.Angle * Math.PI / 180));
+                        Native.FPDFPageObj_Transform(text, cos, sin, -sin, cos, r.X, r.Y);
                         place.Add((text, key));
                     }
                 }

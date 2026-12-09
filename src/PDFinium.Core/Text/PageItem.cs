@@ -167,6 +167,9 @@ public sealed record TextLine(
     /// <summary>Whether its own font has every character of <paramref name="text"/>.</summary>
     public bool FontHas(string text) => Advances.Count > 0 && text.All(c => c == '\n' || Advances.ContainsKey(c));
 
+    /// <summary>Its baseline's direction, in degrees anticlockwise: 0 for upright text.</summary>
+    public double Angle { get; init; }
+
     /// <summary>The width of <paramref name="text"/> in its own font at <paramref name="size"/>.</summary>
     public double MeasureOwn(string text, double size) => text.Sum(c => Advances.GetValueOrDefault(c)) * size;
 
@@ -212,11 +215,12 @@ public sealed record TextLine(
             }
         }
 
-        TextLine Line(List<TextRun> current) => Make(pageIndex, current) with { OwnFont = current[0].FontName, Advances = advances[current[0].FontName] };
+        TextLine Line(List<TextRun> current) =>
+            Make(pageIndex, current) with { OwnFont = current[0].FontName, Advances = advances[current[0].FontName], Angle = current[0].Angle };
 
         var lines = new List<TextLine>();
         List<TextRun> current = [];
-        foreach (var run in runs.Where(r => r.Upright && r.RenderMode == 0 && r.Size > 0.5 && r.Text.Trim().Length > 0))
+        foreach (var run in runs.Where(r => (r.Upright || r.Turned) && r.RenderMode == 0 && r.Size > 0.5 && r.Text.Trim().Length > 0))
         {
             if (current.Count > 0 && !Continues(current[^1], run))
             {
@@ -235,25 +239,57 @@ public sealed record TextLine(
         return lines;
     }
 
-    private static bool Continues(TextRun last, TextRun next) =>
-        next.FontName == last.FontName && next.Color == last.Color
-        && Math.Abs(next.Size - last.Size) < 0.05 * last.Size
-        && Math.Abs(next.Y - last.Y) < 0.2 * last.Size
-        && next.Bounds.Left >= last.Bounds.Left
-        && next.Bounds.Left - last.Bounds.Right < 1.5 * last.Size;
+    private static bool Continues(TextRun last, TextRun next)
+    {
+        if (next.FontName != last.FontName || next.Color != last.Color || Math.Abs(next.Size - last.Size) >= 0.05 * last.Size)
+        {
+            return false;
+        }
+
+        if (last.Upright && next.Upright)
+        {
+            return Math.Abs(next.Y - last.Y) < 0.2 * last.Size
+                && next.Bounds.Left >= last.Bounds.Left
+                && next.Bounds.Left - last.Bounds.Right < 1.5 * last.Size;
+        }
+
+        // Turned text: along and across its own baseline.
+        if (!last.Turned || !next.Turned || Math.Abs(next.Angle - last.Angle) > 0.5)
+        {
+            return false;
+        }
+
+        var (along, across) = Along(last, next);
+        return Math.Abs(across) < 0.2 * last.Size && along >= 0 && along - Advance(last) < 1.5 * last.Size;
+    }
+
+    /// <summary>Where <paramref name="next"/> starts, along and across <paramref name="last"/>'s baseline.</summary>
+    private static (double Along, double Across) Along(TextRun last, TextRun next)
+    {
+        var a = last.Angle * Math.PI / 180;
+        var (dx, dy) = (next.X - last.X, next.Y - last.Y);
+        return (dx * Math.Cos(a) + dy * Math.Sin(a), -dx * Math.Sin(a) + dy * Math.Cos(a));
+    }
+
+    /// <summary>How far a run's words reach along its baseline.</summary>
+    private static double Advance(TextRun run) => run.Text.Sum(c => run.Advances.GetValueOrDefault(c)) * run.Size;
+
+    /// <summary>The space between two runs on one line.</summary>
+    private static double Gap(TextRun before, TextRun after) =>
+        before.Upright ? after.Bounds.Left - before.Bounds.Right : Along(before, after).Along - Advance(before);
 
     private static TextLine Make(int pageIndex, List<TextRun> runs)
     {
         var text = new System.Text.StringBuilder(runs[0].Text);
         for (var i = 1; i < runs.Count; i++)
         {
-            var gap = runs[i].Bounds.Left - runs[i - 1].Bounds.Right;
+            var gap = Gap(runs[i - 1], runs[i]);
             if (gap > 0.15 * runs[i].Size && !char.IsWhiteSpace(text[^1]) && !char.IsWhiteSpace(runs[i].Text[0]))
             {
                 text.Append(' ');
             }
 
-            text.Append(runs[i].Text);
+            text.Append(char.IsWhiteSpace(text[^1]) ? runs[i].Text.TrimStart() : runs[i].Text);
         }
 
         var first = runs[0];
@@ -312,7 +348,7 @@ public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, Pd
     private static bool Follows(List<TextLine> run, TextLine next)
     {
         var first = run[0];
-        if (next.OwnFont != first.OwnFont || next.Family != first.Family || next.Bold != first.Bold || next.Italic != first.Italic || next.Color != first.Color
+        if (next.Angle != 0 || first.Angle != 0 || next.OwnFont != first.OwnFont || next.Family != first.Family || next.Bold != first.Bold || next.Italic != first.Italic || next.Color != first.Color
             || Math.Abs(next.Size - first.Size) > 0.05 * first.Size || Math.Abs(next.X - first.X) > 0.5 * first.Size)
         {
             return false;

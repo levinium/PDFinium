@@ -161,7 +161,8 @@ each lands:
 - [x] Arrange: bring to front, bring forward, send backward, send to back (page content)
 - [x] Arrange comments (text boxes, shapes, pictures) in front of or behind each other
 - [x] Shapes (added and the file's own): a "no fill" choice, solid, dashed or dotted lines
-- [ ] Rotated text and text inside nested content (Form XObjects)
+- [x] Rotated text: read along its own baseline, edited in a box turned with it, redrawn at its angle
+- [ ] Text inside nested content (Form XObjects)
 
 **B. Pages and margins**
 - [ ] Reorder by dragging thumbnails; delete, duplicate, rotate

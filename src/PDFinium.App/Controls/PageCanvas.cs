@@ -362,6 +362,21 @@ public sealed class PageCanvas : Control
                 var corner = ViewPoint(editingLine.PageIndex, box.Left, box.Top);
                 _lineEditor.Arrange(new Rect(corner.X - 1, corner.Y - 1, box.Width * s + 2, (Math.Max(1, lines) + 1) * step * s + 2));
             }
+            else if (editingLine is TextLine { Angle: not 0 } turned)
+            {
+                // Turned with the words, its baseline on theirs.
+                var s = Scale;
+                var style = lineDoc.Session.StyleOf(turned);
+                var (ascent, descent) = PDFinium.Core.Forms.FontMetrics.Vertical(style.Family);
+                var moved = lineDoc.Session.EditOf(turned).Bounds is { } b ? (X: b.Left - turned.Bounds.Left, Y: b.Bottom - turned.Bounds.Bottom) : (X: 0.0, Y: 0.0);
+                var origin = ViewPoint(turned.PageIndex, turned.X + moved.X, turned.Y + moved.Y);
+                var up = ascent * style.Size * s + 4;
+                var height = up + descent * style.Size * s + 4;
+                var width = Math.Max(120, lineDoc.Session.Measure(turned, _lineEditor.Text ?? "", style.Size) * s + 48);
+                _lineEditor.RenderTransformOrigin = new RelativePoint(0, up / height, RelativeUnit.Relative);
+                _lineEditor.RenderTransform = new RotateTransform(-turned.Angle);
+                _lineEditor.Arrange(new Rect(origin.X - 4, origin.Y - up, width, height));
+            }
             else
             {
                 // From the line's left to the page's right edge, so longer words have room.
