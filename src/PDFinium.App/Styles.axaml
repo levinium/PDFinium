@@ -1,6 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:c="using:PDFinium.App.Controls"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ic="using:FluentIcons.Avalonia">
 
   <!-- Ribbon buttons: flat until pointed at, like Office. "big" stacks the icon over the label;
        "small" puts them side by side. Toggle buttons show their on state with the accent tint. -->
@@ -136,6 +137,24 @@
     <Setter Property="Height" Value="22" />
     <Setter Property="MinHeight" Value="0" />
     <Setter Property="Padding" Value="2,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <!-- A button's icon and words side by side: the icon makes it quick to spot, the words say what it does. -->
+  <!-- A grid of panel buttons: each fills its cell, words to the left, with a gap between. -->
+  <Style Selector="UniformGrid.buttons > Button">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="Margin" Value="0,0,6,6" />
+  </Style>
+  <Style Selector="StackPanel.iconText">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Spacing" Value="6" />
+  </Style>
+  <Style Selector="StackPanel.iconText > ic|FluentIcon">
+    <Setter Property="FontSize" Value="16" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel.iconText > TextBlock">
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style Selector="Button.swatch">

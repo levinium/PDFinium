@@ -39,7 +39,7 @@ public sealed partial class CommentThread : ObservableObject
         CommentKind.Highlight => "Highlight",
         CommentKind.Underline => "Underline",
         CommentKind.StrikeOut => "Strikethrough",
-        CommentKind.TextBox => "Text on the page",
+        CommentKind.TextBox => "Text on the Page",
         CommentKind.Rectangle => "Rectangle",
         CommentKind.Ellipse => "Ellipse",
         CommentKind.Line => "Line",

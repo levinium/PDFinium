@@ -43,9 +43,9 @@ public sealed partial class PageItemSettings : ObservableObject
 
     public string KindLabel => Item switch
     {
-        TextLine or AddedText => "Text on the page",
-        PagePicture => "Picture on the page",
-        _ => "Line or shape on the page",
+        TextLine or AddedText => "Text on the Page",
+        PagePicture => "Picture on the Page",
+        _ => "Line or Shape on the Page",
     };
 
     public string Hint => Item switch

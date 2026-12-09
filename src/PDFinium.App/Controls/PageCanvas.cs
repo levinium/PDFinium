@@ -3161,7 +3161,7 @@ public sealed class PageCanvas : Control
             items.Add(Item("Copy", doc.CopyCommand, new KeyGesture(Key.C, cmd)));
             items.Add(Item("Paste", doc.PasteCommand, new KeyGesture(Key.V, cmd)));
             items.Add(Item("Duplicate", doc.DuplicateCommand, new KeyGesture(Key.D, cmd)));
-            items.Add(Item("Duplicate across pages", doc.DuplicateAcrossPagesCommand));
+            items.Add(Item("Duplicate Across Pages", doc.DuplicateAcrossPagesCommand));
             items.Add(Item("Delete", doc.DeleteCommand, new KeyGesture(Key.Delete)));
             items.Add(new Separator());
             if (doc.HasMultipleSelected)
@@ -3171,22 +3171,22 @@ public sealed class PageCanvas : Control
                     Header = "Align",
                     ItemsSource = new Control[]
                     {
-                        Item("Left edges", doc.AlignLeftCommand),
+                        Item("Left Edges", doc.AlignLeftCommand),
                         Item("Centers", doc.AlignCenterCommand),
-                        Item("Right edges", doc.AlignRightCommand),
+                        Item("Right Edges", doc.AlignRightCommand),
                         new Separator(),
-                        Item("Top edges", doc.AlignTopCommand),
+                        Item("Top Edges", doc.AlignTopCommand),
                         Item("Middles", doc.AlignMiddleCommand),
-                        Item("Bottom edges", doc.AlignBottomCommand),
+                        Item("Bottom Edges", doc.AlignBottomCommand),
                         new Separator(),
-                        Item("Same size", doc.SameSizeCommand),
+                        Item("Same Size", doc.SameSizeCommand),
                     },
                 });
             }
 
             items.Add(new MenuItem
             {
-                Header = "Tab order",
+                Header = "Tab Order",
                 ItemsSource = new Control[] { Item("Earlier", doc.TabEarlierCommand), Item("Later", doc.TabLaterCommand) },
             });
             items.Add(new Separator());
@@ -3198,11 +3198,11 @@ public sealed class PageCanvas : Control
         {
             var page = PageAt(p);
             items.Add(Item("Paste", doc.PasteCommand, new KeyGesture(Key.V, cmd)));
-            items.Add(Item("Select all on this page", doc.SelectAllCommand, new KeyGesture(Key.A, cmd)));
+            items.Add(Item("Select All on This Page", doc.SelectAllCommand, new KeyGesture(Key.A, cmd)));
             if (page >= 0)
             {
                 items.Add(new Separator());
-                var add = new MenuItem { Header = "Add a field here" };
+                var add = new MenuItem { Header = "Add a Field Here" };
                 add.ItemsSource = AddableFields.Select(t =>
                 {
                     var item = new MenuItem { Header = t.Label };

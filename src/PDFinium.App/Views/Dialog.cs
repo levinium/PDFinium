@@ -9,6 +9,30 @@ namespace PDFinium.App.Views;
 /// <summary>Small modal questions: a message with buttons, or a password prompt.</summary>
 public static class Dialog
 {
+    /// <summary>A button's words with an icon for the usual answers (just the words for any other).</summary>
+    private static object Label(string text)
+    {
+        FluentIcons.Common.Icon? icon = text switch
+        {
+            "Save" => FluentIcons.Common.Icon.Save,
+            "Don't Save" or "Discard" => FluentIcons.Common.Icon.DocumentDismiss,
+            "Cancel" or "Close" => FluentIcons.Common.Icon.Dismiss,
+            "OK" => FluentIcons.Common.Icon.Checkmark,
+            "Open" or "Open Recovered Copy" => FluentIcons.Common.Icon.FolderOpen,
+            "Get LibreOffice" => FluentIcons.Common.Icon.ArrowDownload,
+            _ => null,
+        };
+        if (icon is not { } shown)
+        {
+            return text;
+        }
+
+        var panel = new StackPanel { Classes = { "iconText" } };
+        panel.Children.Add(new FluentIcons.Avalonia.FluentIcon { Icon = shown });
+        panel.Children.Add(new TextBlock { Text = text });
+        return panel;
+    }
+
     /// <summary>Shows a message; returns the index of the button pressed (Escape or closing = <paramref name="cancelIndex"/>).</summary>
     public static async Task<int> ShowAsync(Window owner, string title, string message, string[] buttons, int cancelIndex)
     {
@@ -18,7 +42,7 @@ public static class Dialog
         for (var i = 0; i < buttons.Length; i++)
         {
             var index = i;
-            var button = new Button { Content = buttons[i], MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
+            var button = new Button { Content = Label(buttons[i]), MinWidth = 90, HorizontalContentAlignment = HorizontalAlignment.Center };
             if (i == 0)
             {
                 button.Classes.Add("accent");
@@ -48,9 +72,9 @@ public static class Dialog
         string? result = null;
         var window = Frame("Password required");
         var box = new TextBox { PasswordChar = '•', PlaceholderText = "Password", MinWidth = 300 };
-        var ok = new Button { Content = "Open", MinWidth = 90, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var ok = new Button { Content = Label("Open"), MinWidth = 90, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         ok.Classes.Add("accent");
-        var cancel = new Button { Content = "Cancel", MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var cancel = new Button { Content = Label("Cancel"), MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         ok.Click += (_, _) =>
         {
             result = box.Text ?? "";

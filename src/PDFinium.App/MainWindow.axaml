@@ -88,7 +88,7 @@
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="PDFinium" />
                   <StackPanel Orientation="Horizontal">
                     <Button Classes="rb big" Command="{Binding Update.CheckCommand}" ToolTip.Tip="Look for a newer version now">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowSync" FontSize="24" /><TextBlock Text="Check for updates" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowSync" FontSize="24" /><TextBlock Text="Check for Updates" /></StackPanel>
                     </Button>
                     <StackPanel VerticalAlignment="Center" Margin="6,0,10,0" Spacing="2" MaxWidth="240">
                       <TextBlock FontSize="12" Text="{Binding Update.Version, StringFormat='Version {0}'}" />
@@ -145,7 +145,7 @@
               </Border>
               <Border Classes="group">
                 <DockPanel>
-                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Add to the page" />
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Add to the Page" />
                   <StackPanel Orientation="Horizontal">
                     <ToggleButton Classes="rb big" ToolTip.Tip="Add text to the page itself: click where it goes and type. It wraps at the page edge; drag a corner later to change the width."
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=PageText, FallbackValue=False}"
@@ -191,17 +191,17 @@
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Zoom" />
                   <StackPanel Orientation="Horizontal">
                     <Button Classes="rb big" Command="{Binding Current.FitWidthCommand, FallbackValue={x:Null}}" ToolTip.Tip="Fit the page width to the window">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="AutoFitWidth" FontSize="24" /><TextBlock Text="Page width" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="AutoFitWidth" FontSize="24" /><TextBlock Text="Page Width" /></StackPanel>
                     </Button>
                     <Button Classes="rb big" Command="{Binding Current.FitPageCommand, FallbackValue={x:Null}}" ToolTip.Tip="Show the whole page">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="PageFit" FontSize="24" /><TextBlock Text="Whole page" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="PageFit" FontSize="24" /><TextBlock Text="Whole Page" /></StackPanel>
                     </Button>
                     <StackPanel VerticalAlignment="Center">
                       <Button Classes="rb small" Command="{Binding Current.ZoomInCommand, FallbackValue={x:Null}}" ToolTip.Tip="Zoom in (Ctrl+Plus)">
-                        <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ZoomIn" FontSize="16" /><TextBlock Text="Zoom in" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ZoomIn" FontSize="16" /><TextBlock Text="Zoom In" /></StackPanel>
                       </Button>
                       <Button Classes="rb small" Command="{Binding Current.ZoomOutCommand, FallbackValue={x:Null}}" ToolTip.Tip="Zoom out (Ctrl+Minus)">
-                        <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ZoomOut" FontSize="16" /><TextBlock Text="Zoom out" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ZoomOut" FontSize="16" /><TextBlock Text="Zoom Out" /></StackPanel>
                       </Button>
                       <Button Classes="rb small" Command="{Binding Current.ActualSizeCommand, FallbackValue={x:Null}}" ToolTip.Tip="Actual size (Ctrl+0)">
                         <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ZoomFit" FontSize="16" /><TextBlock Text="100%" /></StackPanel>
@@ -218,13 +218,13 @@
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Detect" />
                   <Button Classes="rb big" Command="{Binding Current.FindFieldsCommand, FallbackValue={x:Null}}"
                           ToolTip.Tip="Find fields: look for blank lines, boxes and tables on every page and add a field to each, named from its label. You review them before keeping.">
-                    <StackPanel Spacing="2"><ic:FluentIcon Icon="Sparkle" FontSize="24" /><TextBlock Text="Find fields" /></StackPanel>
+                    <StackPanel Spacing="2"><ic:FluentIcon Icon="Sparkle" FontSize="24" /><TextBlock Text="Find Fields" /></StackPanel>
                   </Button>
                 </DockPanel>
               </Border>
               <Border Classes="group">
                 <DockPanel>
-                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Add a field" />
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Add a Field" />
                   <StackPanel Orientation="Horizontal">
                     <ToggleButton Classes="rb big" ToolTip.Tip="Select and move fields (Esc)"
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Select, FallbackValue=False}"
@@ -239,12 +239,12 @@
                     <ToggleButton Classes="rb big" ToolTip.Tip="Multi-line text: a taller box whose text wraps onto several lines"
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=MultilineText, FallbackValue=False}"
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.MultilineText}">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextDescription" FontSize="24" /><TextBlock Text="Multi-line" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextDescription" FontSize="24" /><TextBlock Text="Multi-Line" /></StackPanel>
                     </ToggleButton>
                     <ToggleButton Classes="rb big" ToolTip.Tip="Check box"
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=CheckBox, FallbackValue=False}"
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.CheckBox}">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="CheckboxChecked" FontSize="24" /><TextBlock Text="Check box" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="CheckboxChecked" FontSize="24" /><TextBlock Text="Check Box" /></StackPanel>
                     </ToggleButton>
                     <ToggleButton Classes="rb big" ToolTip.Tip="Radio button: with a radio selected, the next one placed joins its group"
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Radio, FallbackValue=False}"
@@ -259,7 +259,7 @@
                     <ToggleButton Classes="rb big" ToolTip.Tip="List box"
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=ListBox, FallbackValue=False}"
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.ListBox}">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextBulletList" FontSize="24" /><TextBlock Text="List box" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextBulletList" FontSize="24" /><TextBlock Text="List Box" /></StackPanel>
                     </ToggleButton>
                     <ToggleButton Classes="rb big" ToolTip.Tip="Date field"
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Date, FallbackValue=False}"
@@ -297,13 +297,13 @@
                       <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="AlignBottom" FontSize="16" /><TextBlock Text="Bottom" /></StackPanel>
                     </Button>
                     <Button Classes="rb small" Grid.Column="2" Grid.Row="0" Command="{Binding Current.SameSizeCommand, FallbackValue={x:Null}}" ToolTip.Tip="Make the same size as the last field selected">
-                      <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="AlignStretchHorizontal" FontSize="16" /><TextBlock Text="Same size" /></StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="AlignStretchHorizontal" FontSize="16" /><TextBlock Text="Same Size" /></StackPanel>
                     </Button>
                     <Button Classes="rb small" Grid.Column="2" Grid.Row="1" Command="{Binding Current.DistributeAcrossCommand, FallbackValue={x:Null}}" ToolTip.Tip="Space three or more fields evenly side to side">
-                      <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="AlignSpaceEvenlyHorizontal" FontSize="16" /><TextBlock Text="Space across" /></StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="AlignSpaceEvenlyHorizontal" FontSize="16" /><TextBlock Text="Space Across" /></StackPanel>
                     </Button>
                     <Button Classes="rb small" Grid.Column="2" Grid.Row="2" Command="{Binding Current.DistributeDownCommand, FallbackValue={x:Null}}" ToolTip.Tip="Space three or more fields evenly top to bottom">
-                      <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="AlignSpaceEvenlyVertical" FontSize="16" /><TextBlock Text="Space down" /></StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="AlignSpaceEvenlyVertical" FontSize="16" /><TextBlock Text="Space Down" /></StackPanel>
                     </Button>
                   </Grid>
                 </DockPanel>
@@ -316,21 +316,21 @@
                       <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="DocumentCopy" FontSize="16" /><TextBlock Text="Duplicate" /></StackPanel>
                     </Button>
                     <Button Classes="rb small" Command="{Binding Current.DuplicateAcrossPagesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Put the selected fields on every page at the same place. The copies share the name, so they show the same value.">
-                      <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="DocumentMultiple" FontSize="16" /><TextBlock Text="Across pages" /></StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="DocumentMultiple" FontSize="16" /><TextBlock Text="Across Pages" /></StackPanel>
                     </Button>
                   </StackPanel>
                 </DockPanel>
               </Border>
               <Border Classes="group">
                 <DockPanel>
-                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Tab order" />
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Tab Order" />
                   <StackPanel Orientation="Horizontal">
                     <ToggleButton Classes="rb big" IsChecked="{Binding Current.ShowTabOrder, FallbackValue=False}" ToolTip.Tip="Number the fields in the order Tab visits them">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowSort" FontSize="24" /><TextBlock Text="Show order" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowSort" FontSize="24" /><TextBlock Text="Show Order" /></StackPanel>
                     </ToggleButton>
                     <StackPanel VerticalAlignment="Center">
                       <Button Classes="rb small" Command="{Binding Current.AutoTabOrderCommand, FallbackValue={x:Null}}" ToolTip.Tip="Order fields as they read: top to bottom, left to right">
-                        <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ArrowSortDownLines" FontSize="16" /><TextBlock Text="Reading order" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ArrowSortDownLines" FontSize="16" /><TextBlock Text="Reading Order" /></StackPanel>
                       </Button>
                       <Button Classes="rb small" Command="{Binding Current.TabEarlierCommand, FallbackValue={x:Null}}" ToolTip.Tip="Visit the selected field one step earlier">
                         <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ArrowUp" FontSize="16" /><TextBlock Text="Earlier" /></StackPanel>
@@ -344,13 +344,13 @@
               </Border>
               <Border Classes="group">
                 <DockPanel>
-                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Try it" />
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Try It" />
                   <StackPanel Orientation="Horizontal">
                     <ToggleButton Classes="rb big" IsChecked="{Binding Current.IsFillMode, FallbackValue=False}" ToolTip.Tip="Use the form as the person filling it in will">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="Eye" FontSize="24" /><TextBlock Text="Preview &amp; Fill" /></StackPanel>
                     </ToggleButton>
                     <Button Classes="rb big" Command="{Binding Current.ClearFormCommand, FallbackValue={x:Null}}" ToolTip.Tip="Empty every field (back to its default), for example after a test fill">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Eraser" FontSize="24" /><TextBlock Text="Clear form" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Eraser" FontSize="24" /><TextBlock Text="Clear Form" /></StackPanel>
                     </Button>
                   </StackPanel>
                 </DockPanel>
@@ -451,7 +451,7 @@
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="PanelLeft" FontSize="24" /><TextBlock Text="Pages" /></StackPanel>
                     </ToggleButton>
                     <ToggleButton Classes="rb big" IsChecked="{Binding ShowProperties}" ToolTip.Tip="Field properties and comments on the right">
-                      <StackPanel Spacing="2"><ic:FluentIcon Icon="PanelRight" FontSize="24" /><TextBlock Text="Side panel" /></StackPanel>
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="PanelRight" FontSize="24" /><TextBlock Text="Side Panel" /></StackPanel>
                     </ToggleButton>
                   </StackPanel>
                 </DockPanel>
@@ -484,7 +484,8 @@
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource RibbonBg}" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,1,0,0" Padding="10,3">
       <DockPanel>
         <Button DockPanel.Dock="Right" Classes="accent" Padding="10,2" Margin="14,0,0,0" FontSize="12" IsVisible="{Binding Update.IsReady}"
-                Command="{Binding Update.RestartCommand}" ToolTip.Tip="{Binding Update.Text}" Content="Restart to update" />
+                Command="{Binding Update.RestartCommand}" ToolTip.Tip="{Binding Update.Text}">
+<StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowSync" /><TextBlock Text="Restart to Update" /></StackPanel></Button>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasDocument}">
           <TextBlock VerticalAlignment="Center" Margin="0,0,14,0" Foreground="{DynamicResource Subtle}" FontSize="12">
             <Run Text="Page" />
@@ -543,7 +544,7 @@
         </StackPanel>
         <StackPanel IsVisible="{Binding Recent.Count, Converter={x:Static v:Labels.Positive}}" Spacing="2" Margin="0,10,0,0">
           <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="rb" Padding="6,2" Command="{Binding ClearRecentCommand}" FontSize="12" Content="Clear list" />
+            <Button DockPanel.Dock="Right" Classes="rb" Padding="6,2" Command="{Binding ClearRecentCommand}" FontSize="12"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Broom" /><TextBlock Text="Clear List" /></StackPanel></Button>
             <TextBlock Text="Recent" FontWeight="SemiBold" VerticalAlignment="Center" />
           </DockPanel>
           <ItemsControl ItemsSource="{Binding Recent}">
@@ -591,8 +592,8 @@
             <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
               <ic:FluentIcon Icon="Sparkle" FontSize="18" VerticalAlignment="Center" Foreground="{DynamicResource SystemAccentColor}" />
               <TextBlock x:Name="ProposalText" VerticalAlignment="Center" MaxWidth="640" TextWrapping="Wrap" Text="{Binding Current.ProposalText, FallbackValue=''}" />
-              <Button Classes="accent" Padding="12,4" Command="{Binding Current.KeepProposalsCommand, FallbackValue={x:Null}}" Content="Keep all" />
-              <Button Padding="12,4" Command="{Binding Current.RemoveProposalsCommand, FallbackValue={x:Null}}" Content="Remove all" />
+              <Button Classes="accent" Padding="12,4" Command="{Binding Current.KeepProposalsCommand, FallbackValue={x:Null}}"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Checkmark" /><TextBlock Text="Keep All" /></StackPanel></Button>
+              <Button Padding="12,4" Command="{Binding Current.RemoveProposalsCommand, FallbackValue={x:Null}}"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Dismiss" /><TextBlock Text="Remove All" /></StackPanel></Button>
             </StackPanel>
           </Border>
 
@@ -602,7 +603,7 @@
                   BoxShadow="0 2 8 0 #30000000">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <TextBox x:Name="FindBox" Width="220" PlaceholderText="Find in document" Text="{Binding Current.SearchText, FallbackValue=''}" KeyDown="OnFindKeyDown" />
-              <CheckBox Content="Match case" IsChecked="{Binding Current.SearchMatchCase, FallbackValue=False}" FontSize="12" />
+              <CheckBox Content="Match Case" IsChecked="{Binding Current.SearchMatchCase, FallbackValue=False}" FontSize="12" />
               <TextBlock VerticalAlignment="Center" FontSize="12" MinWidth="60" Foreground="{DynamicResource Subtle}" Text="{Binding Current.SearchStatus, FallbackValue=''}" />
               <Button Classes="rb" Padding="5" Command="{Binding Current.FindPreviousCommand, FallbackValue={x:Null}}" ToolTip.Tip="Previous (Shift+Enter)"><ic:FluentIcon Icon="ArrowUp" FontSize="14" /></Button>
               <Button Classes="rb" Padding="5" Command="{Binding Current.FindNextCommand, FallbackValue={x:Null}}" ToolTip.Tip="Next (Enter)"><ic:FluentIcon Icon="ArrowDown" FontSize="14" /></Button>

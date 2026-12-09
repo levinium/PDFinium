@@ -538,7 +538,7 @@ public sealed partial class MainViewModel : ObservableObject
             var restore = await _shell.ConfirmAsync(
                 "Recover unsaved changes?",
                 $"PDFinium closed unexpectedly while {name} had changes that weren't saved (last kept {info.SavedAt:g}). Open the recovered copy?",
-                "Open recovered copy",
+                "Open Recovered Copy",
                 "Discard");
             if (restore)
             {

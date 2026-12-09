@@ -858,10 +858,10 @@ if (newBox != null)
     Check(canBack && doc.Session.LayerOf(newBox) < startLayer && others.All(l => l > doc.Session.LayerOf(newBox)) && !doc.ItemSettings!.SendToBackCommand.CanExecute(null),
         $"Send to back puts the box behind the rest, and then can't go further ({startLayer:0} to {doc.Session.LayerOf(newBox):0.#})");
     canvas.Focus();
-    window.KeyPress(Key.OemCloseBrackets, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.BracketRight, null);
+    window.KeyPress(Key.OemCloseBrackets, cmd | RawInputModifiers.Shift, PhysicalKey.BracketRight, null);
     Pump(600);
     Check(others.All(l => l < doc.Session.LayerOf(newBox)) && !doc.ItemSettings!.BringToFrontCommand.CanExecute(null),
-        $"Ctrl+Shift+] brings it to the front ({doc.Session.LayerOf(newBox):0.#})");
+        $"Ctrl+Shift+] (Cmd on a Mac) brings it to the front ({doc.Session.LayerOf(newBox):0.#})");
 }
 
 Shot("19-add-to-page");

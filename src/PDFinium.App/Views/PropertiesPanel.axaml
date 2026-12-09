@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PDFinium.App.ViewModels"
+             xmlns:ic="using:FluentIcons.Avalonia"
              xmlns:f="using:PDFinium.Core.Forms"
              xmlns:v="using:PDFinium.App.Views"
              x:Class="PDFinium.App.Views.PropertiesPanel"
@@ -17,11 +18,13 @@
         <TextBlock Classes="hint" Margin="0,6,0,0" Text="{Binding KindLabel}" />
         <TextBlock Classes="hint" Margin="0,3,0,0" Text="{Binding Hint}" />
         <WrapPanel Margin="0,8,0,0">
-          <Button Content="Replace picture…" IsVisible="{Binding IsPicture}" Margin="0,0,6,6"
-                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ReplacePictureCommand, FallbackValue={x:Null}}" />
-          <Button Content="Undo changes" Command="{Binding ResetCommand}" IsVisible="{Binding CanReset}" Margin="0,0,6,6" ToolTip.Tip="Put it back as the file has it" />
-          <Button Content="Delete" Margin="0,0,6,6"
-                  Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).DeleteItemCommand, FallbackValue={x:Null}}" />
+          <Button IsVisible="{Binding IsPicture}" Margin="0,0,6,6"
+                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ReplacePictureCommand, FallbackValue={x:Null}}">
+<StackPanel Classes="iconText"><ic:FluentIcon Icon="ImageEdit" /><TextBlock Text="Replace Picture…" /></StackPanel></Button>
+          <Button Command="{Binding ResetCommand}" IsVisible="{Binding CanReset}" Margin="0,0,6,6" ToolTip.Tip="Put it back as the file has it"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowUndo" /><TextBlock Text="Undo Changes" /></StackPanel></Button>
+          <Button Margin="0,0,6,6"
+                  Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).DeleteItemCommand, FallbackValue={x:Null}}">
+<StackPanel Classes="iconText"><ic:FluentIcon Icon="Delete" /><TextBlock Text="Delete" /></StackPanel></Button>
         </WrapPanel>
 
         <StackPanel IsVisible="{Binding IsText}">
@@ -72,7 +75,7 @@
             </StackPanel>
           </StackPanel>
           <StackPanel IsVisible="{Binding HasStroke}">
-            <TextBlock Classes="label" Text="Line colour" />
+            <TextBlock Classes="label" Text="Line Colour" />
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Button Classes="swatch" Background="#000000" Command="{Binding SetStrokeCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
               <Button Classes="swatch" Background="#666666" Command="{Binding SetStrokeCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
@@ -82,25 +85,31 @@
               <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetStrokeCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
               <ColorPicker Classes="more" Color="{Binding PickedStroke, Mode=TwoWay}" ToolTip.Tip="More colours" />
             </StackPanel>
-            <TextBlock Classes="label" Text="Line thickness (points)" />
+            <TextBlock Classes="label" Text="Line Thickness (Points)" />
             <NumericUpDown Value="{Binding StrokeWidth}" Minimum="0.1" Maximum="72" Increment="0.5" FormatString="0.##" Width="120" HorizontalAlignment="Left" />
           </StackPanel>
         </StackPanel>
 
-        <TextBlock Classes="section" Text="Arrange" />
-        <WrapPanel>
-          <Button Content="Bring to front" Command="{Binding BringToFrontCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of everything on the page (Ctrl+Shift+], Cmd on a Mac)" />
-          <Button Content="Bring forward" Command="{Binding BringForwardCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of the next thing it overlaps (Ctrl+], Cmd on a Mac)" />
-          <Button Content="Send backward" Command="{Binding SendBackwardCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind the next thing it overlaps (Ctrl+[, Cmd on a Mac)" />
-          <Button Content="Send to back" Command="{Binding SendToBackCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind everything on the page (Ctrl+Shift+[, Cmd on a Mac)" />
-        </WrapPanel>
+        <!-- Three groups, each with its own heading: what's in front, which way up, which way round. -->
+        <TextBlock Classes="section" Text="Order" />
+        <TextBlock Classes="hint" Margin="0,0,0,6" Text="In front of or behind the other things on the page." />
+        <UniformGrid Classes="buttons" Columns="2">
+          <Button Command="{Binding BringToFrontCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of everything on the page (Ctrl+Shift+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToFront" /><TextBlock Text="To Front" /></StackPanel></Button>
+          <Button Command="{Binding BringForwardCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of the next thing it overlaps (Ctrl+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionForward" /><TextBlock Text="Forward" /></StackPanel></Button>
+          <Button Command="{Binding SendBackwardCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind the next thing it overlaps (Ctrl+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionBackward" /><TextBlock Text="Backward" /></StackPanel></Button>
+          <Button Command="{Binding SendToBackCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind everything on the page (Ctrl+Shift+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToBack" /><TextBlock Text="To Back" /></StackPanel></Button>
+        </UniformGrid>
         <StackPanel IsVisible="{Binding CanTurn}">
-          <WrapPanel>
-            <Button Content="Rotate left" Command="{Binding TurnLeftCommand}" Margin="0,0,6,6" />
-            <Button Content="Rotate right" Command="{Binding TurnRightCommand}" Margin="0,0,6,6" />
-            <Button Content="Flip across" Command="{Binding FlipAcrossCommand}" Margin="0,0,6,6" />
-            <Button Content="Flip upside down" Command="{Binding FlipDownCommand}" Margin="0,0,6,6" />
-          </WrapPanel>
+          <TextBlock Classes="section" Text="Rotate" />
+          <UniformGrid Classes="buttons" Columns="2">
+            <Button Command="{Binding TurnLeftCommand}" Margin="0,0,6,6" ToolTip.Tip="A quarter turn anticlockwise"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowRotateCounterclockwise" /><TextBlock Text="Left" /></StackPanel></Button>
+            <Button Command="{Binding TurnRightCommand}" Margin="0,0,6,6" ToolTip.Tip="A quarter turn clockwise"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowRotateClockwise" /><TextBlock Text="Right" /></StackPanel></Button>
+          </UniformGrid>
+          <TextBlock Classes="section" Text="Flip" />
+          <UniformGrid Classes="buttons" Columns="2">
+            <Button Command="{Binding FlipAcrossCommand}" Margin="0,0,6,6" ToolTip.Tip="Mirror it left to right"><StackPanel Classes="iconText"><ic:FluentIcon Icon="FlipHorizontal" /><TextBlock Text="Horizontal" /></StackPanel></Button>
+            <Button Command="{Binding FlipDownCommand}" Margin="0,0,6,6" ToolTip.Tip="Mirror it top to bottom"><StackPanel Classes="iconText"><ic:FluentIcon Icon="FlipVertical" /><TextBlock Text="Vertical" /></StackPanel></Button>
+          </UniformGrid>
         </StackPanel>
 
       </StackPanel>
@@ -113,7 +122,7 @@
         <TextBlock Classes="hint" Margin="0,3,0,0" Text="Changes here apply to every selected field. A filled box means the fields differ." />
         <WrapPanel Margin="0,8,0,0">
           <CheckBox x:Name="SharedRequired" Content="Required" IsChecked="{Binding Required}" Margin="0,0,16,0" />
-          <CheckBox Content="Read only" IsChecked="{Binding ReadOnly}" />
+          <CheckBox Content="Read Only" IsChecked="{Binding ReadOnly}" />
         </WrapPanel>
         <StackPanel IsVisible="{Binding HasTextFields}">
           <TextBlock Classes="section" Text="Appearance" />
@@ -129,14 +138,14 @@
               </ComboBox>
             </StackPanel>
             <StackPanel Grid.Column="2">
-              <TextBlock Classes="label" Text="Size (0 = auto)" />
+              <TextBlock Classes="label" Text="Size (0 = Auto)" />
               <NumericUpDown Value="{Binding FontSize}" Minimum="0" Maximum="144" Increment="1" FormatString="0.#" PlaceholderText="Mixed" />
             </StackPanel>
           </Grid>
           <TextBlock Classes="label" Text="Alignment" />
           <ComboBox ItemsSource="{x:Static v:Labels.Aligns}" SelectedItem="{Binding Align}" HorizontalAlignment="Stretch" PlaceholderText="Mixed" />
         </StackPanel>
-        <CheckBox Content="Show border and background" Margin="0,10,0,0" IsChecked="{Binding ShowBorder}" />
+        <CheckBox Content="Show Border and Background" Margin="0,10,0,0" IsChecked="{Binding ShowBorder}" />
       </StackPanel>
       </Border>
 
@@ -153,38 +162,38 @@
 
         <WrapPanel Margin="0,8,0,0">
           <CheckBox Content="Required" IsChecked="{Binding Required}" Margin="0,0,16,0" />
-          <CheckBox Content="Read only" IsChecked="{Binding ReadOnly}" />
+          <CheckBox Content="Read Only" IsChecked="{Binding ReadOnly}" />
         </WrapPanel>
 
         <!-- Check boxes and radio buttons. -->
         <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.IsButton}}">
-          <TextBlock Classes="label" Text="Export value" />
+          <TextBlock Classes="label" Text="Export Value" />
           <TextBox Text="{Binding ExportValue}" />
           <TextBlock Classes="hint" Margin="0,3,0,0" Text="What the form stores when this is ticked." />
-          <CheckBox Content="On by default" Margin="0,8,0,0" x:Name="DefaultOn" />
+          <CheckBox Content="On by Default" Margin="0,8,0,0" x:Name="DefaultOn" />
         </StackPanel>
 
         <!-- Text and dates. -->
         <StackPanel IsVisible="{Binding IsTextLike}">
-          <TextBlock Classes="label" Text="Default text" />
+          <TextBlock Classes="label" Text="Default Text" />
           <TextBox Text="{Binding DefaultValue}" />
           <WrapPanel Margin="0,8,0,0">
-            <CheckBox Content="Multiple lines" IsChecked="{Binding Multiline}" Margin="0,0,16,0" />
+            <CheckBox Content="Multiple Lines" IsChecked="{Binding Multiline}" Margin="0,0,16,0" />
           </WrapPanel>
-          <TextBlock Classes="label" Text="Maximum characters (0 for no limit)" />
+          <TextBlock Classes="label" Text="Maximum Characters (0 for No Limit)" />
           <NumericUpDown Value="{Binding MaxLength}" Minimum="0" Maximum="10000" Increment="1" FormatString="0" />
         </StackPanel>
 
         <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.IsDate}}">
-          <TextBlock Classes="label" Text="Date format" />
+          <TextBlock Classes="label" Text="Date Format" />
           <ComboBox ItemsSource="{x:Static v:Labels.DateFormats}" SelectedItem="{Binding DateFormat}" HorizontalAlignment="Stretch" />
         </StackPanel>
 
         <!-- Dropdowns and lists. -->
         <StackPanel IsVisible="{Binding HasOptions}">
-          <TextBlock Classes="label" Text="Choices (one per line)" />
+          <TextBlock Classes="label" Text="Choices (One per Line)" />
           <TextBox x:Name="OptionsBox" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="90" MaxHeight="220" />
-          <TextBlock Classes="label" Text="Default choice" />
+          <TextBlock Classes="label" Text="Default Choice" />
           <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding DefaultValue}" HorizontalAlignment="Stretch" PlaceholderText="None" />
         </StackPanel>
 
@@ -202,7 +211,7 @@
             </ComboBox>
           </StackPanel>
           <StackPanel Grid.Column="2">
-            <TextBlock Classes="label" Text="Size (0 = auto)" />
+            <TextBlock Classes="label" Text="Size (0 = Auto)" />
             <NumericUpDown Value="{Binding FontSize}" Minimum="0" Maximum="144" Increment="1" FormatString="0.#" />
           </StackPanel>
         </Grid>
@@ -210,7 +219,7 @@
           <TextBlock Classes="label" Text="Alignment" />
           <ComboBox ItemsSource="{x:Static v:Labels.Aligns}" SelectedItem="{Binding Align}" HorizontalAlignment="Stretch" />
         </StackPanel>
-        <CheckBox Content="Show border and background" Margin="0,10,0,0" IsChecked="{Binding ShowBorder}" />
+        <CheckBox Content="Show Border and Background" Margin="0,10,0,0" IsChecked="{Binding ShowBorder}" />
 
         <TextBlock Classes="section" Text="Position" />
         <TextBlock Classes="hint" Margin="0,4,0,0" Text="{Binding Rect, Converter={x:Static v:Labels.Position}}" />
