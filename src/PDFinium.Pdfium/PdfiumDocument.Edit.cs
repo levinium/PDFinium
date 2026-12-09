@@ -24,6 +24,12 @@ public sealed record TextRun(
 
     /// <summary>Its baseline's direction, in degrees anticlockwise from the page's x axis.</summary>
     public double Angle { get; init; }
+
+    /// <summary>
+    /// The page's form object (reusable content, a Form XObject) it is drawn inside, by its index
+    /// on the page; <see cref="Index"/> is then its index inside that form. Null at the top level.
+    /// </summary>
+    public int? Container { get; init; }
 }
 
 /// <summary>A picture or a drawn path (line, box, fill) at the top level of a page.</summary>
@@ -62,6 +68,28 @@ public readonly record struct ObjectMatrix(double A, double B, double C, double 
         E * next.A + F * next.C + next.E, E * next.B + F * next.D + next.F);
 
     public static ObjectMatrix Scale(double x, double y) => new(x, 0, 0, y, 0, 0);
+
+    /// <summary>The matrix that undoes this one.</summary>
+    public ObjectMatrix Inverse()
+    {
+        var det = A * D - B * C;
+        if (Math.Abs(det) < 1e-12)
+        {
+            return Identity;
+        }
+
+        return new(D / det, -B / det, -C / det, A / det, (C * F - D * E) / det, (B * E - A * F) / det);
+    }
+
+    /// <summary>Where a point goes.</summary>
+    public (double X, double Y) Apply(double x, double y) => (A * x + C * y + E, B * x + D * y + F);
+
+    /// <summary>The box round a box once it is transformed.</summary>
+    public PdfRect Apply(PdfRect r)
+    {
+        var corners = new[] { Apply(r.Left, r.Bottom), Apply(r.Right, r.Bottom), Apply(r.Right, r.Top), Apply(r.Left, r.Top) };
+        return new PdfRect(corners.Min(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.X), corners.Max(p => p.Y));
+    }
 
     /// <summary>A quarter turn anticlockwise, <paramref name="turns"/> times.</summary>
     public static ObjectMatrix Turn(int turns) => (((turns % 4) + 4) % 4) switch
@@ -117,6 +145,9 @@ public sealed record NewText(string Text, string FontName, double Size, double X
 /// </summary>
 public sealed record PageObjectEdit(int PageIndex, IReadOnlyList<int> Objects)
 {
+    /// <summary>The page's form object the objects are inside (their indexes are then inside it); null at the top level.</summary>
+    public int? Container { get; init; }
+
     public bool Remove { get; init; }
 
     public ObjectMatrix Transform { get; init; } = ObjectMatrix.Identity;
@@ -178,6 +209,21 @@ public sealed partial class PdfiumDocument
                         case Native.FPDF_PAGEOBJ_TEXT when ReadRun(obj, i, textPage) is { } run:
                             runs.Add(run);
                             break;
+                        case Native.FPDF_PAGEOBJ_FORM:
+                            // Text inside reusable content, placed on the page by the form's matrix.
+                            Native.FPDFPageObj_GetMatrix(obj, out var fm);
+                            var form = new ObjectMatrix(fm.A, fm.B, fm.C, fm.D, fm.E, fm.F);
+                            var inside = Native.FPDFFormObj_CountObjects(obj);
+                            for (var j = 0; j < inside; j++)
+                            {
+                                var inner = Native.FPDFFormObj_GetObject(obj, new CULong((uint)j));
+                                if (Native.FPDFPageObj_GetType(inner) == Native.FPDF_PAGEOBJ_TEXT && ReadRun(inner, j, textPage, form) is { } innerRun)
+                                {
+                                    runs.Add(innerRun with { Container = i });
+                                }
+                            }
+
+                            break;
                         case Native.FPDF_PAGEOBJ_IMAGE or Native.FPDF_PAGEOBJ_PATH when ReadShape(obj, i) is { } shape:
                             shapes.Add(shape);
                             break;
@@ -228,15 +274,20 @@ public sealed partial class PdfiumDocument
 
     private static uint Rgb(uint r, uint g, uint b) => (Math.Min(r, 255u) << 16) | (Math.Min(g, 255u) << 8) | Math.Min(b, 255u);
 
-    private static TextRun? ReadRun(nint obj, int index, nint textPage)
+    /// <param name="parent">For text inside a form object: the form's matrix, which places it on the page.</param>
+    private static TextRun? ReadRun(nint obj, int index, nint textPage, ObjectMatrix? parent = null)
     {
         var text = ObjectText(obj, textPage);
-        if (text.Length == 0 || Native.FPDFPageObj_GetBounds(obj, out var l, out var b, out var r, out var t) == 0)
+        if (text.Length == 0 || Native.FPDFPageObj_GetBounds(obj, out var l0, out var b0, out var r0, out var t0) == 0)
         {
             return null;
         }
 
-        Native.FPDFPageObj_GetMatrix(obj, out var m);
+        Native.FPDFPageObj_GetMatrix(obj, out var own);
+        var m = new ObjectMatrix(own.A, own.B, own.C, own.D, own.E, own.F).Then(parent ?? ObjectMatrix.Identity);
+        var (l, b, r, t) = parent is { } placing && placing.Apply(new PdfRect(l0, b0, r0, t0)) is var placed
+            ? (placed.Left, placed.Bottom, placed.Right, placed.Top)
+            : (l0, b0, r0, t0);
         Native.FPDFTextObj_GetFontSize(obj, out var size);
         Native.FPDFPageObj_GetFillColor(obj, out var red, out var green, out var blue, out _);
         var font = Native.FPDFTextObj_GetFont(obj);
@@ -394,14 +445,32 @@ public sealed partial class PdfiumDocument
                     indexOf[Native.FPDFPage_GetObject(page, i)] = i;
                 }
 
+                // Objects inside a form object: by their index in it, placed on the page by its matrix.
+                nint FormAt(int? container) => container is { } c && ObjectAt(c) is var f && f != 0 && Native.FPDFPageObj_GetType(f) == Native.FPDF_PAGEOBJ_FORM ? f : 0;
+                nint Resolve(int? container, int i)
+                {
+                    if (container == null)
+                    {
+                        return ObjectAt(i);
+                    }
+
+                    var form = FormAt(container);
+                    return form != 0 && i >= 0 && i < Native.FPDFFormObj_CountObjects(form) ? Native.FPDFFormObj_GetObject(form, new CULong((uint)i)) : 0;
+                }
+
                 var old = new List<nint>();
+                var dropped = new List<nint>();
                 var changed = new List<(nint Obj, PageObjectEdit Edit)>();
                 var place = new List<(nint Obj, double Key)>();
                 var front = count;
                 foreach (var edit in onPage)
                 {
-                    var objects = edit.Objects.Select(ObjectAt).Where(o => o != 0).ToList();
-                    if (edit.Remove || edit.Replace)
+                    var objects = edit.Objects.Select(i => Resolve(edit.Container, i)).Where(o => o != 0).ToList();
+                    if ((edit.Remove || edit.Replace) && edit.Container != null)
+                    {
+                        dropped.AddRange(objects);
+                    }
+                    else if (edit.Remove || edit.Replace)
                     {
                         old.AddRange(objects);
                     }
@@ -416,7 +485,39 @@ public sealed partial class PdfiumDocument
                 }
 
                 // New content goes where it was asked to, else where what it replaces was, else in front.
-                double KeyOf(PageObjectEdit e) => e.Layer ?? (e.Objects.Count > 0 ? e.Objects.Min() : front++);
+                // A form object whose content changes is unpacked: PDFium can't write a form's
+                // content again, so its objects come out onto the page, placed by its matrix,
+                // where it was in the drawing order, and it goes. Other uses of the form keep it.
+                const double Inside = 1e-6;
+                foreach (var container in onPage.Select(e => e.Container).OfType<int>().Distinct())
+                {
+                    var form = FormAt(container);
+                    if (form == 0 || Native.FPDFPageObj_GetMatrix(form, out var fm) == 0)
+                    {
+                        continue;
+                    }
+
+                    var inner = Enumerable.Range(0, Native.FPDFFormObj_CountObjects(form))
+                        .Select(j => Native.FPDFFormObj_GetObject(form, new CULong((uint)j))).ToList();
+                    for (var j = 0; j < inner.Count; j++)
+                    {
+                        if (Native.FPDFFormObj_RemoveObject(form, inner[j]) == 0)
+                        {
+                            continue;
+                        }
+
+                        Native.FPDFPageObj_Transform(inner[j], fm.A, fm.B, fm.C, fm.D, fm.E, fm.F);
+                        if (!dropped.Contains(inner[j]))
+                        {
+                            place.Add((inner[j], container + j * Inside));
+                        }
+                    }
+
+                    old.Add(form);
+                }
+
+                double KeyOf(PageObjectEdit e) =>
+                    e.Layer ?? (e.Container is { } c ? c + (e.Objects.Count > 0 ? e.Objects.Min() : 0) * Inside : e.Objects.Count > 0 ? e.Objects.Min() : front++);
 
                 foreach (var (obj, edit) in changed)
                 {
@@ -471,7 +572,7 @@ public sealed partial class PdfiumDocument
                     foreach (var r in edit.Texts.Where(t => t.Text.Length > 0))
                     {
                         // The words' own font when they keep it; it stays alive while a text object uses it.
-                        var own = r.FontOf is { } source && ObjectAt(source) is var from && from != 0 ? Native.FPDFTextObj_GetFont(from) : 0;
+                        var own = r.FontOf is { } source && Resolve(edit.Container, source) is var from && from != 0 ? Native.FPDFTextObj_GetFont(from) : 0;
                         var text = own != 0 ? Native.FPDFPageObj_CreateTextObj(doc, own, (float)r.Size) : 0;
                         if (text == 0)
                         {
@@ -497,6 +598,11 @@ public sealed partial class PdfiumDocument
                     {
                         Native.FPDFPageObj_Destroy(obj);
                     }
+                }
+
+                foreach (var obj in dropped.Distinct())
+                {
+                    Native.FPDFPageObj_Destroy(obj);
                 }
 
                 // Objects moving in the order come off the page, then everything to place goes in

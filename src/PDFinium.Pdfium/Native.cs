@@ -173,6 +173,10 @@ internal static partial class Native
     [LibraryImport(Lib)]
     public static partial nint FPDFFormObj_GetObject(nint formObject, CULong index);
 
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFFormObj_RemoveObject(nint formObject, nint pageObject);
+
     // Text objects ---------------------------------------------------------------------------
 
     public const int FPDF_PAGEOBJ_TEXT = 1;

@@ -162,7 +162,7 @@ each lands:
 - [x] Arrange comments (text boxes, shapes, pictures) in front of or behind each other
 - [x] Shapes (added and the file's own): a "no fill" choice, solid, dashed or dotted lines
 - [x] Rotated text: read along its own baseline, edited in a box turned with it, redrawn at its angle
-- [ ] Text inside nested content (Form XObjects)
+- [x] Text inside nested content (Form XObjects), one level deep: edited where it shows; the changed form's content comes out onto the page
 
 **B. Pages and margins**
 - [ ] Reorder by dragging thumbnails; delete, duplicate, rotate

@@ -370,7 +370,7 @@ public sealed partial class DocumentSession
 
     /// <summary>Where an item is drawn among the others on its page; higher is in front.</summary>
     public double LayerOf(PageItem item) =>
-        EditOf(item).Layer ?? (item.IsAdded ? AddedLayers + _added.IndexOf(item) : item.Objects.Count > 0 ? item.Objects.Min() : 0);
+        EditOf(item).Layer ?? (item.IsAdded ? AddedLayers + _added.IndexOf(item) : item.Container ?? (item.Objects.Count > 0 ? item.Objects.Min() : 0));
 
     /// <summary>
     /// Moves an item in front of or behind the others on its page. Forward and backward step past
@@ -379,7 +379,8 @@ public sealed partial class DocumentSession
     /// </summary>
     public async Task<bool> ArrangeAsync(PageItem item, Arrange step)
     {
-        if (ArrangedLayer(await PageItemsAsync(item.PageIndex), item, step) is not { } layer)
+        // Inside reusable content, it is drawn where that is: it can't go in front of or behind other things alone.
+        if (item.Container != null || ArrangedLayer(await PageItemsAsync(item.PageIndex), item, step) is not { } layer)
         {
             return false;
         }
@@ -395,8 +396,8 @@ public sealed partial class DocumentSession
     }
 
     /// <summary>Whether <see cref="ArrangeAsync"/> would move the item (true while the page's items are still being read).</summary>
-    public bool CanArrange(PageItem item, Arrange step) =>
-        !_items.TryGetValue(item.PageIndex, out var read) || !read.IsCompletedSuccessfully || ArrangedLayer(read.Result, item, step) != null;
+    public bool CanArrange(PageItem item, Arrange step) => item.Container == null &&
+        (!_items.TryGetValue(item.PageIndex, out var read) || !read.IsCompletedSuccessfully || ArrangedLayer(read.Result, item, step) != null);
 
     private double? ArrangedLayer(List<PageItem> fileItems, PageItem item, Arrange step)
     {
@@ -470,7 +471,10 @@ public sealed partial class DocumentSession
 
     private PageObjectEdit ObjectEdit(PageItem item, ItemEdit edit)
     {
-        var result = new PageObjectEdit(item.PageIndex, item.Objects) { Remove = edit.Deleted, Layer = edit.Layer ?? (item.IsAdded ? LayerOf(item) : null) };
+        var result = new PageObjectEdit(item.PageIndex, item.Objects)
+        {
+            Remove = edit.Deleted, Layer = edit.Layer ?? (item.IsAdded ? LayerOf(item) : null), Container = item.Container,
+        };
         if (edit.Deleted)
         {
             return result;

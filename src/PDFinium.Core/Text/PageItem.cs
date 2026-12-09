@@ -15,6 +15,12 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
 
     public bool IsAdded => Added != Guid.Empty;
 
+    /// <summary>
+    /// The page's form object (reusable content) it is drawn inside, by the form's index on the
+    /// page; its <see cref="Objects"/> are then indexes inside that form. Null at the top level.
+    /// </summary>
+    public int? Container { get; init; }
+
     /// <summary>Text the Edit tool types into: a line of the file's text, or text added to the page.</summary>
     public bool IsText => this is TextLine or AddedText or TextParagraph;
 
@@ -216,7 +222,10 @@ public sealed record TextLine(
         }
 
         TextLine Line(List<TextRun> current) =>
-            Make(pageIndex, current) with { OwnFont = current[0].FontName, Advances = advances[current[0].FontName], Angle = current[0].Angle };
+            Make(pageIndex, current) with
+            {
+                OwnFont = current[0].FontName, Advances = advances[current[0].FontName], Angle = current[0].Angle, Container = current[0].Container,
+            };
 
         var lines = new List<TextLine>();
         List<TextRun> current = [];
@@ -241,7 +250,7 @@ public sealed record TextLine(
 
     private static bool Continues(TextRun last, TextRun next)
     {
-        if (next.FontName != last.FontName || next.Color != last.Color || Math.Abs(next.Size - last.Size) >= 0.05 * last.Size)
+        if (next.Container != last.Container || next.FontName != last.FontName || next.Color != last.Color || Math.Abs(next.Size - last.Size) >= 0.05 * last.Size)
         {
             return false;
         }
@@ -348,7 +357,7 @@ public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, Pd
     private static bool Follows(List<TextLine> run, TextLine next)
     {
         var first = run[0];
-        if (next.Angle != 0 || first.Angle != 0 || next.OwnFont != first.OwnFont || next.Family != first.Family || next.Bold != first.Bold || next.Italic != first.Italic || next.Color != first.Color
+        if (next.Angle != 0 || first.Angle != 0 || next.Container != first.Container || next.OwnFont != first.OwnFont || next.Family != first.Family || next.Bold != first.Bold || next.Italic != first.Italic || next.Color != first.Color
             || Math.Abs(next.Size - first.Size) > 0.05 * first.Size || Math.Abs(next.X - first.X) > 0.5 * first.Size)
         {
             return false;
@@ -377,7 +386,10 @@ public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, Pd
         }
 
         var bounds = new PdfRect(run.Min(l => l.Bounds.Left), run.Min(l => l.Bounds.Bottom), run.Max(l => l.Bounds.Right), run.Max(l => l.Bounds.Top));
-        return new TextParagraph(run[0].PageIndex, [.. run.SelectMany(l => l.Objects)], bounds, run, (run[0].Y - run[^1].Y) / (run.Count - 1), text.ToString());
+        return new TextParagraph(run[0].PageIndex, [.. run.SelectMany(l => l.Objects)], bounds, run, (run[0].Y - run[^1].Y) / (run.Count - 1), text.ToString())
+        {
+            Container = run[0].Container,
+        };
     }
 }
 
