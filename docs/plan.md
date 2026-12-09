@@ -140,6 +140,42 @@ The ribbon shrinks group by group (large → small labelled → icon with toolti
 
 Packaging is phase 5, but CI produces runnable zip/tar builds for all platforms from Phase 1.
 
+### Full editing (agreed order)
+
+Everything a PDF holds should be editable. The work, in the order agreed, with a box ticked as
+each lands:
+
+**A. Page content** (first)
+- [x] Edit a line of existing text (standard-font replacement, same size, colour, position)
+- [x] One Edit tool that selects anything on the page: text, pictures, lines and boxes
+- [x] Existing pictures: move, resize, delete
+- [ ] Existing pictures: replace with another file, rotate, flip
+- [x] Existing lines, boxes and fills: move, resize, delete
+- [ ] Existing lines, boxes and fills: recolour, change line thickness
+- [x] Text: move, delete
+- [ ] Text: change font, size, colour, bold, italic
+- [ ] Paragraphs: several lines edited as one block that rewraps
+- [ ] Keep the file's own embedded font when it has every letter typed
+- [ ] Add new text, pictures and shapes as page content (not comments)
+- [ ] Rotated text and text inside nested content (Form XObjects)
+
+**B. Pages and margins**
+- [ ] Reorder by dragging thumbnails; delete, duplicate, rotate
+- [ ] Insert a blank page, or pages from another PDF; combine files
+- [ ] Extract or split pages into a new file
+- [ ] Page size, crop margins, scale content to a new size
+
+**C. Document-wide**
+- [ ] Bookmarks (outline) and links
+- [ ] Headers, footers, page numbers, Bates numbers
+- [ ] Watermarks and backgrounds
+- [ ] Redaction that truly removes what is underneath
+- [ ] Title, author, subject, keywords; file attachments
+- [ ] Password and permissions; shrink file size
+- [ ] Flatten forms and comments; print; export pages as images
+- [ ] Signatures (typed, drawn, picture)
+- [ ] PDF to Word (last)
+
 ## 7. Solution structure
 
 ```

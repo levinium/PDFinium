@@ -16,24 +16,66 @@ public sealed record TextRun(
     int Index, string Text, PdfRect Bounds, double X, double Y, double Size,
     string FontName, int FontFlags, int FontWeight, int ItalicAngle, uint Color, int RenderMode, bool Upright);
 
+/// <summary>A picture or a drawn path (line, box, fill) at the top level of a page.</summary>
+/// <param name="Fill">Its fill colour as 0xRRGGBB, or null when it isn't filled (pictures: null).</param>
+/// <param name="Stroke">Its line colour, or null when its outline isn't drawn.</param>
+public sealed record ShapeRun(int Index, bool IsPicture, PdfRect Bounds, uint? Fill, uint? Stroke, double StrokeWidth);
+
+/// <summary>What a page draws at its top level, by kind.</summary>
+public sealed record PageObjects(IReadOnlyList<TextRun> Text, IReadOnlyList<ShapeRun> Shapes);
+
+/// <summary>An affine matrix: x' = a x + c y + e, y' = b x + d y + f.</summary>
+public readonly record struct ObjectMatrix(double A, double B, double C, double D, double E, double F)
+{
+    public static ObjectMatrix Identity => new(1, 0, 0, 1, 0, 0);
+
+    public static ObjectMatrix Translate(double x, double y) => new(1, 0, 0, 1, x, y);
+
+    /// <summary>The matrix that maps <paramref name="from"/> onto <paramref name="to"/>.</summary>
+    public static ObjectMatrix Fit(PdfRect from, PdfRect to)
+    {
+        var sx = from.Width > 0.01 ? to.Width / from.Width : 1;
+        var sy = from.Height > 0.01 ? to.Height / from.Height : 1;
+        return new(sx, 0, 0, sy, to.Left - sx * from.Left, to.Bottom - sy * from.Bottom);
+    }
+
+    public bool IsIdentity => this == Identity;
+}
+
+/// <summary>New words drawn in one of the standard PDF fonts, with their baseline starting at (X, Y).</summary>
+public sealed record NewText(string Text, string FontName, double Size, double X, double Y, uint Color);
+
 /// <summary>
-/// New words for some text objects: the objects are taken off the page and the words drawn in
-/// one of the standard PDF fonts (Helvetica, Times or Courier and their bold and italic forms).
+/// A change to some objects at the top level of a page, by their index in the file as it is:
+/// taken away, moved or stretched by a matrix, recoloured, or replaced by new words.
 /// </summary>
-public sealed record TextReplacement(int PageIndex, IReadOnlyList<int> Objects, string Text, string FontName, double Size, double X, double Y, uint Color);
+public sealed record PageObjectEdit(int PageIndex, IReadOnlyList<int> Objects)
+{
+    public bool Remove { get; init; }
+
+    public ObjectMatrix Transform { get; init; } = ObjectMatrix.Identity;
+
+    public uint? Fill { get; init; }
+
+    public uint? Stroke { get; init; }
+
+    /// <summary>Drawn in place of the objects (which are then removed).</summary>
+    public NewText? Text { get; init; }
+}
 
 public sealed partial class PdfiumDocument
 {
-    /// <summary>The text objects at the top level of a page, in drawing order.</summary>
-    public Task<IReadOnlyList<TextRun>> ReadTextRunsAsync(int pageIndex, CancellationToken cancel = default) =>
-        PdfiumThread.Invoke<IReadOnlyList<TextRun>>(() =>
+    /// <summary>The text, pictures and paths at the top level of a page, in drawing order.</summary>
+    public Task<PageObjects> ReadPageObjectsAsync(int pageIndex, CancellationToken cancel = default) =>
+        PdfiumThread.Invoke(() =>
         {
             Check();
             var runs = new List<TextRun>();
+            var shapes = new List<ShapeRun>();
             var page = Native.FPDF_LoadPage(_doc, pageIndex);
             if (page == 0)
             {
-                return runs;
+                return new PageObjects(runs, shapes);
             }
 
             var textPage = Native.FPDFText_LoadPage(page);
@@ -43,9 +85,14 @@ public sealed partial class PdfiumDocument
                 for (var i = 0; i < count; i++)
                 {
                     var obj = Native.FPDFPage_GetObject(page, i);
-                    if (Native.FPDFPageObj_GetType(obj) == Native.FPDF_PAGEOBJ_TEXT && ReadRun(obj, i, textPage) is { } run)
+                    switch (Native.FPDFPageObj_GetType(obj))
                     {
-                        runs.Add(run);
+                        case Native.FPDF_PAGEOBJ_TEXT when ReadRun(obj, i, textPage) is { } run:
+                            runs.Add(run);
+                            break;
+                        case Native.FPDF_PAGEOBJ_IMAGE or Native.FPDF_PAGEOBJ_PATH when ReadShape(obj, i) is { } shape:
+                            shapes.Add(shape);
+                            break;
                     }
                 }
             }
@@ -55,8 +102,43 @@ public sealed partial class PdfiumDocument
                 Native.FPDF_ClosePage(page);
             }
 
-            return runs;
+            return new PageObjects(runs, shapes);
         }, cancel);
+
+    private static ShapeRun? ReadShape(nint obj, int index)
+    {
+        if (Native.FPDFPageObj_GetBounds(obj, out var l, out var b, out var r, out var t) == 0 || r - l < 0.01 && t - b < 0.01)
+        {
+            return null;
+        }
+
+        if (Native.FPDFPageObj_GetType(obj) == Native.FPDF_PAGEOBJ_IMAGE)
+        {
+            return new ShapeRun(index, true, new PdfRect(l, b, r, t), null, null, 0);
+        }
+
+        Native.FPDFPath_GetDrawMode(obj, out var fillMode, out var stroke);
+        uint? fill = null, line = null;
+        if (fillMode != 0 && Native.FPDFPageObj_GetFillColor(obj, out var fr, out var fg, out var fb, out var fa) != 0 && fa > 0)
+        {
+            fill = Rgb(fr, fg, fb);
+        }
+
+        if (stroke != 0 && Native.FPDFPageObj_GetStrokeColor(obj, out var sr, out var sg, out var sb, out var sa) != 0 && sa > 0)
+        {
+            line = Rgb(sr, sg, sb);
+        }
+
+        if (fill == null && line == null)
+        {
+            return null; // A clipping path or an invisible one: nothing to see or pick.
+        }
+
+        Native.FPDFPageObj_GetStrokeWidth(obj, out var width);
+        return new ShapeRun(index, false, new PdfRect(l, b, r, t), fill, line, width);
+    }
+
+    private static uint Rgb(uint r, uint g, uint b) => (Math.Min(r, 255u) << 16) | (Math.Min(g, 255u) << 8) | Math.Min(b, 255u);
 
     private static TextRun? ReadRun(nint obj, int index, nint textPage)
     {
@@ -79,7 +161,7 @@ public sealed partial class PdfiumDocument
         return new TextRun(
             index, text, new PdfRect(l, b, r, t), m.E, m.F, size * scaleY,
             FontName(font), Native.FPDFFont_GetFlags(font), Native.FPDFFont_GetWeight(font), angle,
-            (Math.Min(red, 255u) << 16) | (Math.Min(green, 255u) << 8) | Math.Min(blue, 255u),
+            Rgb(red, green, blue),
             Native.FPDFTextObj_GetTextRenderMode(obj), upright);
     }
 
@@ -127,7 +209,7 @@ public sealed partial class PdfiumDocument
     /// so the pages show the edited text. Object indexes in the replacements refer to
     /// <paramref name="bytes"/> as they are.
     /// </summary>
-    public Task ReloadAsync(byte[] bytes, IReadOnlyList<TextReplacement> replacements) =>
+    public Task ReloadAsync(byte[] bytes, IReadOnlyList<PageObjectEdit> edits) =>
         PdfiumThread.Invoke(() =>
         {
             Check();
@@ -145,7 +227,7 @@ public sealed partial class PdfiumDocument
                 throw new PdfiumException((PdfiumError)Native.FPDF_GetLastError(), "PDFinium couldn't reopen this file.");
             }
 
-            Apply(doc, replacements);
+            Apply(doc, edits);
             Native.FPDF_CloseDocument(_doc);
             unsafe { NativeMemory.Free((void*)_buffer); }
             _doc = doc;
@@ -158,7 +240,7 @@ public sealed partial class PdfiumDocument
     /// The file with the replacements made, as an incremental update after <paramref name="bytes"/>:
     /// the changed pages get new content streams; everything else is left as it is.
     /// </summary>
-    public static Task<byte[]> SaveWithTextAsync(byte[] bytes, IReadOnlyList<TextReplacement> replacements) =>
+    public static Task<byte[]> SaveWithEditsAsync(byte[] bytes, IReadOnlyList<PageObjectEdit> edits) =>
         PdfiumThread.Invoke(() =>
         {
             var buffer = (nint)0;
@@ -176,7 +258,7 @@ public sealed partial class PdfiumDocument
                     throw new PdfiumException((PdfiumError)Native.FPDF_GetLastError(), "PDFinium couldn't reopen this file to save the text changes.");
                 }
 
-                Apply(doc, replacements);
+                Apply(doc, edits);
                 return SaveIncremental(doc);
             }
             finally
@@ -190,9 +272,9 @@ public sealed partial class PdfiumDocument
             }
         });
 
-    private static void Apply(nint doc, IReadOnlyList<TextReplacement> replacements)
+    private static void Apply(nint doc, IReadOnlyList<PageObjectEdit> edits)
     {
-        foreach (var onPage in replacements.GroupBy(r => r.PageIndex))
+        foreach (var onPage in edits.GroupBy(r => r.PageIndex))
         {
             var page = Native.FPDF_LoadPage(doc, onPage.Key);
             if (page == 0)
@@ -204,9 +286,42 @@ public sealed partial class PdfiumDocument
             {
                 // Find every object first: removing one shifts the indexes of those after it.
                 var count = Native.FPDFPage_CountObjects(page);
-                var old = onPage.SelectMany(r => r.Objects).Distinct().Where(i => i >= 0 && i < count)
-                    .Select(i => Native.FPDFPage_GetObject(page, i)).ToList();
-                foreach (var r in onPage.Where(r => r.Text.Length > 0))
+                nint ObjectAt(int i) => i >= 0 && i < count ? Native.FPDFPage_GetObject(page, i) : 0;
+                var old = new List<nint>();
+                var changed = new List<(nint Obj, PageObjectEdit Edit)>();
+                foreach (var edit in onPage)
+                {
+                    var objects = edit.Objects.Select(ObjectAt).Where(o => o != 0);
+                    if (edit.Remove || edit.Text != null)
+                    {
+                        old.AddRange(objects);
+                    }
+                    else
+                    {
+                        changed.AddRange(objects.Select(o => (o, edit)));
+                    }
+                }
+
+                foreach (var (obj, edit) in changed)
+                {
+                    var m = edit.Transform;
+                    if (!m.IsIdentity)
+                    {
+                        Native.FPDFPageObj_Transform(obj, m.A, m.B, m.C, m.D, m.E, m.F);
+                    }
+
+                    if (edit.Fill is { } fill)
+                    {
+                        Native.FPDFPageObj_SetFillColor(obj, (fill >> 16) & 0xFF, (fill >> 8) & 0xFF, fill & 0xFF, 255);
+                    }
+
+                    if (edit.Stroke is { } stroke)
+                    {
+                        Native.FPDFPageObj_SetStrokeColor(obj, (stroke >> 16) & 0xFF, (stroke >> 8) & 0xFF, stroke & 0xFF, 255);
+                    }
+                }
+
+                foreach (var r in onPage.Where(e => !e.Remove).Select(e => e.Text).OfType<NewText>().Where(t => t.Text.Length > 0))
                 {
                     var text = Native.FPDFPageObj_NewTextObj(doc, r.FontName, (float)r.Size);
                     if (text == 0)
@@ -220,7 +335,7 @@ public sealed partial class PdfiumDocument
                     Native.FPDFPage_InsertObject(page, text);
                 }
 
-                foreach (var obj in old)
+                foreach (var obj in old.Distinct())
                 {
                     if (Native.FPDFPage_RemoveObject(page, obj) != 0)
                     {

@@ -18,7 +18,8 @@ internal static class SamplePdf
         Func<int, string>? pageExtra = null,
         string[]? extraObjects = null,
         Func<int, string>? content = null,
-        string fontsExtra = "")
+        string fontsExtra = "",
+        string resourcesExtra = "")
     {
         rotations ??= [0];
         var objects = new List<string>();
@@ -34,7 +35,7 @@ internal static class SamplePdf
         for (var i = 0; i < pageCount; i++)
         {
             var rotate = rotations[i] == 0 ? "" : $"/Rotate {rotations[i]}";
-            objects.Add($"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R {fontsExtra} >> >> /Contents {firstContent + i} 0 R {rotate} {pageExtra?.Invoke(i) ?? ""} >>");
+            objects.Add($"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R {fontsExtra} >> {resourcesExtra} >> /Contents {firstContent + i} 0 R {rotate} {pageExtra?.Invoke(i) ?? ""} >>");
         }
 
         for (var i = 0; i < pageCount; i++)

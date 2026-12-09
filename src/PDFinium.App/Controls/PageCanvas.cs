@@ -14,6 +14,7 @@ using PDFinium.App.ViewModels;
 using PDFinium.Core;
 using PDFinium.Core.Annotations;
 using PDFinium.Core.Forms;
+using PDFinium.Core.Text;
 using PDFinium.Pdfium;
 
 namespace PDFinium.App.Controls;
@@ -81,7 +82,7 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle, Item }
     private Drag _drag;
     private Point _dragStart;
     private int _dragPage;
@@ -132,7 +133,7 @@ public sealed class PageCanvas : Control
 
     private Cursor ToolCursor() => Document switch
     {
-        { IsMarkupTool: true } or { Tool: EditorTool.AddText or EditorTool.EditText } => new Cursor(StandardCursorType.Ibeam),
+        { IsMarkupTool: true } or { Tool: EditorTool.AddText } => new Cursor(StandardCursorType.Ibeam),
         { IsPlacing: true } => new Cursor(StandardCursorType.Cross),
         { Tool: EditorTool.Hand } => new Cursor(StandardCursorType.Hand),
         _ => Cursor.Default,
@@ -197,7 +198,12 @@ public sealed class PageCanvas : Control
         }
 
         _bitmaps.Clear();
+        _bitmapVersions.Clear();
         _rendering.Clear();
+        _held.Clear();
+        _selectedItem = null;
+        _hoverItem = null;
+        _itemPreview = null;
         _subscribed = doc;
         Pages = doc?.Session.Pages ?? [];
         if (doc != null)
@@ -231,15 +237,30 @@ public sealed class PageCanvas : Control
     /// <summary>The page's own text changed: every page picture is drawn again.</summary>
     private void OnPagePicturesChanged(object? sender, EventArgs e)
     {
+        // The old pictures stay on screen (marked out of date) until the new ones are drawn.
         _renderCancel.Cancel();
         _renderCancel = new CancellationTokenSource();
-        foreach (var (bitmap, _) in _bitmaps.Values)
+        foreach (var page in _bitmaps.Keys.ToList())
         {
-            bitmap.Dispose();
+            _bitmaps[page] = (_bitmaps[page].Bitmap, -1);
         }
 
-        _bitmaps.Clear();
         _rendering.Clear();
+
+        // After a save the page's items are read again: what was picked is gone.
+        if (Document is { } doc)
+        {
+            if (_selectedItem is { } picked && doc.ItemsIfReady(picked.PageIndex)?.Contains(picked) != true)
+            {
+                _selectedItem = null;
+            }
+
+            if (_hoverItem is { } hovered && doc.ItemsIfReady(hovered.PageIndex)?.Contains(hovered) != true)
+            {
+                _hoverItem = null;
+            }
+        }
+
         InvalidateVisual();
     }
 
@@ -331,7 +352,7 @@ public sealed class PageCanvas : Control
         if (_lineEditor != null && _editingLine is { } editingLine && Document is { } lineDoc && PageRect(editingLine.PageIndex) is { } linePage)
         {
             // From the line's left to the page's right edge, so longer words have room.
-            var r = ToView(editingLine.PageIndex, LineBounds(lineDoc, editingLine)).Inflate(new Thickness(2, 3));
+            var r = ToView(editingLine.PageIndex, lineDoc.Session.BoundsOf(editingLine)).Inflate(new Thickness(2, 3));
             _lineEditor.Arrange(new Rect(r.Left, r.Top, Math.Max(r.Width, linePage.Right - r.Left), r.Height));
         }
 
@@ -531,9 +552,9 @@ public sealed class PageCanvas : Control
             }
         }
 
-        if (doc.Tool == EditorTool.EditText || _lineEditor != null)
+        if (IsEditingContent || _lineEditor != null || _held.Count > 0)
         {
-            DrawEditableLines(context, doc, visible);
+            DrawEditableItems(context, doc, visible);
         }
 
         DrawImages(context, doc, visible);
@@ -595,71 +616,244 @@ public sealed class PageCanvas : Control
     private int _shapeHandle;
     private PdfRect _endsStart;
 
-    // Editing a line of the page's own text: the line, and the box typed into.
-    private PDFinium.Core.Text.TextLine? _editingLine;
+    // Editing the page's own content: what is picked, dragged, or typed into.
+    private PageItem? _selectedItem;
+    private PageItem? _hoverItem;
+    private PdfRect _itemStart;
+    private int _itemHandle;
+    private PdfRect? _itemPreview;
+    private TextLine? _editingLine;
     private TextBox? _lineEditor;
-    private PDFinium.Core.Text.TextLine? _hoverLine;
+
+    // A move or delete the page picture doesn't show yet: drawn over it until a picture made
+    // after the change arrives.
+    private readonly List<(PageItem Item, PdfRect From, PdfRect? To, int Version)> _held = [];
+    private readonly Dictionary<int, int> _bitmapVersions = [];
 
     private static readonly IPen EditableLinePen = new Pen(new SolidColorBrush(Color.FromArgb(90, 60, 123, 217)), 1, new DashStyle([2, 2], 0));
     private static readonly IPen HoverLinePen = new Pen(new SolidColorBrush(Color.FromRgb(60, 123, 217)), 1.5);
 
-    /// <summary>Where a line sits on the page now: its own box, or as wide as its new words.</summary>
-    private PdfRect LineBounds(DocumentViewModel doc, PDFinium.Core.Text.TextLine line)
-    {
-        if (!doc.Session.TextEdits.TryGetValue(line, out var text))
-        {
-            return line.Bounds;
-        }
+    private bool IsEditingContent => Document?.Tool == EditorTool.EditContent;
 
-        var width = PDFinium.Core.Forms.FontMetrics.Measure(line.Family, text, line.Size);
-        return line.Bounds with { Right = Math.Max(line.Bounds.Left + width, line.Bounds.Left + 4) };
-    }
+    private IEnumerable<PageItem> LiveItems(DocumentViewModel doc, int page) =>
+        Pages[page].Geometry.Rotate == 0 && doc.ItemsIfReady(page) is { } items
+            ? items.Where(i => !doc.Session.EditOf(i).Deleted)
+            : [];
 
-    private PDFinium.Core.Text.TextLine? LineAt(DocumentViewModel doc, Point p)
+    /// <summary>Text first (it sits on top of boxes); otherwise the smallest picture or graphic under the point.</summary>
+    private PageItem? ItemAt(DocumentViewModel doc, Point p)
     {
         var page = PageAt(p);
-        if (page < 0 || Pages[page].Geometry.Rotate != 0 || doc.TextLinesIfReady(page) is not { } lines)
+        if (page < 0)
         {
             return null;
         }
 
-        return lines.LastOrDefault(l => ToView(page, LineBounds(doc, l)).Inflate(2).Contains(p));
+        var items = LiveItems(doc, page).ToList();
+        return items.OfType<TextLine>().LastOrDefault(l => ToView(page, doc.Session.BoundsOf(l)).Inflate(2).Contains(p))
+            ?? items.Where(i => i is not TextLine && ToView(page, doc.Session.BoundsOf(i)).Inflate(3).Contains(p))
+                .MinBy(i => doc.Session.BoundsOf(i).Width * doc.Session.BoundsOf(i).Height);
     }
 
-    /// <summary>In Edit text: a faint outline round every line that can be edited, a stronger one under the pointer.</summary>
-    private void DrawEditableLines(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    /// <summary>The corner grip of the selected item under the point: 0 top left, 1 top right, 2 bottom right, 3 bottom left.</summary>
+    private int? ItemHandleAt(DocumentViewModel doc, Point p)
     {
-        foreach (var page in visible.Where(p => Pages[p].Geometry.Rotate == 0))
+        if (_selectedItem is not { CanResize: true } item)
         {
-            if (doc.TextLinesIfReady(page) is not { } lines)
-            {
-                continue;
-            }
+            return null;
+        }
 
-            foreach (var line in lines)
+        var corners = Corners(ToView(item.PageIndex, doc.Session.BoundsOf(item)));
+        for (var i = 0; i < 4; i++)
+        {
+            if (Math.Abs(p.X - corners[i].X) <= HandleSize && Math.Abs(p.Y - corners[i].Y) <= HandleSize)
             {
-                var r = ToView(page, LineBounds(doc, line)).Inflate(1.5);
-                if (ReferenceEquals(line, _editingLine))
+                return i;
+            }
+        }
+
+        return null;
+    }
+
+    private static Point[] Corners(Rect r) => [r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft];
+
+    /// <summary>
+    /// In Edit: a faint outline round the text and pictures that can be edited, a stronger one
+    /// under the pointer, grips on the selected item, and moves the page picture doesn't show yet.
+    /// </summary>
+    private void DrawEditableItems(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        _held.RemoveAll(h => _bitmapVersions.GetValueOrDefault(h.Item.PageIndex) >= h.Version);
+        foreach (var held in _held.Where(h => visible.Contains(h.Item.PageIndex)))
+        {
+            DrawMoved(context, held.Item.PageIndex, held.From, held.To);
+        }
+
+        if (_itemPreview is { } preview && _selectedItem is { } dragged)
+        {
+            DrawMoved(context, dragged.PageIndex, _itemStart, preview);
+        }
+
+        foreach (var page in visible)
+        {
+            foreach (var item in LiveItems(doc, page))
+            {
+                var bounds = ReferenceEquals(item, _selectedItem) && _itemPreview is { } moving ? moving : doc.Session.BoundsOf(item);
+                var r = ToView(page, bounds).Inflate(1.5);
+                if (ReferenceEquals(item, _editingLine))
                 {
                     // The page still shows the old words under the box being typed into.
                     context.FillRectangle(Brushes.White, r);
                 }
-                else if (doc.Tool == EditorTool.EditText)
+                else if (ReferenceEquals(item, _selectedItem) || ReferenceEquals(item, _hoverItem))
                 {
-                    context.DrawRectangle(null, ReferenceEquals(line, _hoverLine) ? HoverLinePen : EditableLinePen, r);
+                    context.DrawRectangle(null, HoverLinePen, r);
                 }
+                else if (IsEditingContent && item is not PageGraphic)
+                {
+                    context.DrawRectangle(null, EditableLinePen, r);
+                }
+            }
+        }
+
+        if (IsEditingContent && _selectedItem is { CanResize: true } selected && _editingLine == null)
+        {
+            var bounds = _itemPreview ?? doc.Session.BoundsOf(selected);
+            foreach (var corner in Corners(ToView(selected.PageIndex, bounds).Inflate(1.5)))
+            {
+                var grip = new Rect(corner.X - HandleSize / 2, corner.Y - HandleSize / 2, HandleSize, HandleSize);
+                context.FillRectangle(Brushes.White, grip);
+                context.DrawRectangle(null, HoverLinePen, grip);
             }
         }
     }
 
-    private void OpenLineEditor(DocumentViewModel doc, PDFinium.Core.Text.TextLine line)
+    /// <summary>
+    /// Covers <paramref name="from"/> in white and draws what the page picture has there at
+    /// <paramref name="to"/> (nothing for a delete).
+    /// </summary>
+    private void DrawMoved(DrawingContext context, int page, PdfRect from, PdfRect? to)
+    {
+        if (PageRect(page) is not { } pageRect || !_bitmaps.TryGetValue(page, out var cached))
+        {
+            return;
+        }
+
+        var source = ToView(page, from);
+        context.FillRectangle(Brushes.White, source.Inflate(0.5));
+        if (to is { } target)
+        {
+            var k = cached.Bitmap.Size.Width / pageRect.Width;
+            var crop = new Rect((source.X - pageRect.X) * k, (source.Y - pageRect.Y) * k, source.Width * k, source.Height * k);
+            context.DrawImage(cached.Bitmap, crop, ToView(page, target));
+        }
+    }
+
+    /// <summary>Where the dragged item would go with the pointer at <paramref name="p"/>.</summary>
+    private PdfRect DraggedBounds(Point p, bool shift)
+    {
+        var (dx, dy) = ((p.X - _dragStart.X) / Scale, -(p.Y - _dragStart.Y) / Scale);
+        var r = _itemStart;
+        if (_itemHandle < 0)
+        {
+            return new PdfRect(r.Left + dx, r.Bottom + dy, r.Right + dx, r.Top + dy);
+        }
+
+        // The corner opposite the grip stays put.
+        var (left, right) = _itemHandle is 0 or 3 ? (r.Left + dx, r.Right) : (r.Left, r.Right + dx);
+        var (bottom, top) = _itemHandle is 2 or 3 ? (r.Bottom + dy, r.Top) : (r.Bottom, r.Top + dy);
+        left = Math.Min(left, right - 4);
+        right = Math.Max(right, left + 4);
+        bottom = Math.Min(bottom, top - 4);
+        top = Math.Max(top, bottom + 4);
+
+        // Pictures keep their proportions unless Shift is held (graphics the other way round).
+        if (_selectedItem is PagePicture != shift && r.Width > 0.01 && r.Height > 0.01)
+        {
+            var k = Math.Max((right - left) / r.Width, (top - bottom) / r.Height);
+            var (w, h) = (r.Width * k, r.Height * k);
+            (left, right) = _itemHandle is 0 or 3 ? (r.Right - w, r.Right) : (r.Left, r.Left + w);
+            (bottom, top) = _itemHandle is 2 or 3 ? (r.Top - h, r.Top) : (r.Bottom, r.Bottom + h);
+        }
+
+        return new PdfRect(left, bottom, right, top);
+    }
+
+    private void PressEditContent(DocumentViewModel doc, Point p, PointerPressedEventArgs e)
+    {
+        CloseEditor(commit: true);
+        var handle = ItemHandleAt(doc, p);
+        var item = handle != null ? _selectedItem : ItemAt(doc, p);
+        _selectedItem = item;
+        if (item != null)
+        {
+            _itemHandle = handle ?? -1;
+            _itemStart = doc.Session.BoundsOf(item);
+            _dragPage = item.PageIndex;
+            _drag = Drag.Item;
+            e.Pointer.Capture(this);
+        }
+
+        InvalidateVisual();
+    }
+
+    private void ReleaseEditContent(DocumentViewModel doc)
+    {
+        if (_selectedItem is not { } item)
+        {
+            return;
+        }
+
+        if (_itemPreview is { } bounds)
+        {
+            _itemPreview = null;
+            doc.Session.MoveItem(item, bounds);
+            _held.Add((item, _itemStart, bounds, doc.Session.ContentVersion));
+        }
+        else if (!_dragMoved && item is TextLine line)
+        {
+            OpenLineEditor(doc, line);
+        }
+
+        InvalidateVisual();
+    }
+
+    private void DeleteSelectedItem(DocumentViewModel doc)
+    {
+        if (_selectedItem is not { } item)
+        {
+            return;
+        }
+
+        var from = doc.Session.BoundsOf(item);
+        doc.Session.DeleteItem(item);
+        _held.Add((item, from, null, doc.Session.ContentVersion));
+        _selectedItem = null;
+        InvalidateVisual();
+    }
+
+    private void NudgeSelectedItem(DocumentViewModel doc, double dx, double dy)
+    {
+        if (_selectedItem is not { } item)
+        {
+            return;
+        }
+
+        var from = doc.Session.BoundsOf(item);
+        var to = new PdfRect(from.Left + dx, from.Bottom + dy, from.Right + dx, from.Top + dy);
+        doc.Session.MoveItem(item, to);
+        _held.Add((item, from, to, doc.Session.ContentVersion));
+        InvalidateVisual();
+    }
+
+    private void OpenLineEditor(DocumentViewModel doc, TextLine line)
     {
         CloseEditor(commit: true);
         var s = Scale;
         var color = Color.FromRgb((byte)(line.Color >> 16), (byte)(line.Color >> 8), (byte)line.Color);
         var box = new TextBox
         {
-            Text = doc.Session.TextEdits.TryGetValue(line, out var edited) ? edited : line.Text,
+            Text = doc.Session.TextOf(line),
             FontFamily = FontFamilyFor(line.Family),
             FontWeight = line.Bold ? FontWeight.Bold : FontWeight.Normal,
             FontStyle = line.Italic ? FontStyle.Italic : FontStyle.Normal,
@@ -684,6 +878,7 @@ public sealed class PageCanvas : Control
             }
         };
         box.LostFocus += (_, _) => { if (_lineEditor == box) CloseLineEditor(commit: true); };
+        _selectedItem = line;
         _editingLine = line;
         _lineEditor = box;
         VisualChildren.Add(box);
@@ -1460,6 +1655,7 @@ public sealed class PageCanvas : Control
     {
         try
         {
+            var version = doc.Session.ShownVersion;
             var stride = width * 4;
             var pixels = new byte[stride * height];
             await doc.Session.Pdfium.RenderAsync(page, width, height, pixels, stride, cancel);
@@ -1483,6 +1679,7 @@ public sealed class PageCanvas : Control
             }
 
             _bitmaps[page] = (bitmap, scale);
+            _bitmapVersions[page] = version;
         }
         catch (OperationCanceledException)
         {
@@ -1611,13 +1808,9 @@ public sealed class PageCanvas : Control
         _dragMoved = false;
         _guides.Clear();
 
-        if (doc.Tool == EditorTool.EditText)
+        if (doc.Tool == EditorTool.EditContent)
         {
-            if (LineAt(doc, p) is { } line)
-            {
-                OpenLineEditor(doc, line);
-            }
-
+            PressEditContent(doc, p, e);
             e.Handled = true;
             return;
         }
@@ -1914,6 +2107,9 @@ public sealed class PageCanvas : Control
             case Drag.DrawShape:
                 _shapeEnd = Clamp(p, PageRect(_dragPage)!.Value);
                 break;
+            case Drag.Item:
+                _itemPreview = DraggedBounds(p, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                break;
             case Drag.ShapeHandle when _movingNote is { } gripped:
                 ResizeShape(gripped, Clamp(p, PageRect(_dragPage)!.Value));
                 break;
@@ -2021,16 +2217,20 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (doc.Tool == EditorTool.EditText)
+        if (doc.Tool == EditorTool.EditContent)
         {
-            var hover = LineAt(doc, p);
-            if (!ReferenceEquals(hover, _hoverLine))
+            var grip = ItemHandleAt(doc, p);
+            var hover = grip != null ? _selectedItem : ItemAt(doc, p);
+            if (!ReferenceEquals(hover, _hoverItem))
             {
-                _hoverLine = hover;
+                _hoverItem = hover;
                 InvalidateVisual();
             }
 
-            Cursor = hover != null ? new Cursor(StandardCursorType.Ibeam) : Cursor.Default;
+            Cursor = grip is { } corner ? new Cursor(corner is 0 or 2 ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner)
+                : hover is TextLine ? new Cursor(StandardCursorType.Ibeam)
+                : hover != null ? new Cursor(StandardCursorType.SizeAll)
+                : Cursor.Default;
         }
         else if (doc.Tool != EditorTool.Select)
         {
@@ -2071,6 +2271,9 @@ public sealed class PageCanvas : Control
 
         switch (drag)
         {
+            case Drag.Item:
+                ReleaseEditContent(doc);
+                break;
             case Drag.Place:
                 // Shift keeps the tool for placing several fields in a row.
                 PlaceField(doc, keepTool: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
@@ -2452,6 +2655,29 @@ public sealed class PageCanvas : Control
         var doc = Document;
         if (doc == null || e.Handled)
         {
+            return;
+        }
+
+        if (doc.Tool == EditorTool.EditContent && _selectedItem != null && !doc.IsFillMode)
+        {
+            var nudge = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? 10 : 1;
+            switch (e.Key)
+            {
+                case Key.Escape:
+                    _selectedItem = null;
+                    InvalidateVisual();
+                    break;
+                case Key.Delete or Key.Back:
+                    DeleteSelectedItem(doc);
+                    break;
+                case Key.Left or Key.Right or Key.Up or Key.Down:
+                    NudgeSelectedItem(doc, e.Key switch { Key.Left => -nudge, Key.Right => nudge, _ => 0 }, e.Key switch { Key.Up => nudge, Key.Down => -nudge, _ => 0 });
+                    break;
+                default:
+                    return;
+            }
+
+            e.Handled = true;
             return;
         }
 

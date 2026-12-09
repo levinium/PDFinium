@@ -641,7 +641,7 @@ Shot("17-picture");
 
 // Edit text: click the page's own title, type new words, Enter. The page is drawn again with them.
 doc.SelectComment(null);
-doc.SetToolCommand.Execute(EditorTool.EditText);
+doc.SetToolCommand.Execute(EditorTool.EditContent);
 var titleLine = Wait(doc.Session.TextLinesAsync(0)).First(l => l.Text.StartsWith("Membership", StringComparison.Ordinal));
 Pump();
 Click(PagePoint(titleLine.Bounds.Left + 30, 792 - (titleLine.Bounds.Top + titleLine.Bounds.Bottom) / 2));
@@ -649,11 +649,28 @@ Pump();
 window.KeyTextInput("Membership renewal");
 window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
 Pump(800);
-Check(doc.Session.TextEdits.TryGetValue(titleLine, out var newTitle) && newTitle == "Membership renewal",
-    $"clicking the title with Edit text and typing replaces its words ({(doc.Session.TextEdits.TryGetValue(titleLine, out var got) ? got : "no edit")})");
+Check(doc.Session.TextOf(titleLine) == "Membership renewal",
+    $"clicking the title with Edit text and typing replaces its words ({doc.Session.TextOf(titleLine)})");
 var redrawn = Wait(doc.Session.Pdfium.ReadPageContentAsync(0));
 Check(string.Concat(redrawn.Chars.Select(c => (char)c.CodePoint)).Contains("Membership renewal", StringComparison.Ordinal),
     "the page shows the new words before saving");
+// Drag a line to move it; pick one and press Delete to take it off the page.
+var lines = Wait(doc.Session.TextLinesAsync(0));
+var nameLine = lines.First(l => l.Text == "Name");
+var emailLine = lines.First(l => l.Text == "Email");
+var nameMid = 792 - (nameLine.Bounds.Top + nameLine.Bounds.Bottom) / 2;
+DragTo(PagePoint(nameLine.Bounds.Left + 8, nameMid), PagePoint(nameLine.Bounds.Left + 8 + 40, nameMid));
+Pump(600);
+Check(Math.Abs(doc.Session.BoundsOf(nameLine).Left - nameLine.Bounds.Left - 40) < 1 && doc.Session.TextOf(nameLine) == "Name",
+    $"dragging a line with Edit moves it ({doc.Session.BoundsOf(nameLine).Left - nameLine.Bounds.Left:0.0}pt)");
+var emailMid = 792 - (emailLine.Bounds.Top + emailLine.Bounds.Bottom) / 2;
+Click(PagePoint(emailLine.Bounds.Left + 8, emailMid));
+Pump();
+window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+Pump();
+window.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+Pump(600);
+Check(doc.Session.EditOf(emailLine).Deleted, "picking a line and pressing Delete removes it");
 Shot("18-edit-text");
 doc.SetToolCommand.Execute(EditorTool.Select);
 
@@ -670,6 +687,9 @@ Check(reread.Comments.Any(c => c is { IsTextBox: true, Text: "Signed in person, 
 var savedText = Wait(reread.Pdfium.ReadPageContentAsync(0));
 Check(string.Concat(savedText.Chars.Select(c => (char)c.CodePoint)).Contains("Membership renewal", StringComparison.Ordinal)
     && !doc.Session.Undo.CanUndo, "and the edited title, after which the edit is part of the file");
+var savedLines = Wait(reread.TextLinesAsync(0));
+Check(savedLines.Any(l => l.Text == "Name" && Math.Abs(l.X - nameLine.X - 40) < 1) && savedLines.All(l => l.Text != "Email"),
+    "and the moved line, without the deleted one");
 WaitTask(reread.DisposeAsync().AsTask());
 ribbon.SelectedIndex = 2;
 Pump();

@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using PDFinium.Core.Annotations;
 using PDFinium.Core.Forms;
 using PDFinium.Core.Pdf;
+using PDFinium.Core.Text;
 using PDFinium.Pdfium;
 
 namespace PDFinium.Core;
@@ -69,72 +70,145 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
 
     public bool CanSave => !_source.IsEncrypted;
 
-    // Editing existing text ---------------------------------------------------------------------
+    // Editing the page's own content --------------------------------------------------------
 
-    private readonly Dictionary<int, Task<List<Text.TextLine>>> _lines = [];
-    private readonly Dictionary<Text.TextLine, string> _textEdits = [];
+    private readonly Dictionary<int, Task<List<PageItem>>> _items = [];
+    private readonly Dictionary<PageItem, ItemEdit> _edits = [];
 
-    /// <summary>Lines whose words have been changed since the file was opened or saved, with their new words.</summary>
-    public IReadOnlyDictionary<Text.TextLine, string> TextEdits => _textEdits;
+    /// <summary>Items changed since the file was opened or saved, with how.</summary>
+    public IReadOnlyDictionary<PageItem, ItemEdit> Edits => _edits;
 
-    /// <summary>After the pages show changed text: the page pictures need drawing again.</summary>
-    public event EventHandler? TextChanged;
+    /// <summary>After the pages show changed content: the page pictures need drawing again.</summary>
+    public event EventHandler? ContentChanged;
 
-    /// <summary>The page's editable lines, as the file has them (edits don't change this list).</summary>
-    public Task<List<Text.TextLine>> TextLinesAsync(int page)
+    /// <summary>Counts every content change; <see cref="ShownVersion"/> catches up once the pages show it.</summary>
+    public int ContentVersion { get; private set; }
+
+    public int ShownVersion { get; private set; }
+
+    /// <summary>The page's text, pictures and graphics, as the file has them (edits don't change this list).</summary>
+    public Task<List<PageItem>> PageItemsAsync(int page)
     {
-        if (!_lines.TryGetValue(page, out var task) || task.IsFaulted)
+        if (!_items.TryGetValue(page, out var task) || task.IsFaulted)
         {
-            _lines[page] = task = ReadLines(page);
+            _items[page] = task = ReadItems(page);
         }
 
         return task;
     }
 
-    private async Task<List<Text.TextLine>> ReadLines(int page) => Text.TextLine.Group(page, await Pdfium.ReadTextRunsAsync(page));
-
-    /// <summary>Gives a line new words (its own words again take the edit away), as one undo step.</summary>
-    public void EditText(Text.TextLine line, string text)
+    private async Task<List<PageItem>> ReadItems(int page)
     {
-        text = text.ReplaceLineEndings(" ").TrimEnd();
-        var before = _textEdits.TryGetValue(line, out var old) ? old : null;
-        var after = text == line.Text ? null : text;
-        if (before == after)
+        var g = Pages[page].Geometry;
+        return PageItem.Read(page, await Pdfium.ReadPageObjectsAsync(page), g.Width, g.Height);
+    }
+
+    /// <summary>The page's lines of text.</summary>
+    public async Task<List<TextLine>> TextLinesAsync(int page) => [.. (await PageItemsAsync(page)).OfType<TextLine>()];
+
+    /// <summary>How an item has been changed (an empty edit when it hasn't).</summary>
+    public ItemEdit EditOf(PageItem item) => _edits.TryGetValue(item, out var e) ? e : new ItemEdit();
+
+    /// <summary>The words a line shows now.</summary>
+    public string TextOf(TextLine line) => EditOf(line).Text ?? line.Text;
+
+    /// <summary>Where an item is now: moved, stretched, or as wide as a line's new words.</summary>
+    public PdfRect BoundsOf(PageItem item)
+    {
+        var edit = EditOf(item);
+        if (item is not TextLine line)
+        {
+            return edit.Bounds ?? item.Bounds;
+        }
+
+        var box = line.Bounds;
+        if (edit.Text is { } text)
+        {
+            box = box with { Right = box.Left + Math.Max(4, FontMetrics.Measure(line.Family, text, line.Size)) };
+        }
+
+        if (edit.Bounds is { } moved)
+        {
+            var (dx, dy) = (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom);
+            box = new PdfRect(box.Left + dx, box.Bottom + dy, box.Right + dx, box.Top + dy);
+        }
+
+        return box;
+    }
+
+    /// <summary>Changes an item as one undo step.</summary>
+    public void Edit(PageItem item, Func<ItemEdit, ItemEdit> change, string description)
+    {
+        var before = EditOf(item);
+        var after = change(before);
+        if (item is TextLine line && after.Text == line.Text)
+        {
+            after = after with { Text = null }; // Its own words again: no new words to draw.
+        }
+
+        if (after == before)
         {
             return;
         }
 
-        void Set(string? value)
+        void Set(ItemEdit value)
         {
-            if (value == null)
+            if (value.IsEmpty)
             {
-                _textEdits.Remove(line);
+                _edits.Remove(item);
             }
             else
             {
-                _textEdits[line] = value;
+                _edits[item] = value;
             }
 
-            _ = ShowTextEditsAsync();
+            _ = ShowContentAsync();
         }
 
         Set(after);
-        Undo.Push(new UndoStep("Edit text", () => Set(before), () => Set(after)));
+        Undo.Push(new UndoStep(description, () => Set(before), () => Set(after)));
     }
 
-    private IReadOnlyList<TextReplacement> Replacements() =>
-        [.. _textEdits.Select(e => new TextReplacement(e.Key.PageIndex, e.Key.Objects, e.Value, e.Key.StandardFont, e.Key.Size, e.Key.X, e.Key.Y, e.Key.Color))];
+    /// <summary>Gives a line new words (its own words again take the edit away).</summary>
+    public void EditText(TextLine line, string text) =>
+        Edit(line, e => e with { Text = text.ReplaceLineEndings(" ").TrimEnd() }, "Edit text");
 
-    private int _textVersion;
+    public void MoveItem(PageItem item, PdfRect bounds) =>
+        Edit(item, e => e with { Bounds = bounds }, item.CanResize && Math.Abs(bounds.Width - BoundsOf(item).Width) > 0.01 ? "Resize" : "Move");
+
+    public void DeleteItem(PageItem item) => Edit(item, e => e with { Deleted = true }, "Delete");
+
+    /// <summary>The edits as PDFium makes them.</summary>
+    private IReadOnlyList<PageObjectEdit> ObjectEdits() => [.. _edits.Select(pair => ObjectEdit(pair.Key, pair.Value))];
+
+    private PageObjectEdit ObjectEdit(PageItem item, ItemEdit edit)
+    {
+        var result = new PageObjectEdit(item.PageIndex, item.Objects) { Remove = edit.Deleted };
+        if (edit.Deleted)
+        {
+            return result;
+        }
+
+        if (item is TextLine line)
+        {
+            var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
+            return edit.Text is { } text
+                ? result with { Text = new NewText(text, line.StandardFont, line.Size, line.X + dx, line.Y + dy, line.Color) }
+                : result with { Transform = ObjectMatrix.Translate(dx, dy) };
+        }
+
+        return edit.Bounds is { } bounds ? result with { Transform = ObjectMatrix.Fit(item.Bounds, bounds) } : result;
+    }
 
     /// <summary>Redraws the pages from the file with the edits made.</summary>
-    private async Task ShowTextEditsAsync()
+    private async Task ShowContentAsync()
     {
-        var version = ++_textVersion;
-        await Pdfium.ReloadAsync(_source.Bytes, Replacements());
-        if (version == _textVersion)
+        var version = ++ContentVersion;
+        await Pdfium.ReloadAsync(_source.Bytes, ObjectEdits());
+        if (version == ContentVersion)
         {
-            TextChanged?.Invoke(this, EventArgs.Empty);
+            ShownVersion = version;
+            ContentChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -170,9 +244,9 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
 
         // Changed text first: PDFium writes the pages' new content as one update; fields and
         // comments are written as another on top of it.
-        var source = _textEdits.Count == 0
+        var source = _edits.Count == 0
             ? _source
-            : PdfSource.Open(PdfiumDocument.SaveWithTextAsync(_source.Bytes, Replacements()).GetAwaiter().GetResult());
+            : PdfSource.Open(PdfiumDocument.SaveWithEditsAsync(_source.Bytes, ObjectEdits()).GetAwaiter().GetResult());
         try
         {
             var bytes = FormWriter.Save(source, _read, Fields,
@@ -229,13 +303,14 @@ public sealed class DocumentSession : IChangeRecorder, IAsyncDisposable
 
         // Saved text edits are part of the file now: the lines are read again from it, and the
         // steps that made them can't be undone any more.
-        if (_textEdits.Count > 0)
+        if (_edits.Count > 0)
         {
-            _textEdits.Clear();
-            _lines.Clear();
+            _edits.Clear();
+            _items.Clear();
             Undo.Clear();
             await Pdfium.ReloadAsync(bytes, []);
-            TextChanged?.Invoke(this, EventArgs.Empty);
+            ShownVersion = ++ContentVersion;
+            ContentChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 

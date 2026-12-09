@@ -154,10 +154,16 @@ public sealed partial class DocumentViewModel
     /// <summary>The page pictures are out of date (the page's own text was edited): draw them again.</summary>
     public event EventHandler? PagePicturesChanged;
 
-    /// <summary>A page's editable lines if they have been read already; otherwise starts reading them.</summary>
-    public List<PDFinium.Core.Text.TextLine>? TextLinesIfReady(int page)
+    /// <summary>A page's text, pictures and graphics if they have been read already; otherwise starts reading them.</summary>
+    public List<PDFinium.Core.Text.PageItem>? ItemsIfReady(int page)
     {
-        var task = Session.TextLinesAsync(page);
+        var task = Session.PageItemsAsync(page);
+        if (!task.IsCompleted)
+        {
+            // Draw again once they are there, so the outlines appear without moving the mouse.
+            task.ContinueWith(_ => PagePicturesChanged?.Invoke(this, EventArgs.Empty), TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
         return task.IsCompletedSuccessfully ? task.Result : null;
     }
 
@@ -226,7 +232,7 @@ public sealed partial class DocumentViewModel
     private void InitComments()
     {
         FillQuotes();
-        Session.TextChanged += OnTextChanged;
+        Session.ContentChanged += OnTextChanged;
         Session.Comments.CollectionChanged += OnCommentsChanged;
         foreach (var c in Session.Comments)
         {

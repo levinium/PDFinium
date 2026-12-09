@@ -36,7 +36,12 @@ public enum PdfiumFieldType
 public sealed record PdfiumField(int Page, string Name, PdfiumFieldType Type, string Value, bool Checked, int Flags);
 
 /// <summary>A rectangle in PDF page space (points, origin bottom-left).</summary>
-public readonly record struct PdfRect(double Left, double Bottom, double Right, double Top);
+public readonly record struct PdfRect(double Left, double Bottom, double Right, double Top)
+{
+    public double Width => Right - Left;
+
+    public double Height => Top - Bottom;
+}
 
 /// <summary>
 /// A document opened in PDFium for display and search. The bytes are copied into native memory

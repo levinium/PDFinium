@@ -212,6 +212,18 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.I4)]
     public static partial int FPDFPageObj_SetFillColor(nint pageObject, uint r, uint g, uint b, uint a);
 
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_GetStrokeColor(nint pageObject, out uint r, out uint g, out uint b, out uint a);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_SetStrokeColor(nint pageObject, uint r, uint g, uint b, uint a);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_GetStrokeWidth(nint pageObject, out float width);
+
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     public static partial nint FPDFPageObj_NewTextObj(nint document, string font, float size);
 

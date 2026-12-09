@@ -4,6 +4,65 @@ using PDFinium.Pdfium;
 namespace PDFinium.Core.Text;
 
 /// <summary>
+/// Something drawn on a page that can be picked and changed: a line of text, a picture, or a
+/// drawn line, box or fill. <see cref="Objects"/> are the page objects it is made of, by their
+/// index on the page in the file as it was opened or last saved.
+/// </summary>
+public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bounds)
+{
+    /// <summary>Pictures and graphics can be stretched; text only moves.</summary>
+    public virtual bool CanResize => true;
+
+    /// <summary>
+    /// The items a page has: its lines of text, then its pictures and graphics. Graphics as big
+    /// as the page (backgrounds, borders) are left out, so clicking a page doesn't pick them.
+    /// </summary>
+    public static List<PageItem> Read(int pageIndex, PageObjects objects, double pageWidth, double pageHeight)
+    {
+        var items = new List<PageItem>(TextLine.Group(pageIndex, objects.Text));
+        foreach (var shape in objects.Shapes)
+        {
+            if (shape.IsPicture)
+            {
+                items.Add(new PagePicture(pageIndex, [shape.Index], shape.Bounds));
+            }
+            else if (shape.Bounds.Width < 0.95 * pageWidth || shape.Bounds.Height < 0.95 * pageHeight)
+            {
+                items.Add(new PageGraphic(pageIndex, [shape.Index], shape.Bounds, shape.Fill, shape.Stroke, shape.StrokeWidth));
+            }
+        }
+
+        return items;
+    }
+}
+
+/// <summary>A picture placed on the page.</summary>
+public sealed record PagePicture(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bounds) : PageItem(PageIndex, Objects, Bounds);
+
+/// <summary>A drawn path: a line, a box, a fill, a curve.</summary>
+public sealed record PageGraphic(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bounds, uint? Fill, uint? Stroke, double StrokeWidth)
+    : PageItem(PageIndex, Objects, Bounds);
+
+/// <summary>
+/// How an item has been changed since the file was opened or saved. Unset parts are as they were.
+/// </summary>
+public sealed record ItemEdit
+{
+    /// <summary>New words for a line of text.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>
+    /// Where the item is now. Pictures and graphics fill it; text keeps its size and moves by
+    /// the change in its bottom-left corner.
+    /// </summary>
+    public PdfRect? Bounds { get; init; }
+
+    public bool Deleted { get; init; }
+
+    public bool IsEmpty => Text == null && Bounds == null && !Deleted;
+}
+
+/// <summary>
 /// A line of text on a page that can be edited as one: neighbouring text objects on the same
 /// baseline in the same font, size and colour.
 /// </summary>
@@ -12,8 +71,10 @@ namespace PDFinium.Core.Text;
 /// <param name="Family">The standard font closest to its own: Helvetica, Times or Courier.</param>
 public sealed record TextLine(
     int PageIndex, IReadOnlyList<int> Objects, string Text, PdfRect Bounds, double X, double Y, double Size,
-    FieldFont Family, bool Bold, bool Italic, uint Color)
+    FieldFont Family, bool Bold, bool Italic, uint Color) : PageItem(PageIndex, Objects, Bounds)
 {
+    public override bool CanResize => false;
+
     /// <summary>The standard PDF font the edited words are drawn in.</summary>
     public string StandardFont => (Family, Bold, Italic) switch
     {
