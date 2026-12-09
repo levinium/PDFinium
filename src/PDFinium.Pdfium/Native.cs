@@ -106,6 +106,83 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.I4)]
     public static partial int FPDFText_GetRect(nint textPage, int rectIndex, out double left, out double top, out double right, out double bottom);
 
+    [LibraryImport(Lib)]
+    public static partial int FPDFText_CountChars(nint textPage);
+
+    [LibraryImport(Lib)]
+    public static partial uint FPDFText_GetUnicode(nint textPage, int index);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFText_IsGenerated(nint textPage, int index);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFText_GetCharBox(nint textPage, int index, out double left, out double right, out double bottom, out double top);
+
+    [LibraryImport(Lib)]
+    public static partial double FPDFText_GetFontSize(nint textPage, int index);
+
+    // fpdf_edit.h (read-only use) -----------------------------------------------------------
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFPage_CountObjects(nint page);
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDFPage_GetObject(nint page, int index);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFPageObj_GetType(nint pageObject);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_GetMatrix(nint pageObject, out Matrix matrix);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_GetBounds(nint pageObject, out float left, out float bottom, out float right, out float top);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFPath_CountSegments(nint path);
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDFPath_GetPathSegment(nint path, int index);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPathSegment_GetPoint(nint segment, out float x, out float y);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFPathSegment_GetType(nint segment);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPathSegment_GetClose(nint segment);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPath_GetDrawMode(nint path, out int fillMode, [MarshalAs(UnmanagedType.I4)] out int stroke);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFFormObj_CountObjects(nint formObject);
+
+    // "unsigned long" index: 32 bits on Windows, 64 on macOS and Linux.
+    [LibraryImport(Lib)]
+    public static partial nint FPDFFormObj_GetObject(nint formObject, CULong index);
+
+    public const int FPDF_PAGEOBJ_PATH = 2;
+    public const int FPDF_PAGEOBJ_IMAGE = 3;
+    public const int FPDF_PAGEOBJ_FORM = 5;
+    public const int FPDF_SEGMENT_LINETO = 0;
+    public const int FPDF_SEGMENT_BEZIERTO = 1;
+    public const int FPDF_SEGMENT_MOVETO = 2;
+
+    /// <summary>FS_MATRIX: x' = a x + c y + e, y' = b x + d y + f.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Matrix
+    {
+        public float A, B, C, D, E, F;
+    }
+
     // Constants --------------------------------------------------------------------------
 
     public const int FPDF_ANNOT = 0x01;

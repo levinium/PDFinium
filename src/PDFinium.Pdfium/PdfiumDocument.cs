@@ -246,6 +246,157 @@ public sealed class PdfiumDocument : IAsyncDisposable
             return fields;
         });
 
+    /// <summary>
+    /// The page's text, vector paths and images in user space, for finding where form fields
+    /// belong. Paths inside form XObjects are included with their transforms applied.
+    /// </summary>
+    public Task<PageContent> ReadPageContentAsync(int pageIndex, CancellationToken cancel = default) =>
+        PdfiumThread.Invoke(() =>
+        {
+            Check();
+            var chars = new List<PageChar>();
+            var paths = new List<PagePath>();
+            var images = new List<PdfRect>();
+            var page = Native.FPDF_LoadPage(_doc, pageIndex);
+            if (page == 0)
+            {
+                return new PageContent(chars, paths, images);
+            }
+
+            try
+            {
+                var textPage = Native.FPDFText_LoadPage(page);
+                try
+                {
+                    var count = Native.FPDFText_CountChars(textPage);
+                    for (var i = 0; i < count; i++)
+                    {
+                        var code = (int)Native.FPDFText_GetUnicode(textPage, i);
+                        var generated = Native.FPDFText_IsGenerated(textPage, i) == 1;
+                        Native.FPDFText_GetCharBox(textPage, i, out var l, out var r, out var b, out var t);
+                        chars.Add(new PageChar(code, new PdfRect(l, b, r, t), Native.FPDFText_GetFontSize(textPage, i), generated));
+                    }
+                }
+                finally
+                {
+                    Native.FPDFText_ClosePage(textPage);
+                }
+
+                var identity = new Native.Matrix { A = 1, D = 1 };
+                var n = Native.FPDFPage_CountObjects(page);
+                for (var i = 0; i < n; i++)
+                {
+                    ReadObject(Native.FPDFPage_GetObject(page, i), identity, false, paths, images, 0);
+                }
+            }
+            finally
+            {
+                Native.FPDF_ClosePage(page);
+            }
+
+            return new PageContent(chars, paths, images);
+        }, cancel);
+
+    private static void ReadObject(nint obj, Native.Matrix outer, bool nested, List<PagePath> paths, List<PdfRect> images, int depth)
+    {
+        var type = Native.FPDFPageObj_GetType(obj);
+        Native.FPDFPageObj_GetMatrix(obj, out var own);
+        var m = nested ? Multiply(own, outer) : own;
+        switch (type)
+        {
+            case Native.FPDF_PAGEOBJ_PATH:
+                ReadPath(obj, m, paths);
+                break;
+            case Native.FPDF_PAGEOBJ_IMAGE:
+                if (Native.FPDFPageObj_GetBounds(obj, out var l, out var b, out var r, out var t) != 0)
+                {
+                    images.Add(nested ? Transform(new PdfRect(l, b, r, t), outer) : new PdfRect(l, b, r, t));
+                }
+
+                break;
+            case Native.FPDF_PAGEOBJ_FORM when depth < 8:
+                var count = Native.FPDFFormObj_CountObjects(obj);
+                for (var i = 0; i < count; i++)
+                {
+                    ReadObject(Native.FPDFFormObj_GetObject(obj, new System.Runtime.InteropServices.CULong((uint)i)), m, true, paths, images, depth + 1);
+                }
+
+                break;
+        }
+    }
+
+    private static void ReadPath(nint path, Native.Matrix m, List<PagePath> paths)
+    {
+        Native.FPDFPath_GetDrawMode(path, out var fillMode, out var stroke);
+        var lines = new List<PageLine>();
+        var curves = false;
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        (double X, double Y) start = default, last = default;
+        var segments = Native.FPDFPath_CountSegments(path);
+        for (var i = 0; i < segments; i++)
+        {
+            var seg = Native.FPDFPath_GetPathSegment(path, i);
+            Native.FPDFPathSegment_GetPoint(seg, out var px, out var py);
+            var p = (X: m.A * px + m.C * py + m.E, Y: m.B * px + m.D * py + m.F);
+            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+            switch (Native.FPDFPathSegment_GetType(seg))
+            {
+                case Native.FPDF_SEGMENT_MOVETO:
+                    start = p;
+                    break;
+                case Native.FPDF_SEGMENT_LINETO:
+                    lines.Add(new PageLine(last.X, last.Y, p.X, p.Y));
+                    break;
+                case Native.FPDF_SEGMENT_BEZIERTO:
+                    curves = true;
+                    break;
+            }
+
+            last = p;
+            if (Native.FPDFPathSegment_GetClose(seg) != 0)
+            {
+                if (last != start)
+                {
+                    lines.Add(new PageLine(last.X, last.Y, start.X, start.Y));
+                }
+
+                last = start;
+            }
+        }
+
+        if (segments > 0)
+        {
+            paths.Add(new PagePath(new PdfRect(minX, minY, maxX, maxY), stroke != 0, fillMode != 0, curves, lines));
+        }
+    }
+
+    /// <summary>Inner then outer: the result maps a point through <paramref name="inner"/> first.</summary>
+    private static Native.Matrix Multiply(Native.Matrix inner, Native.Matrix outer) => new()
+    {
+        A = inner.A * outer.A + inner.B * outer.C,
+        B = inner.A * outer.B + inner.B * outer.D,
+        C = inner.C * outer.A + inner.D * outer.C,
+        D = inner.C * outer.B + inner.D * outer.D,
+        E = inner.E * outer.A + inner.F * outer.C + outer.E,
+        F = inner.E * outer.B + inner.F * outer.D + outer.F,
+    };
+
+    private static PdfRect Transform(PdfRect r, Native.Matrix m)
+    {
+        double[] xs = [r.Left, r.Right, r.Left, r.Right], ys = [r.Bottom, r.Bottom, r.Top, r.Top];
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        for (var i = 0; i < 4; i++)
+        {
+            var x = m.A * xs[i] + m.C * ys[i] + m.E;
+            var y = m.B * xs[i] + m.D * ys[i] + m.F;
+            minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
+        }
+
+        return new PdfRect(minX, minY, maxX, maxY);
+    }
+
     /// <summary>Reads a UTF-16LE string through PDFium's ask-for-length-then-fill pattern.</summary>
     private static string Utf16(Func<uint, uint> size, Func<nint, uint, uint> fill)
     {

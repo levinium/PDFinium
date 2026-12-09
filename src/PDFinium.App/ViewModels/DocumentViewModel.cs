@@ -55,10 +55,15 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
             RedoCommand.NotifyCanExecuteChanged();
             OnPropertyChanged(nameof(UndoTip));
             OnPropertyChanged(nameof(RedoTip));
-            // A field undone out of existence can't stay selected.
+            // A field undone out of existence can't stay selected, or stay a proposal.
             foreach (var gone in Selected.Where(f => !Session.Fields.Contains(f)).ToList())
             {
                 Selected.Remove(gone);
+            }
+
+            if (_proposed.RemoveWhere(f => !Session.Fields.Contains(f)) > 0)
+            {
+                OnProposalsChanged();
             }
 
             Changed?.Invoke(this, EventArgs.Empty);
@@ -419,6 +424,217 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     /// <summary>Tells the window what a command did, for the status bar.</summary>
     public event Action<string>? Notice;
+
+    // ---- Find fields --------------------------------------------------------------------------
+
+    private readonly HashSet<FormField> _proposed = [];
+
+    /// <summary>Fields Find fields added that the user hasn't kept or removed yet; drawn dashed.</summary>
+    public bool IsProposed(FormField field) => _proposed.Contains(field);
+
+    public bool HasProposals => _proposed.Count > 0;
+
+    public string ProposalText
+    {
+        get
+        {
+            var pages = _proposed.Select(f => f.PageIndex).Distinct().Count();
+            return $"Found {Plural(_proposed.Count, "field")}{(PageCount > 1 ? $" on {Plural(pages, "page")}" : "")}. " +
+                   "Check each one: delete any you don't want, or keep them all.";
+        }
+    }
+
+    [ObservableProperty]
+    private bool _isFindingFields;
+
+    private static string Plural(int n, string noun) => $"{n} {noun}{(n == 1 ? "" : "s")}";
+
+    private void OnProposalsChanged()
+    {
+        OnPropertyChanged(nameof(HasProposals));
+        OnPropertyChanged(nameof(ProposalText));
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Looks at what is drawn on every page (blank lines, underscores, empty boxes, table cells,
+    /// check box and circle shapes) and adds a field for each, named from the label beside it.
+    /// One undo step takes them all away again.
+    /// </summary>
+    [RelayCommand]
+    private async Task FindFields()
+    {
+        if (IsFindingFields)
+        {
+            return;
+        }
+
+        IsFindingFields = true;
+        Notice?.Invoke("Looking for blanks to fill in…");
+        try
+        {
+            var found = new List<(int Page, DetectedField Field)>();
+            var scanned = 0;
+            for (var page = 0; page < PageCount; page++)
+            {
+                var geometry = Session.Pages[page].Geometry;
+                var existing = Session.Fields.Where(f => f.PageIndex == page).Select(f => ViewOf(geometry, f.Rect)).ToList();
+                var content = await Session.Pdfium.ReadPageContentAsync(page);
+                var result = await Task.Run(() => FieldDetector.Detect(content, geometry, existing));
+                scanned += result.LooksScanned ? 1 : 0;
+                found.AddRange(result.Fields.Select(f => (page, f)));
+            }
+
+            if (found.Count == 0)
+            {
+                Notice?.Invoke(scanned == PageCount
+                    ? "These pages are scanned pictures, so there are no lines or text to find fields from. Add fields from the ribbon instead."
+                    : "No blanks found to put fields on. Add fields from the ribbon instead.");
+                return;
+            }
+
+            AddFound(found);
+        }
+        finally
+        {
+            IsFindingFields = false;
+        }
+    }
+
+    internal void AddFound(IReadOnlyList<(int Page, DetectedField Field)> found)
+    {
+        var added = new List<FormField>();
+        var names = Session.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        var groups = new Dictionary<(int, string), string>();
+        using (Session.Undo.Group("Find fields"))
+        {
+            foreach (var (page, d) in found)
+            {
+                var geometry = Session.Pages[page].Geometry;
+                var field = new FormField
+                {
+                    Kind = d.Kind,
+                    PageIndex = page,
+                    Rect = UserOf(geometry, d.Rect),
+                    Multiline = d.Multiline,
+                };
+                if (d.Kind == FieldKind.Radio)
+                {
+                    var key = (page, d.Group ?? "");
+                    if (!groups.TryGetValue(key, out var group))
+                    {
+                        group = Unique(FieldName(d.Group, "group"), names);
+                        groups[key] = group;
+                    }
+
+                    field.Name = group;
+                    field.ExportValue = d.Export ?? "Choice1";
+                    field.Tooltip = d.Group ?? "";
+                }
+                else
+                {
+                    field.Name = Unique(FieldName(d.Label, d.Kind switch
+                    {
+                        FieldKind.CheckBox => "check_box",
+                        FieldKind.Date => "date",
+                        FieldKind.Signature => "signature",
+                        _ => "text",
+                    }), names);
+                    field.ExportValue = "Yes";
+                    field.Tooltip = d.Label;
+                }
+
+                Session.Fields.Add(field);
+                added.Add(field);
+            }
+        }
+
+        _proposed.Clear();
+        _proposed.UnionWith(added);
+        Selected.Clear();
+        OnProposalsChanged();
+        ScrollRequested?.Invoke(added[0].PageIndex, added[0].Rect);
+        Notice?.Invoke($"Find fields added {Plural(added.Count, "field")}.");
+    }
+
+    /// <summary>The fields found are fine: they become ordinary fields.</summary>
+    [RelayCommand]
+    public void KeepProposals()
+    {
+        if (_proposed.Count > 0)
+        {
+            _proposed.Clear();
+            OnProposalsChanged();
+        }
+    }
+
+    /// <summary>Takes away the fields Find fields added that are still there (one undo step).</summary>
+    [RelayCommand]
+    private void RemoveProposals()
+    {
+        var count = _proposed.Count;
+        using (Session.Undo.Group("Remove found fields"))
+        {
+            foreach (var f in _proposed.ToList())
+            {
+                Session.Fields.Remove(f);
+            }
+        }
+
+        _proposed.Clear();
+        OnProposalsChanged();
+        Notice?.Invoke($"Removed {Plural(count, "field")}.");
+    }
+
+    /// <summary>"Date of birth:" becomes date_of_birth.</summary>
+    internal static string FieldName(string? label, string fallback)
+    {
+        var sb = new System.Text.StringBuilder();
+        foreach (var ch in (label ?? "").ToLowerInvariant())
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                sb.Append(ch);
+            }
+            else if (sb.Length > 0 && sb[^1] != '_')
+            {
+                sb.Append('_');
+            }
+        }
+
+        var name = sb.ToString().Trim('_');
+        if (name.Length > 40)
+        {
+            name = name[..40].TrimEnd('_');
+        }
+
+        return name.Length == 0 ? fallback : char.IsDigit(name[0]) ? "f_" + name : name;
+    }
+
+    private static string Unique(string name, HashSet<string> taken)
+    {
+        var result = name;
+        for (var i = 2; !taken.Add(result); i++)
+        {
+            result = $"{name}_{i}";
+        }
+
+        return result;
+    }
+
+    private static ViewRect ViewOf(PageGeometry g, PdfRect r)
+    {
+        var (x1, y1) = g.ToView(r.Left, r.Bottom);
+        var (x2, y2) = g.ToView(r.Right, r.Top);
+        return ViewRect.FromCorners(x1, y1, x2, y2);
+    }
+
+    private static PdfRect UserOf(PageGeometry g, ViewRect r)
+    {
+        var (x1, y1) = g.ToUser(r.X, r.Y);
+        var (x2, y2) = g.ToUser(r.Right, r.Bottom);
+        return new PdfRect(Math.Min(x1, x2), Math.Min(y1, y2), Math.Max(x1, x2), Math.Max(y1, y2));
+    }
 
     /// <summary>Puts every field back to its default value (blank, or the default set for it).</summary>
     [RelayCommand]

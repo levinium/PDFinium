@@ -55,6 +55,8 @@ public sealed class PageCanvas : Control
     private static readonly IBrush FieldFill = new SolidColorBrush(Color.FromArgb(40, 0, 102, 204));
     private static readonly IBrush FieldFillSelected = new SolidColorBrush(Color.FromArgb(70, 0, 102, 204));
     private static readonly IPen FieldPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 102, 204)), 1);
+    // Found by Find fields and not yet kept: dashed in the accent colour.
+    private static readonly IPen ProposedPen = new Pen(new SolidColorBrush(Color.FromRgb(180, 35, 42)), 1.5, new DashStyle([3, 2], 0));
     private static readonly IPen SelectedPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 90, 190)), 2);
     private static readonly IPen GuidePen = new Pen(new SolidColorBrush(Color.FromRgb(230, 0, 120)), 1, new DashStyle([4, 3], 0));
     private static readonly IPen MarqueePen = new Pen(new SolidColorBrush(Color.FromRgb(0, 102, 204)), 1, new DashStyle([3, 2], 0));
@@ -498,7 +500,8 @@ public sealed class PageCanvas : Control
 
     private void DrawEditing(DrawingContext context, FormField f, Rect r, bool selected)
     {
-        context.DrawRectangle(selected ? FieldFillSelected : FieldFill, selected ? SelectedPen : FieldPen, r);
+        var proposed = !selected && Document?.IsProposed(f) == true;
+        context.DrawRectangle(selected ? FieldFillSelected : FieldFill, selected ? SelectedPen : proposed ? ProposedPen : FieldPen, r);
         var label = f.Kind == FieldKind.Radio ? f.ExportValue : f.Name;
         if (r.Width > 36 && r.Height > 9)
         {

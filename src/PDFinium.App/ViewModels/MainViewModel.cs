@@ -267,6 +267,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             await doc.Session.SaveAsync(path);
+            doc.KeepProposals();
             RecoveryStore.Delete(doc.RecoveryId);
             Remember(path);
             Status = "Saved " + Path.GetFileName(path);

@@ -171,6 +171,15 @@
             <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=2}" IsEnabled="{Binding HasDocument}">
               <Border Classes="group">
                 <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Detect" />
+                  <Button Classes="rb big" Command="{Binding Current.FindFieldsCommand, FallbackValue={x:Null}}"
+                          ToolTip.Tip="Find fields: look for blank lines, boxes and tables on every page and add a field to each, named from its label. You review them before keeping.">
+                    <StackPanel Spacing="2"><ic:FluentIcon Icon="Sparkle" FontSize="24" /><TextBlock Text="Find fields" /></StackPanel>
+                  </Button>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Add a field" />
                   <StackPanel Orientation="Horizontal">
                     <ToggleButton Classes="rb big" ToolTip.Tip="Select and move fields (Esc)"
@@ -442,6 +451,18 @@
           <ScrollViewer x:Name="PageScroller" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
             <c:PageCanvas x:Name="Canvas" Document="{Binding Current}" />
           </ScrollViewer>
+
+          <!-- Fields found and waiting for review. -->
+          <Border IsVisible="{Binding Current.HasProposals, FallbackValue=False}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0"
+                  Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource SystemAccentColor}" BorderThickness="1" CornerRadius="6" Padding="12,8"
+                  BoxShadow="0 2 8 0 #30000000">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <ic:FluentIcon Icon="Sparkle" FontSize="18" VerticalAlignment="Center" Foreground="{DynamicResource SystemAccentColor}" />
+              <TextBlock x:Name="ProposalText" VerticalAlignment="Center" MaxWidth="420" TextWrapping="Wrap" Text="{Binding Current.ProposalText, FallbackValue=''}" />
+              <Button Classes="accent" Padding="12,4" Command="{Binding Current.KeepProposalsCommand, FallbackValue={x:Null}}" Content="Keep all" />
+              <Button Padding="12,4" Command="{Binding Current.RemoveProposalsCommand, FallbackValue={x:Null}}" Content="Remove all" />
+            </StackPanel>
+          </Border>
 
           <!-- Find bar. -->
           <Border IsVisible="{Binding Current.IsFindOpen, FallbackValue=False}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,24,0"

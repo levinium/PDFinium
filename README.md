@@ -13,6 +13,10 @@ macOS Preview. If you can use Word, you can use PDFinium.
   check boxes, radio buttons, dropdowns, list boxes, date fields and signature boxes. Pick a
   field type, click the page, drag to size; hold Shift to place several. Fields snap to each
   other; align, match sizes and space them evenly from the ribbon or the right-click menu.
+- **Find fields automatically**: one click looks for blank lines, underscores, empty boxes,
+  table cells, check boxes and option circles on every page and proposes a field for each,
+  named from its label ("Date of birth" becomes a date field called `date_of_birth`). Review
+  them, then keep or remove them all.
 - **Copy fields** with Ctrl+drag (Cmd+drag on a Mac), Duplicate, or Across pages to repeat a
   field on every page.
 - **Change several fields at once**: select them and set Required, font, size or alignment

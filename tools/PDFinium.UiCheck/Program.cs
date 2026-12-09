@@ -394,9 +394,34 @@ var formsRow = body.Children.First(c => c.IsVisible);
 Check(body.Classes.Contains("compact") && formsRow.Bounds.Width <= body.Bounds.Width + 1,
     $"narrow window: icon-only ribbon fits ({formsRow.Bounds.Width:0} in {body.Bounds.Width:0})");
 Shot("09-narrow");
-window.Width = 1400;
+window.Width = 1600;
 Pump(600);
 Check(!body.Classes.Contains("compact"), "wide again: labels come back");
+
+// Find fields on a form drawn with lines, boxes, circles and a table.
+var drawn = Path.Combine(work, "Drawn form.pdf");
+File.WriteAllBytes(drawn, SampleForm(PDFinium.Tests.DrawnForm.Content()));
+WaitTask(model.OpenPathAsync(drawn));
+var formDoc = model.Current!;
+ribbon.SelectedIndex = 2;
+WaitTask(formDoc.FindFieldsCommand.ExecuteAsync(null));
+Pump(400);
+var foundFields = formDoc.Session.Fields.ToList();
+Check(foundFields.Count == 17 && formDoc.HasProposals, $"Find fields proposes 17 fields ({foundFields.Count}: {string.Join(", ", foundFields.Select(f => f.Name).Distinct())})");
+Check(foundFields.Any(f => f.Name == "date_of_birth" && f.Kind == FieldKind.Date)
+      && foundFields.Count(f => f.Name == "member_before" && f.Kind == FieldKind.Radio) == 2
+      && foundFields.Any(f => f.Name == "comments" && f.Multiline)
+      && foundFields.Any(f => f.Name == "signature" && f.Kind == FieldKind.Signature),
+    "found fields get names and kinds from their labels");
+Shot("10-find-fields");
+formDoc.RemoveProposalsCommand.Execute(null);
+Check(formDoc.Session.Fields.Count == 0 && !formDoc.HasProposals, "Remove all takes them away");
+formDoc.UndoCommand.Execute(null);
+Check(formDoc.Session.Fields.Count == 17, "undo brings them back");
+WaitTask(formDoc.FindFieldsCommand.ExecuteAsync(null));
+Check(formDoc.Session.Fields.Count == 17, "finding again doesn't add fields where some already are");
+formDoc.KeepProposalsCommand.Execute(null);
+Check(!formDoc.HasProposals, "Keep all ends the review");
 
 Console.WriteLine(failures.Count == 0 ? "ALL PASSED" : $"{failures.Count} FAILED");
 try
@@ -410,10 +435,10 @@ catch (IOException)
 return failures.Count == 0 ? 0 : 1;
 
 // A two-page Letter document with labels where fields would go.
-static byte[] SampleForm()
+static byte[] SampleForm(string? firstPage = null)
 {
     string Page(int n) => n == 1
-        ? "BT /F1 22 Tf 72 720 Td (Membership application) Tj ET " +
+        ? firstPage ?? "BT /F1 22 Tf 72 720 Td (Membership application) Tj ET " +
           "BT /F1 12 Tf 72 646 Td (Name) Tj ET BT /F1 12 Tf 72 606 Td (Email) Tj ET " +
           "BT /F1 12 Tf 92 546 Td (I agree to the terms) Tj ET BT /F1 12 Tf 72 510 Td (Plan) Tj ET " +
           "BT /F1 12 Tf 72 470 Td (Size) Tj ET BT /F1 12 Tf 72 430 Td (Date) Tj ET"

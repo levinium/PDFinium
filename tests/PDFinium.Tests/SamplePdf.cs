@@ -16,7 +16,8 @@ internal static class SamplePdf
         bool xrefStream = false,
         string catalogExtra = "",
         Func<int, string>? pageExtra = null,
-        string[]? extraObjects = null)
+        string[]? extraObjects = null,
+        Func<int, string>? content = null)
     {
         rotations ??= [0];
         var objects = new List<string>();
@@ -37,7 +38,7 @@ internal static class SamplePdf
 
         for (var i = 0; i < pageCount; i++)
         {
-            var text = $"BT /F1 24 Tf 72 700 Td (Page {i + 1}) Tj ET";
+            var text = content?.Invoke(i) ?? $"BT /F1 24 Tf 72 700 Td (Page {i + 1}) Tj ET";
             objects.Add($"<< /Length {text.Length} >>\nstream\n{text}\nendstream");
         }
 
