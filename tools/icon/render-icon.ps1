@@ -1,10 +1,11 @@
-# Renders the PDFinium app icon (a white page with a form field and a ticked box on a red tile)
-# and writes
+# Renders the PDFinium app icon, a Levinium-style element tile: the symbol "Pdf" and the name
+# "pdfinium" in a white frame on a red tile (small sizes drop the name), and writes
 #   src/PDFinium.App/Assets/pdfinium.ico       Windows executable and window icon (16-256 px)
 #   src/PDFinium.App/Assets/pdfinium-256.png   window icon on macOS/Linux
 #   src/PDFinium.App/Assets/pdfinium-1024.png  master for macOS/Linux packaging
-# Run with PowerShell 7 on Windows (uses System.Drawing):
-#   pwsh -File tools/icon/render-icon.ps1
+# Run with PowerShell 7 on Windows (uses System.Drawing and the Segoe UI font):
+#   pwsh -File tools/icon/render-icon.ps1 [-PreviewDir <folder for one PNG per size>]
+param([string]$PreviewDir)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -22,58 +23,62 @@ function New-RoundRect([float]$x, [float]$y, [float]$w, [float]$h, [float]$r) {
     return $path
 }
 
+# Fills text as outlines, its ink scaled to $inkHeight (cap height for "Pdf") but no wider than
+# $maxWidth, centred on (cx, cy).
+function Add-Text($graphics, [string]$text, [System.Drawing.FontStyle]$style, [float]$inkHeight, [float]$maxWidth, [float]$cx, [float]$cy) {
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $family = New-Object System.Drawing.FontFamily 'Segoe UI'
+    $path.AddString($text, $family, [int]$style, 100, (New-Object System.Drawing.PointF 0, 0), [System.Drawing.StringFormat]::GenericTypographic)
+    $bounds = $path.GetBounds()
+    $scale = [Math]::Min($inkHeight / $bounds.Height, $maxWidth / $bounds.Width)
+    $matrix = New-Object System.Drawing.Drawing2D.Matrix
+    $matrix.Translate($cx, $cy)
+    $matrix.Scale($scale, $scale)
+    $matrix.Translate(-($bounds.X + $bounds.Width / 2), -($bounds.Y + $bounds.Height / 2))
+    $path.Transform($matrix)
+    $brush = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
+    $graphics.FillPath($brush, $path)
+    $brush.Dispose(); $matrix.Dispose(); $family.Dispose(); $path.Dispose()
+}
+
 function New-IconBitmap([int]$size) {
     $bmp = New-Object System.Drawing.Bitmap $size, $size, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $graphics = [System.Drawing.Graphics]::FromImage($bmp)
     $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $graphics.Clear([System.Drawing.Color]::Transparent)
-    $red = [System.Drawing.ColorTranslator]::FromHtml('#B4232A')
 
     # Background: rounded tile with a diagonal red gradient.
-    $tile = New-RoundRect 0 0 $size $size ($size * 0.22)
-    $top = [System.Drawing.ColorTranslator]::FromHtml('#D8393F')
-    $bottom = [System.Drawing.ColorTranslator]::FromHtml('#8A161C')
+    $tile = New-RoundRect 0 0 $size $size ($size * 0.2)
+    $top = [System.Drawing.ColorTranslator]::FromHtml('#C62F35')
+    $bottom = [System.Drawing.ColorTranslator]::FromHtml('#8E161C')
     $gradient = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.PointF 0, 0), (New-Object System.Drawing.PointF $size, $size), $top, $bottom
     $graphics.FillPath($gradient, $tile)
 
-    # The page, with its top-right corner folded.
-    $left = 0.24 * $size; $right = 0.76 * $size; $pageTop = 0.15 * $size; $pageBottom = 0.85 * $size
-    $fold = 0.15 * $size
-    $page = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $page.AddLines([System.Drawing.PointF[]]@(
-            (New-Object System.Drawing.PointF $left, $pageTop),
-            (New-Object System.Drawing.PointF ($right - $fold), $pageTop),
-            (New-Object System.Drawing.PointF $right, ($pageTop + $fold)),
-            (New-Object System.Drawing.PointF $right, $pageBottom),
-            (New-Object System.Drawing.PointF $left, $pageBottom)))
-    $page.CloseFigure()
-    $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
-    $graphics.FillPath($white, $page)
-    $foldBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml('#F2C4C6'))
-    $graphics.FillPolygon($foldBrush, [System.Drawing.PointF[]]@(
-            (New-Object System.Drawing.PointF ($right - $fold), $pageTop),
-            (New-Object System.Drawing.PointF ($right - $fold), ($pageTop + $fold)),
-            (New-Object System.Drawing.PointF $right, ($pageTop + $fold))))
+    # The element cell: symbol over the name in a frame. Smaller sizes drop the name (96 px and
+    # up only), then the frame (under 28 px), and snap the frame to whole pixels.
+    $bold = [System.Drawing.FontStyle]::Bold
+    $stroke = 0
+    if ($size -ge 96) {
+        $stroke = $size * 0.022
+        $inset = $size * 0.17
+        Add-Text $graphics 'Pdf' $bold ($size * 0.215) $size ($size / 2) ($size * 0.455)
+        Add-Text $graphics 'pdfinium' ([System.Drawing.FontStyle]::Regular) ($size * 0.068) $size ($size / 2) ($size * 0.70)
+    } elseif ($size -ge 28) {
+        $stroke = [Math]::Max(2, [Math]::Round($size / 20))
+        $inset = [Math]::Round($size * 0.12) + $stroke / 2
+        $inner = $size - 2 * $inset - $stroke
+        Add-Text $graphics 'Pdf' $bold ($size * 0.30) ($inner * 0.8) ($size / 2) ($size / 2)
+    } else {
+        Add-Text $graphics 'Pdf' $bold ($size * 0.5) ($size * 0.84) ($size / 2) ($size / 2)
+    }
 
-    # A text field (outlined box) and a ticked check box below it.
-    $stroke = [Math]::Max(1, $size * 0.035)
-    $pen = New-Object System.Drawing.Pen $red, $stroke
-    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-    $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $field = New-RoundRect (0.32 * $size) (0.38 * $size) (0.36 * $size) (0.13 * $size) (0.025 * $size)
-    $graphics.DrawPath($pen, $field)
-    $box = New-RoundRect (0.32 * $size) (0.60 * $size) (0.14 * $size) (0.14 * $size) (0.025 * $size)
-    $graphics.DrawPath($pen, $box)
-    $graphics.DrawLines($pen, [System.Drawing.PointF[]]@(
-            (New-Object System.Drawing.PointF (0.345 * $size), (0.67 * $size)),
-            (New-Object System.Drawing.PointF (0.38 * $size), (0.705 * $size)),
-            (New-Object System.Drawing.PointF (0.445 * $size), (0.625 * $size))))
-    $lineBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml('#D9D9DD'))
-    $graphics.FillRectangle($lineBrush, (0.50 * $size), (0.655 * $size), (0.18 * $size), (0.035 * $size))
+    if ($stroke -gt 0) {
+        $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), $stroke
+        $graphics.DrawRectangle($pen, $inset, $inset, $size - 2 * $inset, $size - 2 * $inset)
+        $pen.Dispose()
+    }
 
-    $lineBrush.Dispose(); $box.Dispose(); $field.Dispose(); $pen.Dispose(); $foldBrush.Dispose()
-    $white.Dispose(); $page.Dispose(); $gradient.Dispose(); $tile.Dispose(); $graphics.Dispose()
+    $gradient.Dispose(); $tile.Dispose(); $graphics.Dispose()
     return $bmp
 }
 
@@ -105,6 +110,13 @@ function Write-Ico([string]$path, [int[]]$sizes) {
 }
 
 Write-Ico (Join-Path $assets 'pdfinium.ico') @(16, 20, 24, 32, 40, 48, 64, 128, 256)
+if ($PreviewDir) {
+    New-Item -ItemType Directory -Force $PreviewDir | Out-Null
+    foreach ($size in 16, 20, 24, 32, 40, 48, 64, 128, 256) {
+        [System.IO.File]::WriteAllBytes((Join-Path $PreviewDir "icon-$size.png"), (Get-PngBytes $size))
+    }
+}
+
 foreach ($size in 256, 1024) {
     [System.IO.File]::WriteAllBytes((Join-Path $assets "pdfinium-$size.png"), (Get-PngBytes $size))
 }
