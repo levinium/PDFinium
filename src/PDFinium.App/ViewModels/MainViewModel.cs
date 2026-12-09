@@ -29,6 +29,11 @@ public interface IShell
 
     Task<string?> PickSavePathAsync(string suggestedName);
 
+    /// <summary>PDFs whose pages go into the open document.</summary>
+    Task<IReadOnlyList<string>> PickPdfsToInsertAsync();
+
+    Task<string?> PickFolderAsync(string title);
+
     Task<SaveChoice> AskSaveChangesAsync(string documentName);
 
     Task<string?> AskPasswordAsync(string fileName);
@@ -421,6 +426,133 @@ public sealed partial class MainViewModel : ObservableObject
 
     [RelayCommand(CanExecute = nameof(CanSaveCurrent))]
     private Task<bool> SaveAs() => SaveAsync(Current!, saveAs: true);
+
+    // ---- Pages ---------------------------------------------------------------------------
+
+    /// <summary>Puts the pages of other PDFs after the picked pages: combining files.</summary>
+    [RelayCommand]
+    private async Task InsertPagesFromFile()
+    {
+        if (Current is not { } doc || doc.IsChangingPages)
+        {
+            return;
+        }
+
+        var files = new List<(byte[], int)>();
+        foreach (var path in await _shell.PickPdfsToInsertAsync())
+        {
+            try
+            {
+                var bytes = await File.ReadAllBytesAsync(path);
+                if (await PdfiumDocument.CountPagesAsync(bytes) is not { } count)
+                {
+                    await _shell.ShowMessageAsync("Can't add these pages", $"\"{Path.GetFileName(path)}\" is damaged, isn't a PDF, or needs a password.");
+                    continue;
+                }
+
+                files.Add((bytes, count));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                await _shell.ShowMessageAsync("Can't add these pages", e.Message);
+            }
+        }
+
+        if (files.Count > 0)
+        {
+            await RunPageChangeAsync(() => doc.InsertFilesAsync(files));
+        }
+    }
+
+    /// <summary>Copies the picked pages into a new file, and opens it.</summary>
+    [RelayCommand]
+    private async Task ExtractPages()
+    {
+        if (Current is not { } doc)
+        {
+            return;
+        }
+
+        var pages = doc.TargetPages;
+        var name = Path.GetFileNameWithoutExtension(doc.Session.DisplayName) + " " + PageRange(pages) + ".pdf";
+        if (await _shell.PickSavePathAsync(name) is not { } path)
+        {
+            return;
+        }
+
+        try
+        {
+            await File.WriteAllBytesAsync(path, await doc.Session.ExtractPagesAsync(pages));
+            await OpenPathAsync(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PdfiumException)
+        {
+            await _shell.ShowMessageAsync("Can't make the new file", e.Message);
+        }
+    }
+
+    /// <summary>Each picked page (every page when one or none is picked) as a file of its own, in a folder.</summary>
+    [RelayCommand]
+    private async Task SplitPages()
+    {
+        if (Current is not { } doc || await _shell.PickFolderAsync("Choose where the pages go") is not { } folder)
+        {
+            return;
+        }
+
+        var pages = doc.SelectedPages.Count > 1 ? doc.SelectedPages : [.. Enumerable.Range(0, doc.PageCount)];
+        var stem = Path.GetFileNameWithoutExtension(doc.Session.DisplayName);
+        try
+        {
+            foreach (var page in pages)
+            {
+                var path = Path.Combine(folder, $"{stem} page {page + 1}.pdf");
+                await File.WriteAllBytesAsync(path, await doc.Session.ExtractPagesAsync([page]));
+            }
+
+            await _shell.ShowMessageAsync("Pages saved", $"{pages.Count} files, one per page, are in {folder}.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PdfiumException)
+        {
+            await _shell.ShowMessageAsync("Can't save the pages", e.Message);
+        }
+    }
+
+    /// <summary>"page 3" or "pages 2-4" or "pages 1, 3, 5", for file names.</summary>
+    public static string PageRange(IReadOnlyList<int> pages)
+    {
+        if (pages.Count == 1)
+        {
+            return $"page {pages[0] + 1}";
+        }
+
+        var runs = new List<string>();
+        for (var i = 0; i < pages.Count;)
+        {
+            var j = i;
+            while (j + 1 < pages.Count && pages[j + 1] == pages[j] + 1)
+            {
+                j++;
+            }
+
+            runs.Add(j == i ? $"{pages[i] + 1}" : $"{pages[i] + 1}-{pages[j] + 1}");
+            i = j + 1;
+        }
+
+        return "pages " + string.Join(", ", runs);
+    }
+
+    private async Task RunPageChangeAsync(Func<Task> change)
+    {
+        try
+        {
+            await change();
+        }
+        catch (Exception e) when (e is PdfiumException or IOException or InvalidDataException)
+        {
+            await _shell.ShowMessageAsync("Can't change the pages", e.Message);
+        }
+    }
 
     public async Task<bool> SaveAsync(DocumentViewModel doc, bool saveAs)
     {

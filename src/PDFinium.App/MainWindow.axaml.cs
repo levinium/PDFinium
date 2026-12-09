@@ -37,6 +37,7 @@ public partial class MainWindow : Window, IShell
                 doc.SidePanel = RibbonTabs.SelectedIndex == 3 ? SidePanel.Comments : SidePanel.Properties;
             }
         };
+        InitThumbnails();
         AddHandler(DragDrop.DropEvent, OnDrop);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
     }
@@ -51,6 +52,11 @@ public partial class MainWindow : Window, IShell
             BuildShortcuts(model);
             model.PropertyChanged += (_, args) =>
             {
+                if (args.PropertyName == nameof(MainViewModel.Current))
+                {
+                    WatchPages(model.Current);
+                }
+
                 if (args.PropertyName == nameof(MainViewModel.Current) && model.Current is { } doc)
                 {
                     doc.PropertyChanged -= OnDocumentPropertyChanged;
@@ -78,7 +84,8 @@ public partial class MainWindow : Window, IShell
                 Canvas.Focus();
             }
         }
-        else if (e.PropertyName == nameof(DocumentViewModel.CurrentPage) && Thumbs.SelectedIndex != doc.CurrentPage - 1)
+        else if (e.PropertyName == nameof(DocumentViewModel.CurrentPage) && Thumbs.SelectedIndex != doc.CurrentPage - 1
+            && doc.SelectedPages.Count <= 1 && !doc.IsChangingPages)
         {
             _syncingThumbs = true;
             Thumbs.SelectedIndex = doc.CurrentPage - 1;
@@ -92,14 +99,6 @@ public partial class MainWindow : Window, IShell
     }
 
     private bool _syncingThumbs;
-
-    private void OnThumbnailSelected(object? sender, SelectionChangedEventArgs e)
-    {
-        if (!_syncingThumbs && Model?.Current is { } doc && Thumbs.SelectedIndex >= 0 && Thumbs.SelectedIndex != doc.CurrentPage - 1)
-        {
-            doc.GoToPage(Thumbs.SelectedIndex);
-        }
-    }
 
     private async void OnFindKeyDown(object? sender, KeyEventArgs e)
     {

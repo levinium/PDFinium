@@ -137,7 +137,12 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
         var source = PdfSource.Open(bytes);
         var read = FormReader.Read(source);
         var comments = CommentReader.Read(source);
-        _source.Dispose();
+        foreach (var old in _retired.Append(_source).Distinct())
+        {
+            old.Dispose();
+        }
+
+        _retired.Clear();
         _source = source;
         _read = read;
         _comments = comments;
@@ -158,6 +163,13 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
 
         Path = path;
         Undo.MarkSaved();
+
+        // Page changes undo by putting back the file as it was before them, which is gone now.
+        if (_pagesChanged)
+        {
+            _pagesChanged = false;
+            Undo.Clear();
+        }
 
         // Saved text edits are part of the file now: the lines are read again from it, and the
         // steps that made them can't be undone any more.
@@ -200,7 +212,7 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
             f.Recorder = this;
         }
 
-        if (Undo.IsReplaying)
+        if (Undo.IsReplaying || _restoring)
         {
             return;
         }
@@ -238,7 +250,7 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
             c.Recorder = this;
         }
 
-        if (Undo.IsReplaying)
+        if (Undo.IsReplaying || _restoring)
         {
             return;
         }
@@ -268,7 +280,11 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        _source.Dispose();
+        foreach (var old in _retired.Append(_source).Distinct())
+        {
+            old.Dispose();
+        }
+
         await Pdfium.DisposeAsync();
     }
 }

@@ -31,6 +31,7 @@
             <TabStripItem Content="Home" />
             <TabStripItem Content="Forms" />
             <TabStripItem Content="Comment" />
+            <TabStripItem Content="Pages" />
             <TabStripItem Content="View" />
           </TabStrip>
         </StackPanel>
@@ -442,7 +443,81 @@
               </Border>
             </StackPanel>
 
-            <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=4}">
+            <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=4}" IsEnabled="{Binding HasDocument}">
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Pages" />
+                  <StackPanel Orientation="Horizontal">
+                    <StackPanel VerticalAlignment="Center" Margin="6,0" MinWidth="96">
+                      <TextBlock Text="{Binding Current.PagesSummary, FallbackValue=''}" FontWeight="SemiBold" />
+                      <TextBlock Text="Ctrl-click (Cmd on a Mac) or Shift-click thumbnails to pick more" FontSize="11" Opacity="0.7" TextWrapping="Wrap" MaxWidth="150" />
+                    </StackPanel>
+                    <Button Classes="rb big" Command="{Binding Current.DeletePagesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Delete the picked pages (Delete in the thumbnails)">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Delete" FontSize="24" /><TextBlock Text="Delete" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Rotate" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding Current.RotatePagesLeftCommand, FallbackValue={x:Null}}" ToolTip.Tip="Turn the picked pages a quarter turn anticlockwise">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowRotateCounterclockwise" FontSize="24" /><TextBlock Text="Left" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding Current.RotatePagesRightCommand, FallbackValue={x:Null}}" ToolTip.Tip="Turn the picked pages a quarter turn clockwise">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowRotateClockwise" FontSize="24" /><TextBlock Text="Right" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Arrange" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding Current.DuplicatePagesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Put copies of the picked pages straight after them">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentCopy" FontSize="24" /><TextBlock Text="Duplicate" /></StackPanel>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center">
+                      <Button Classes="rb small" Command="{Binding Current.MovePagesUpCommand, FallbackValue={x:Null}}" ToolTip.Tip="Move the picked pages one place earlier (or drag thumbnails)">
+                        <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ArrowUp" FontSize="16" /><TextBlock Text="Move Up" /></StackPanel>
+                      </Button>
+                      <Button Classes="rb small" Command="{Binding Current.MovePagesDownCommand, FallbackValue={x:Null}}" ToolTip.Tip="Move the picked pages one place later (or drag thumbnails)">
+                        <StackPanel Orientation="Horizontal" Spacing="6"><ic:FluentIcon Icon="ArrowDown" FontSize="16" /><TextBlock Text="Move Down" /></StackPanel>
+                      </Button>
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Insert" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding Current.InsertBlankPageCommand, FallbackValue={x:Null}}" ToolTip.Tip="Add an empty page after the picked pages, the same size as the last of them">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentAdd" FontSize="24" /><TextBlock Text="Blank Page" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding InsertPagesFromFileCommand, FallbackValue={x:Null}}" ToolTip.Tip="Put the pages of other PDFs after the picked pages, to combine files">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentArrowLeft" FontSize="24" /><TextBlock Text="From File" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="New Files" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding ExtractPagesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Copy the picked pages into a new PDF and open it">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentArrowRight" FontSize="24" /><TextBlock Text="Extract" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding SplitPagesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Save each page as a PDF of its own in a folder (the picked pages when several are picked)">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentSplitHint" FontSize="24" /><TextBlock Text="Split" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=5}">
               <Border Classes="group">
                 <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Panels" />
@@ -567,8 +642,25 @@
         <!-- Thumbnails. -->
         <Border Grid.Column="0" Width="164" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,0,1,0"
                 IsVisible="{Binding ShowThumbnails}">
+          <Panel>
           <ListBox x:Name="Thumbs" ItemsSource="{Binding Current.PageIndexes, FallbackValue={x:Null}}" Background="Transparent"
-                   SelectionChanged="OnThumbnailSelected">
+                   SelectionMode="Multiple" SelectionChanged="OnThumbnailSelected" KeyDown="OnThumbnailKeyDown">
+            <ListBox.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="Rotate Left" Command="{Binding Current.RotatePagesLeftCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="ArrowRotateCounterclockwise" /></MenuItem.Icon></MenuItem>
+                <MenuItem Header="Rotate Right" Command="{Binding Current.RotatePagesRightCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="ArrowRotateClockwise" /></MenuItem.Icon></MenuItem>
+                <Separator />
+                <MenuItem Header="Duplicate" Command="{Binding Current.DuplicatePagesCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentCopy" /></MenuItem.Icon></MenuItem>
+                <MenuItem Header="Move Up" Command="{Binding Current.MovePagesUpCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="ArrowUp" /></MenuItem.Icon></MenuItem>
+                <MenuItem Header="Move Down" Command="{Binding Current.MovePagesDownCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="ArrowDown" /></MenuItem.Icon></MenuItem>
+                <Separator />
+                <MenuItem Header="Insert Blank Page" Command="{Binding Current.InsertBlankPageCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentAdd" /></MenuItem.Icon></MenuItem>
+                <MenuItem Header="Insert From File…" Command="{Binding InsertPagesFromFileCommand}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentArrowLeft" /></MenuItem.Icon></MenuItem>
+                <MenuItem Header="Extract to a New File…" Command="{Binding ExtractPagesCommand}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentArrowRight" /></MenuItem.Icon></MenuItem>
+                <Separator />
+                <MenuItem Header="Delete" Command="{Binding Current.DeletePagesCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="Delete" /></MenuItem.Icon></MenuItem>
+              </ContextMenu>
+            </ListBox.ContextMenu>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="x:Int32">
                 <StackPanel HorizontalAlignment="Center" Spacing="3" Margin="0,4">
@@ -578,6 +670,11 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
+          <!-- Where dragged pages will go. -->
+          <Canvas IsHitTestVisible="False">
+            <Rectangle x:Name="ThumbDropLine" Height="3" Width="140" Canvas.Left="12" IsVisible="False" Fill="{DynamicResource SystemAccentColor}" RadiusX="1.5" RadiusY="1.5" />
+          </Canvas>
+          </Panel>
         </Border>
 
         <!-- Pages. -->

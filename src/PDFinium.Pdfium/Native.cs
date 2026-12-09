@@ -337,6 +337,42 @@ internal static partial class Native
 
     public const uint FPDF_INCREMENTAL = 1;
 
+    public const uint FPDF_NO_INCREMENTAL = 2;
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDF_CreateNewDocument();
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDFPage_New(nint document, int pageIndex, double width, double height);
+
+    [LibraryImport(Lib)]
+    public static partial void FPDFPage_Delete(nint document, int pageIndex);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDF_MovePages(nint document, int[] pageIndices, CULong length, int destPageIndex);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDF_ImportPagesByIndex(nint dest, nint src, int[] pageIndices, CULong length, int index);
+
+    [LibraryImport(Lib)]
+    public static partial void FPDFPage_SetRotation(nint page, int rotate);
+
+    [LibraryImport(Lib)]
+    public static partial void FPDFPage_SetMediaBox(nint page, float left, float bottom, float right, float top);
+
+    [LibraryImport(Lib)]
+    public static partial void FPDFPage_SetCropBox(nint page, float left, float bottom, float right, float top);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPage_GetMediaBox(nint page, out float left, out float bottom, out float right, out float top);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPage_GetCropBox(nint page, out float left, out float bottom, out float right, out float top);
+
     public const int FPDF_PAGEOBJ_PATH = 2;
     public const int FPDF_PAGEOBJ_IMAGE = 3;
     public const int FPDF_PAGEOBJ_FORM = 5;

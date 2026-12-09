@@ -1010,6 +1010,76 @@ if (turnedLine != null)
     Shot("20c-turned");
 }
 
+// Pages: the Pages tab and the thumbnails add, copy, turn, move and delete pages, and undo puts them back.
+var pagesPath = Path.Combine(work, "Pages.pdf");
+File.WriteAllBytes(pagesPath, SampleForm("BT /F1 30 Tf 72 700 Td (First) Tj ET"));
+WaitTask(model.OpenPathAsync(pagesPath));
+doc = model.Current!;
+Pump(600);
+ribbon.SelectedIndex = 4;
+Pump();
+var thumbs = window.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "Thumbs");
+Button RibbonButton(string label) => window.GetVisualDescendants().OfType<Button>()
+    .First(b => b.IsEffectivelyVisible && b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == label));
+void WaitPages()
+{
+    for (var i = 0; i < 100 && doc.IsChangingPages; i++)
+    {
+        Pump(50);
+    }
+
+    Pump(300);
+}
+
+Point ThumbPoint(int index, double down = 0.5)
+{
+    var item = thumbs.ContainerFromIndex(index)!;
+    return item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height * down), window)!.Value;
+}
+
+string[] PageWords() => [.. Enumerable.Range(0, doc.PageCount).Select(i => Wait(doc.Session.TextLinesAsync(i)).FirstOrDefault()?.Text ?? "")];
+
+Click(ThumbPoint(0));
+Check(doc.PagesSummary == "Page 1", $"clicking a thumbnail picks its page ({doc.PagesSummary})");
+Click(RibbonButton("Duplicate").TranslatePoint(new Point(20, 20), window)!.Value);
+WaitPages();
+Check(PageWords().SequenceEqual(["First", "First", "Page two"]), $"Duplicate puts a copy straight after ({string.Join(", ", PageWords())})");
+Check(doc.PagesSummary == "Page 2", $"the copy is picked ({doc.PagesSummary})");
+Click(RibbonButton("Blank Page").TranslatePoint(new Point(20, 20), window)!.Value);
+WaitPages();
+Check(PageWords().SequenceEqual(["First", "First", "", "Page two"]), $"Blank Page adds an empty page after ({string.Join(", ", PageWords())})");
+Click(ThumbPoint(0));
+Click(RibbonButton("Right").TranslatePoint(new Point(20, 20), window)!.Value);
+WaitPages();
+Check(doc.Session.Pages[0].Geometry.Rotate == 90 && doc.Session.Pages[1].Geometry.Rotate == 0, "Rotate Right turns only the picked page");
+
+// Drag the last page's thumbnail to the top.
+thumbs.ScrollIntoView(3);
+Pump();
+DragTo(ThumbPoint(3), ThumbPoint(0, 0.1));
+WaitPages();
+Check(PageWords().SequenceEqual(["Page two", "First", "First", ""]), $"dragging a thumbnail moves its page ({string.Join(", ", PageWords())})");
+Shot("21-pages");
+
+// Pick two with Ctrl-click and delete them with the Delete key; undo brings them back.
+var ctrl = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+Click(ThumbPoint(1));
+Click(ThumbPoint(2), ctrl);
+Check(doc.SelectedPages.SequenceEqual([1, 2]) && doc.PagesSummary == "2 pages", $"Ctrl-click picks more pages ({doc.PagesSummary})");
+thumbs.Focus();
+window.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
+WaitPages();
+Check(PageWords().SequenceEqual(["Page two", ""]), $"Delete takes the picked pages out ({string.Join(", ", PageWords())})");
+doc.UndoCommand.Execute(null);
+WaitPages();
+Check(PageWords().SequenceEqual(["Page two", "First", "First", ""]), $"undo puts them back ({string.Join(", ", PageWords())})");
+Click(ThumbPoint(0));
+Check(!doc.MovePagesUpCommand.CanExecute(null) && doc.MovePagesDownCommand.CanExecute(null), "Move Up can't act on the first page; Move Down can");
+WaitTask(model.SaveCommand.ExecuteAsync(null));
+var pagesSaved = Wait(PDFinium.Core.DocumentSession.OpenAsync(pagesPath));
+Check(pagesSaved.Pages.Count == 4 && pagesSaved.Pages[1].Geometry.Rotate == 90, "the changed pages are saved");
+WaitTask(pagesSaved.DisposeAsync().AsTask());
+
 // From Word: a Word form becomes a PDF with proposed fields. Converting needs Word or LibreOffice,
 // so that part runs only where one is installed (not on CI runners).
 var wordForm = Path.Combine(AppContext.BaseDirectory, "assets", "volunteer-form.docx");

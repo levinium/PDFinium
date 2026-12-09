@@ -187,8 +187,40 @@ public sealed class PageCanvas : Control
             _subscribed.PagePicturesChanged -= OnPagePicturesChanged;
             _subscribed.ScrollRequested -= OnScrollRequested;
             _subscribed.PropertyChanged -= OnDocumentPropertyChanged;
+            _subscribed.PagesChanged -= OnPagesChanged;
         }
 
+        ForgetPages();
+        _subscribed = doc;
+        Pages = doc?.Session.Pages ?? [];
+        if (doc != null)
+        {
+            doc.Changed += OnDocumentChanged;
+            doc.PagePicturesChanged += OnPagePicturesChanged;
+            doc.ScrollRequested += OnScrollRequested;
+            doc.PropertyChanged += OnDocumentPropertyChanged;
+            doc.PagesChanged += OnPagesChanged;
+        }
+
+        ApplyZoomMode();
+        InvalidateMeasure();
+        InvalidateVisual();
+        RestoreScroll(doc);
+    }
+
+    /// <summary>Pages were added, removed, moved or turned: every page is laid out and drawn again.</summary>
+    private void OnPagesChanged(object? sender, EventArgs e)
+    {
+        ForgetPages();
+        Pages = _subscribed?.Session.Pages ?? [];
+        ApplyZoomMode();
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    /// <summary>Drops what was drawn or being edited for the pages as they were.</summary>
+    private void ForgetPages()
+    {
         CloseEditor(commit: true);
         _renderCancel.Cancel();
         _renderCancel = new CancellationTokenSource();
@@ -203,20 +235,10 @@ public sealed class PageCanvas : Control
         _held.Clear();
         _hoverItem = null;
         _itemPreview = null;
-        _subscribed = doc;
-        Pages = doc?.Session.Pages ?? [];
-        if (doc != null)
-        {
-            doc.Changed += OnDocumentChanged;
-            doc.PagePicturesChanged += OnPagePicturesChanged;
-            doc.ScrollRequested += OnScrollRequested;
-            doc.PropertyChanged += OnDocumentPropertyChanged;
-        }
+    }
 
-        ApplyZoomMode();
-        InvalidateMeasure();
-        InvalidateVisual();
-
+    private void RestoreScroll(DocumentViewModel? doc)
+    {
         // Each tab comes back where it was left; a new one starts at the top. After layout, so
         // the pages are measured and the offset isn't clamped to the previous document's size.
         var offset = doc?.ScrollOffset ?? default;

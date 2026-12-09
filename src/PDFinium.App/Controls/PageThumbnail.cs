@@ -21,7 +21,7 @@ public sealed class PageThumbnail : Control
         AvaloniaProperty.Register<PageThumbnail, int>(nameof(PageIndex));
 
     private Bitmap? _bitmap;
-    private (DocumentViewModel?, int) _for;
+    private (DocumentViewModel?, int, int) _for;
 
     static PageThumbnail() => AffectsMeasure<PageThumbnail>(DocumentProperty, PageIndexProperty);
 
@@ -66,14 +66,15 @@ public sealed class PageThumbnail : Control
             return;
         }
 
-        var key = (Document, PageIndex);
+        // After a page change the same number can be a different page, or the same one turned.
+        var key = (Document, PageIndex, Document.PagesVersion);
         if (_for != key)
         {
             _for = key;
             _bitmap = Document.Thumbnails.GetValueOrDefault(PageIndex);
             if (_bitmap == null)
             {
-                _ = RenderAsync(Document, PageIndex);
+                _ = RenderAsync(Document, PageIndex, Document.PagesVersion);
             }
         }
 
@@ -83,7 +84,7 @@ public sealed class PageThumbnail : Control
         }
     }
 
-    private async Task RenderAsync(DocumentViewModel doc, int page)
+    private async Task RenderAsync(DocumentViewModel doc, int page, int version)
     {
         var (w, h) = Size();
         var scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
@@ -109,8 +110,14 @@ public sealed class PageThumbnail : Control
             }
         }
 
+        if (doc.PagesVersion != version)
+        {
+            bitmap.Dispose();
+            return;
+        }
+
         doc.Thumbnails[page] = bitmap;
-        if (_for == (doc, page))
+        if (_for == (doc, page, version))
         {
             _bitmap = bitmap;
             InvalidateVisual();

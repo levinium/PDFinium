@@ -165,9 +165,9 @@ each lands:
 - [x] Text inside nested content (Form XObjects), one level deep: edited where it shows; the changed form's content comes out onto the page
 
 **B. Pages and margins**
-- [ ] Reorder by dragging thumbnails; delete, duplicate, rotate
-- [ ] Insert a blank page, or pages from another PDF; combine files
-- [ ] Extract or split pages into a new file
+- [x] Reorder by dragging thumbnails; delete, duplicate, rotate (Pages tab, thumbnail menu; undoable)
+- [x] Insert a blank page, or pages from another PDF; combine files
+- [x] Extract or split pages into a new file
 - [ ] Page size, crop margins, scale content to a new size
 
 **C. Document-wide**
