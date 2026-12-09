@@ -47,8 +47,60 @@ public sealed partial class DocumentSession
         var after = new PagesState(source, read, comments, [.. read.Fields], [.. comments.Comments], [], [], []);
         _retired.AddRange(new[] { before.Source, source }.Except(_retired));
         await RestoreAsync(after);
+
+        // PDFium moves every comment's box with scaled content; a line's ends and a text box's
+        // lettering are PDFinium's own, so they are scaled here and the comments written again.
+        _restoring = true;
+        bool scaled;
+        try
+        {
+            scaled = steps is [PageStep.Resize { Scale: true } resize] && ScaleComments(before.Source, resize);
+        }
+        finally
+        {
+            _restoring = false;
+        }
+
+        if (scaled)
+        {
+            var rebuilt = await Task.Run(Build);
+            source = await Task.Run(() => PdfSource.Open(rebuilt));
+            read = await Task.Run(() => FormReader.Read(source));
+            comments = await Task.Run(() => CommentReader.Read(source));
+            after = new PagesState(source, read, comments, [.. read.Fields], [.. comments.Comments], [], [], []);
+            _retired.Add(source);
+            await RestoreAsync(after);
+        }
         _pagesChanged = true;
         Undo.Push(new UndoStep(description, () => _ = RestoreAsync(before), () => _ = RestoreAsync(after)));
+    }
+
+    /// <summary>Scales lines' ends and text boxes' lettering on the resized pages; true if any changed.</summary>
+    private bool ScaleComments(PdfSource was, PageStep.Resize resize)
+    {
+        var changed = false;
+        foreach (var page in resize.Pages.Where(p => p >= 0 && p < was.Pages.Count))
+        {
+            var g = was.Pages[page].Geometry;
+            var m = resize.MatrixFor(g.CropBox, g.Rotate / 90);
+            foreach (var c in Comments.Where(c => c.PageIndex == page))
+            {
+                if (c.Kind is CommentKind.Line or CommentKind.Arrow)
+                {
+                    var (x1, y1) = m.Apply(c.Ends.Left, c.Ends.Bottom);
+                    var (x2, y2) = m.Apply(c.Ends.Right, c.Ends.Top);
+                    c.Ends = new PdfRect(x1, y1, x2, y2);
+                    changed = true;
+                }
+                else if (c.Kind == CommentKind.TextBox)
+                {
+                    c.FontSize *= Math.Sqrt(Math.Abs(m.A * m.D - m.B * m.C));
+                    changed = true;
+                }
+            }
+        }
+
+        return changed;
     }
 
     /// <summary>A new file holding copies of <paramref name="pages"/>, as this document would be saved now.</summary>

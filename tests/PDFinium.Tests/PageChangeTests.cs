@@ -118,4 +118,55 @@ public class PageChangeTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public async Task Pages_resize_with_or_without_their_content_and_crop()
+    {
+        var path = Temp(SamplePdf.Create([0, 0, 90]));
+        try
+        {
+            await using var doc = await DocumentSession.OpenAsync(path);
+            var line = new Comment { Kind = CommentKind.Line, PageIndex = 0, Rect = new PdfRect(100, 100, 200, 200), Ends = new PdfRect(100, 100, 200, 200) };
+            doc.Comments.Add(line);
+
+            // A4, scaled: the words and the line move with the content.
+            await doc.ChangePagesAsync("Page size", [new PageStep.Resize([0], 595, 842, Scale: true)]);
+            var g = doc.Pages[0].Geometry;
+            Assert.Equal((595, 842), (Math.Round(g.Width), Math.Round(g.Height)));
+            var k = Math.Min(595 / 612.0, 842 / 792.0);
+            var words = (await doc.TextLinesAsync(0)).Single();
+            Assert.Equal((Math.Round(72 * k), Math.Round(700 * k + (842 - 792 * k) / 2)), (Math.Round(words.X), Math.Round(words.Y)));
+            Assert.Equal(24 * k, words.Size, 0.1);
+            var ends = Assert.Single(doc.Comments).Ends;
+            Assert.Equal(Math.Round(100 * k), Math.Round(ends.Left));
+            Assert.Equal(Math.Round(200 * k + (842 - 792 * k) / 2), Math.Round(ends.Top));
+            Assert.Single(doc.Comments);
+
+            // Not scaled: bigger paper round content that stays where it is.
+            await doc.ChangePagesAsync("Page size", [new PageStep.Resize([1], 792, 1224, Scale: false)]);
+            g = doc.Pages[1].Geometry;
+            Assert.Equal((792, 1224), (Math.Round(g.Width), Math.Round(g.Height)));
+            words = (await doc.TextLinesAsync(1)).Single();
+            Assert.Equal((72, 700, 24), (Math.Round(words.X), Math.Round(words.Y), Math.Round(words.Size)));
+
+            // A turned page: the size is as it is shown, and so are the margins.
+            await doc.ChangePagesAsync("Page size", [new PageStep.Resize([2], 842, 595, Scale: true)]);
+            Assert.Equal((842, 595), (Math.Round(doc.Pages[2].Geometry.Width), Math.Round(doc.Pages[2].Geometry.Height)));
+            await doc.ChangePagesAsync("Crop", [new PageStep.CropMargins([2], 10, 20, 30, 40)]);
+            Assert.Equal((802, 535), (Math.Round(doc.Pages[2].Geometry.Width), Math.Round(doc.Pages[2].Geometry.Height)));
+
+            await Assert.ThrowsAsync<PdfiumException>(() => doc.ChangePagesAsync("Crop", [new PageStep.CropMargins([0], 300, 0, 300, 0)]));
+
+            doc.Undo.Undo();
+            doc.Undo.Undo();
+            doc.Undo.Undo();
+            doc.Undo.Undo();
+            Assert.Equal((612, 792), (doc.Pages[0].Geometry.Width, doc.Pages[0].Geometry.Height));
+            Assert.Equal(new PdfRect(100, 100, 200, 200), Assert.Single(doc.Comments).Ends);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

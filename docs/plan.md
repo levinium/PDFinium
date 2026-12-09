@@ -168,7 +168,7 @@ each lands:
 - [x] Reorder by dragging thumbnails; delete, duplicate, rotate (Pages tab, thumbnail menu; undoable)
 - [x] Insert a blank page, or pages from another PDF; combine files
 - [x] Extract or split pages into a new file
-- [ ] Page size, crop margins, scale content to a new size
+- [x] Page size, crop margins, scale content to a new size (comments and fields move with scaled content)
 
 **C. Document-wide**
 - [ ] Bookmarks (outline) and links

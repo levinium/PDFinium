@@ -4,6 +4,12 @@ using PDFinium.Pdfium;
 
 namespace PDFinium.App.ViewModels;
 
+/// <summary>A new paper size in points, as the page is shown; whether the content is scaled to it.</summary>
+public sealed record PageSizeChoice(double Width, double Height, bool Scale);
+
+/// <summary>How many points to hide at each edge, as the page is shown.</summary>
+public sealed record CropChoice(double Left, double Top, double Right, double Bottom);
+
 /// <summary>Changing the pages themselves: the Pages tab and the page thumbnails.</summary>
 public sealed partial class DocumentViewModel
 {
@@ -174,6 +180,15 @@ public sealed partial class DocumentViewModel
 
         return ChangePagesAsync(pages.Count == 1 ? "Move page" : "Move pages", [new PageStep.Move(pages, to)], moved);
     }
+
+    /// <summary>The size the Page Size question starts from: the first target page as it is shown.</summary>
+    public (double Width, double Height) TargetSize => Session.Pages[TargetPages[0]].Geometry is var g ? (g.Width, g.Height) : (612, 792);
+
+    public Task ResizePagesAsync(PageSizeChoice size) =>
+        ChangePagesAsync("Change page size", [new PageStep.Resize(TargetPages, size.Width, size.Height, size.Scale)], TargetPages);
+
+    public Task CropPagesAsync(CropChoice crop) =>
+        ChangePagesAsync("Crop pages", [new PageStep.CropMargins(TargetPages, crop.Left, crop.Top, crop.Right, crop.Bottom)], TargetPages);
 
     /// <summary>Pages of other files, put after the target pages.</summary>
     public Task InsertFilesAsync(IReadOnlyList<(byte[] Bytes, int Pages)> files)

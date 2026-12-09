@@ -243,6 +243,11 @@ public partial class MainWindow
         return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
     }
 
+    public Task<PageSizeChoice?> AskPageSizeAsync(double width, double height, string pages) =>
+        Views.PageSizeDialogs.AskPageSizeAsync(this, width, height, pages);
+
+    public Task<CropChoice?> AskCropAsync(string pages) => Views.PageSizeDialogs.AskCropAsync(this, pages);
+
     public async Task<string?> PickFolderAsync(string title)
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });

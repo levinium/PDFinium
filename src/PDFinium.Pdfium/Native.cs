@@ -339,6 +339,36 @@ internal static partial class Native
 
     public const uint FPDF_NO_INCREMENTAL = 2;
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RectF
+    {
+        public float Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct QuadPoints
+    {
+        public float X1, Y1, X2, Y2, X3, Y3, X4, Y4;
+    }
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPage_TransFormWithClip(nint page, in Matrix matrix, in RectF clip);
+
+    [LibraryImport(Lib)]
+    public static partial void FPDFPage_TransformAnnots(nint page, double a, double b, double c, double d, double e, double f);
+
+    [LibraryImport(Lib)]
+    public static partial nuint FPDFAnnot_CountAttachmentPoints(nint annot);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFAnnot_GetAttachmentPoints(nint annot, nuint index, out QuadPoints points);
+
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFAnnot_SetAttachmentPoints(nint annot, nuint index, in QuadPoints points);
+
     [LibraryImport(Lib)]
     public static partial nint FPDF_CreateNewDocument();
 

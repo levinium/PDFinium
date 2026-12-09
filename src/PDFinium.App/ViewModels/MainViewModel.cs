@@ -34,6 +34,10 @@ public interface IShell
 
     Task<string?> PickFolderAsync(string title);
 
+    Task<PageSizeChoice?> AskPageSizeAsync(double width, double height, string pages);
+
+    Task<CropChoice?> AskCropAsync(string pages);
+
     Task<SaveChoice> AskSaveChangesAsync(string documentName);
 
     Task<string?> AskPasswordAsync(string fileName);
@@ -515,6 +519,26 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or PdfiumException)
         {
             await _shell.ShowMessageAsync("Can't save the pages", e.Message);
+        }
+    }
+
+    /// <summary>A new paper size for the picked pages, scaling their content or not.</summary>
+    [RelayCommand]
+    private async Task ResizePages()
+    {
+        if (Current is { IsChangingPages: false } doc && await _shell.AskPageSizeAsync(doc.TargetSize.Width, doc.TargetSize.Height, doc.PagesSummary) is { } size)
+        {
+            await RunPageChangeAsync(() => doc.ResizePagesAsync(size));
+        }
+    }
+
+    /// <summary>Hides the edges of the picked pages.</summary>
+    [RelayCommand]
+    private async Task CropPages()
+    {
+        if (Current is { IsChangingPages: false } doc && await _shell.AskCropAsync(doc.PagesSummary) is { } crop)
+        {
+            await RunPageChangeAsync(() => doc.CropPagesAsync(crop));
         }
     }
 

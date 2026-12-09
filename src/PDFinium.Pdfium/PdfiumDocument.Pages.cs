@@ -24,6 +24,45 @@ public abstract record PageStep
 
     /// <summary>New page boxes: the paper (media box) and the part shown (crop box); null leaves one as it is.</summary>
     public sealed record Boxes(IReadOnlyList<int> Pages, PdfRect? Media, PdfRect? Crop) : PageStep;
+
+    /// <summary>
+    /// A new paper size in points, as the page is shown (after its turn). With <see cref="Scale"/>
+    /// the content and comments are made larger or smaller to fit, centred; without, they keep
+    /// their size and the new paper is centred on them.
+    /// </summary>
+    public sealed record Resize(IReadOnlyList<int> Pages, double Width, double Height, bool Scale) : PageStep
+    {
+        /// <summary>How a page's content is moved and scaled onto the new paper (identity when not scaling).</summary>
+        public ObjectMatrix MatrixFor(PdfRect crop, int quarterTurns)
+        {
+            if (!Scale)
+            {
+                return ObjectMatrix.Identity;
+            }
+
+            var (w, h) = quarterTurns % 2 == 1 ? (Height, Width) : (Width, Height);
+            var k = Math.Min(w / crop.Width, h / crop.Height);
+            return ObjectMatrix.Translate(-crop.Left, -crop.Bottom)
+                .Then(ObjectMatrix.Scale(k, k))
+                .Then(ObjectMatrix.Translate((w - crop.Width * k) / 2, (h - crop.Height * k) / 2));
+        }
+
+        /// <summary>The new paper, in the page's own (unturned) space.</summary>
+        public PdfRect PaperFor(PdfRect crop, int quarterTurns)
+        {
+            var (w, h) = quarterTurns % 2 == 1 ? (Height, Width) : (Width, Height);
+            if (Scale)
+            {
+                return new PdfRect(0, 0, w, h);
+            }
+
+            var (cx, cy) = ((crop.Left + crop.Right) / 2, (crop.Bottom + crop.Top) / 2);
+            return new PdfRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2);
+        }
+    }
+
+    /// <summary>Hides the edges of the pages: the part shown (crop box) is made smaller by these many points, as the page is shown.</summary>
+    public sealed record CropMargins(IReadOnlyList<int> Pages, double Left, double Top, double Right, double Bottom) : PageStep;
 }
 
 public sealed partial class PdfiumDocument
@@ -133,6 +172,20 @@ public sealed partial class PdfiumDocument
                 }
 
                 break;
+            case PageStep.Resize z:
+                foreach (var p in Valid(z.Pages))
+                {
+                    WithPage(doc, p, page => ResizePage(page, z));
+                }
+
+                break;
+            case PageStep.CropMargins c:
+                foreach (var p in Valid(c.Pages))
+                {
+                    WithPage(doc, p, page => CropPage(page, c));
+                }
+
+                break;
             case PageStep.Boxes x:
                 foreach (var p in Valid(x.Pages))
                 {
@@ -157,6 +210,114 @@ public sealed partial class PdfiumDocument
 
                 break;
         }
+    }
+
+    private static void WithPage(nint doc, int index, Action<nint> act)
+    {
+        var page = Native.FPDF_LoadPage(doc, index);
+        if (page == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            act(page);
+        }
+        finally
+        {
+            Native.FPDF_ClosePage(page);
+        }
+    }
+
+    /// <summary>The part of the page shown: its crop box, else its paper.</summary>
+    private static PdfRect Shown(nint page)
+    {
+        if (Native.FPDFPage_GetCropBox(page, out var l, out var b, out var r, out var t) != 0 && r > l && t > b)
+        {
+            return new PdfRect(l, b, r, t);
+        }
+
+        return Native.FPDFPage_GetMediaBox(page, out l, out b, out r, out t) != 0 && r > l && t > b
+            ? new PdfRect(l, b, r, t)
+            : new PdfRect(0, 0, 612, 792);
+    }
+
+    private static void SetBoxes(nint page, PdfRect paper, PdfRect shown)
+    {
+        Native.FPDFPage_SetMediaBox(page, (float)paper.Left, (float)paper.Bottom, (float)paper.Right, (float)paper.Top);
+        Native.FPDFPage_SetCropBox(page, (float)shown.Left, (float)shown.Bottom, (float)shown.Right, (float)shown.Top);
+    }
+
+    private static void ResizePage(nint page, PageStep.Resize z)
+    {
+        var crop = Shown(page);
+        var turns = Native.FPDFPage_GetRotation(page);
+        var paper = z.PaperFor(crop, turns);
+        var m = z.MatrixFor(crop, turns);
+        if (!m.IsIdentity)
+        {
+            var matrix = new Native.Matrix { A = (float)m.A, B = (float)m.B, C = (float)m.C, D = (float)m.D, E = (float)m.E, F = (float)m.F };
+            var clip = new Native.RectF { Left = (float)paper.Left, Top = (float)paper.Top, Right = (float)paper.Right, Bottom = (float)paper.Bottom };
+            Native.FPDFPage_TransFormWithClip(page, matrix, clip);
+
+            // Comments and fields keep their places on the content: their boxes, and the marked
+            // text's corners, are moved with it. Their appearances are drawn to fit their boxes.
+            Native.FPDFPage_TransformAnnots(page, m.A, m.B, m.C, m.D, m.E, m.F);
+            for (var i = 0; i < Native.FPDFPage_GetAnnotCount(page); i++)
+            {
+                var annot = Native.FPDFPage_GetAnnot(page, i);
+                if (annot == 0)
+                {
+                    continue;
+                }
+
+                var quads = Native.FPDFAnnot_CountAttachmentPoints(annot);
+                for (nuint q = 0; q < quads; q++)
+                {
+                    if (Native.FPDFAnnot_GetAttachmentPoints(annot, q, out var pts) != 0)
+                    {
+                        var (x1, y1) = m.Apply(pts.X1, pts.Y1);
+                        var (x2, y2) = m.Apply(pts.X2, pts.Y2);
+                        var (x3, y3) = m.Apply(pts.X3, pts.Y3);
+                        var (x4, y4) = m.Apply(pts.X4, pts.Y4);
+                        var moved = new Native.QuadPoints
+                        {
+                            X1 = (float)x1, Y1 = (float)y1, X2 = (float)x2, Y2 = (float)y2,
+                            X3 = (float)x3, Y3 = (float)y3, X4 = (float)x4, Y4 = (float)y4,
+                        };
+                        Native.FPDFAnnot_SetAttachmentPoints(annot, q, moved);
+                    }
+                }
+
+                Native.FPDFPage_CloseAnnot(annot);
+            }
+        }
+
+        SetBoxes(page, paper, paper);
+    }
+
+    private static void CropPage(nint page, PageStep.CropMargins c)
+    {
+        var shown = Shown(page);
+        Native.FPDFPage_GetMediaBox(page, out var ml, out var mb, out var mr, out var mt);
+        var paper = mr > ml && mt > mb ? new PdfRect(ml, mb, mr, mt) : shown;
+
+        // The margins are as the page is shown: turn them into the page's own sides.
+        var (left, top, right, bottom) = (Native.FPDFPage_GetRotation(page) % 4) switch
+        {
+            1 => (c.Bottom, c.Left, c.Top, c.Right),
+            2 => (c.Right, c.Bottom, c.Left, c.Top),
+            3 => (c.Top, c.Right, c.Bottom, c.Left),
+            _ => (c.Left, c.Top, c.Right, c.Bottom),
+        };
+        var cropped = new PdfRect(shown.Left + left, shown.Bottom + bottom, shown.Right - right, shown.Top - top);
+        if (cropped.Width < 18 || cropped.Height < 18)
+        {
+            throw new PdfiumException(PdfiumError.Unknown, "Those margins leave too little of the page.");
+        }
+
+        SetBoxes(page, paper, cropped);
     }
 
     private static void Import(nint doc, nint from, IReadOnlyList<int>? pages, int at)

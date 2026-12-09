@@ -1075,6 +1075,33 @@ WaitPages();
 Check(PageWords().SequenceEqual(["Page two", "First", "First", ""]), $"undo puts them back ({string.Join(", ", PageWords())})");
 Click(ThumbPoint(0));
 Check(!doc.MovePagesUpCommand.CanExecute(null) && doc.MovePagesDownCommand.CanExecute(null), "Move Up can't act on the first page; Move Down can");
+
+// Page Size: the question fills in the page's size; A4 with scaling makes the page A4.
+Click(ThumbPoint(2));
+var sizing = model.ResizePagesCommand.ExecuteAsync(null);
+Pump(600);
+var sizeDialog = window.OwnedWindows.LastOrDefault();
+var sizeBoxes = sizeDialog?.GetVisualDescendants().OfType<NumericUpDown>().ToList() ?? [];
+Check(sizeBoxes.Count == 2 && sizeBoxes[0].Value == 8.5m && sizeBoxes[1].Value == 11m, $"Page Size starts from the page's size ({string.Join(" x ", sizeBoxes.Select(b => b.Value))})");
+var paperBox = sizeDialog?.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault();
+if (sizeDialog != null && paperBox != null)
+{
+    Check(paperBox.SelectedIndex == 0, "Letter is picked for a Letter page");
+    paperBox.SelectedIndex = 4;
+    Pump();
+    var sizeFrame = sizeDialog.CaptureRenderedFrame();
+#pragma warning disable CS0618
+    sizeFrame?.Save(Path.Combine(output, "22-page-size.png"));
+#pragma warning restore CS0618
+    var apply = sizeDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault);
+    apply.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(sizing);
+WaitPages();
+var a4 = doc.Session.Pages[2].Geometry;
+Check(Math.Abs(a4.Width - 595.3) < 1 && Math.Abs(a4.Height - 841.9) < 1, $"Apply makes the page A4 ({a4.Width:0.#} x {a4.Height:0.#})");
+
 WaitTask(model.SaveCommand.ExecuteAsync(null));
 var pagesSaved = Wait(PDFinium.Core.DocumentSession.OpenAsync(pagesPath));
 Check(pagesSaved.Pages.Count == 4 && pagesSaved.Pages[1].Geometry.Rotate == 90, "the changed pages are saved");
