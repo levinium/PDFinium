@@ -97,6 +97,16 @@
                     <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
                     <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
                   </StackPanel>
+                  <!-- A picked picture, shape or text box: in front of or behind the others. -->
+                  <StackPanel IsVisible="{Binding ShowsOrder}" Margin="0,8,0,0">
+                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Subtle}" Text="Order" Margin="0,0,0,4" />
+                    <UniformGrid Classes="buttons" Columns="2">
+                      <Button Command="{Binding BringForwardCommand}" ToolTip.Tip="In front of the next comment it overlaps (Ctrl+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionForward" /><TextBlock Text="Forward" /></StackPanel></Button>
+                      <Button Command="{Binding BringToFrontCommand}" ToolTip.Tip="In front of every comment on the page (Ctrl+Shift+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToFront" /><TextBlock Text="To Front" /></StackPanel></Button>
+                      <Button Command="{Binding SendBackwardCommand}" ToolTip.Tip="Behind the next comment it overlaps (Ctrl+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionBackward" /><TextBlock Text="Backward" /></StackPanel></Button>
+                      <Button Command="{Binding SendToBackCommand}" ToolTip.Tip="Behind every comment on the page (Ctrl+Shift+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToBack" /><TextBlock Text="To Back" /></StackPanel></Button>
+                    </UniformGrid>
+                  </StackPanel>
 
                   <!-- Replies. -->
                   <ItemsControl ItemsSource="{Binding Replies}" Margin="12,4,0,0">

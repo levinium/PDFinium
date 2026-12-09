@@ -259,6 +259,10 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
                     () => { for (var i = 0; i < removed.Count; i++) Comments.Insert(Math.Min(from + i, Comments.Count), removed[i]); },
                     () => { foreach (var c in removed) Comments.Remove(c); }));
                 break;
+            case NotifyCollectionChangedAction.Move:
+                var (was, now) = (e.OldStartingIndex, e.NewStartingIndex);
+                Undo.Push(new UndoStep("Arrange", () => Comments.Move(now, was), () => Comments.Move(was, now)));
+                break;
         }
     }
 

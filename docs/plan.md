@@ -159,7 +159,7 @@ each lands:
 - [x] Add new text, pictures and shapes as page content (not comments)
 - [x] Bold and italic text wraps at its true width (AFM widths for every standard font, checked against PDFium)
 - [x] Arrange: bring to front, bring forward, send backward, send to back (page content)
-- [ ] Arrange comments (text boxes, shapes, pictures) in front of or behind each other
+- [x] Arrange comments (text boxes, shapes, pictures) in front of or behind each other
 - [x] Shapes (added and the file's own): a "no fill" choice, solid, dashed or dotted lines
 - [ ] Rotated text and text inside nested content (Form XObjects)
 

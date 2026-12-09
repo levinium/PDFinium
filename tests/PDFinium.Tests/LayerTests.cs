@@ -111,4 +111,47 @@ public class LayerTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public async Task Comments_keep_the_order_they_are_arranged_in()
+    {
+        var path = Pdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                doc.Comments.Add(new Comment { Kind = CommentKind.Rectangle, Rect = new PdfRect(100, 100, 300, 300), Color = 0x1565C0, Text = "A" });
+                doc.Comments.Add(new Comment { Kind = CommentKind.Ellipse, Rect = new PdfRect(200, 200, 400, 400), Color = 0xC62828, Text = "B" });
+                doc.Comments.Add(new Comment { Kind = CommentKind.Rectangle, Rect = new PdfRect(500, 500, 550, 550), Color = 0x2E7D32, Text = "C" });
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                string Order() => string.Concat(doc.Comments.Where(DocumentSession.IsLayered).Select(c => c.Text));
+                Assert.Equal("ABC", Order());
+                var a = doc.Comments.Single(c => c.Text == "A");
+                Assert.False(doc.CanArrange(a, Arrange.Back));
+
+                // Forward steps past the next one it overlaps: B, not the far-off C.
+                doc.ArrangeComment(a, Arrange.Forward);
+                Assert.Equal("BAC", Order());
+                doc.Undo.Undo();
+                Assert.Equal("ABC", Order());
+                doc.ArrangeComment(a, Arrange.Front);
+                Assert.Equal("BCA", Order());
+                Assert.False(doc.CanArrange(a, Arrange.Front));
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                Assert.Equal("BCA", string.Concat(doc.Comments.Where(DocumentSession.IsLayered).Select(c => c.Text)));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

@@ -104,7 +104,45 @@ public sealed partial class CommentThread : ObservableObject
     [ObservableProperty]
     public partial string ReplyDraft { get; set; } = "";
 
-    internal void RefreshSelection() => OnPropertyChanged(nameof(IsSelected));
+    internal void RefreshSelection()
+    {
+        OnPropertyChanged(nameof(IsSelected));
+        OnPropertyChanged(nameof(ShowsOrder));
+    }
+
+    /// <summary>A picked picture, shape or text box: it can go in front of or behind the others.</summary>
+    public bool ShowsOrder => IsSelected && PDFinium.Core.DocumentSession.IsLayered(Note);
+
+    /// <summary>The comments' order changed: which ways it can still go.</summary>
+    internal void RefreshOrder()
+    {
+        BringForwardCommand.NotifyCanExecuteChanged();
+        BringToFrontCommand.NotifyCanExecuteChanged();
+        SendBackwardCommand.NotifyCanExecuteChanged();
+        SendToBackCommand.NotifyCanExecuteChanged();
+    }
+
+    private bool Can(PDFinium.Core.Text.Arrange step) => _owner.Session.CanArrange(Note, step);
+
+    [RelayCommand(CanExecute = nameof(CanBringForward))]
+    private void BringForward() => _owner.Session.ArrangeComment(Note, PDFinium.Core.Text.Arrange.Forward);
+
+    private bool CanBringForward() => Can(PDFinium.Core.Text.Arrange.Forward);
+
+    [RelayCommand(CanExecute = nameof(CanBringToFront))]
+    private void BringToFront() => _owner.Session.ArrangeComment(Note, PDFinium.Core.Text.Arrange.Front);
+
+    private bool CanBringToFront() => Can(PDFinium.Core.Text.Arrange.Front);
+
+    [RelayCommand(CanExecute = nameof(CanSendBackward))]
+    private void SendBackward() => _owner.Session.ArrangeComment(Note, PDFinium.Core.Text.Arrange.Backward);
+
+    private bool CanSendBackward() => Can(PDFinium.Core.Text.Arrange.Backward);
+
+    [RelayCommand(CanExecute = nameof(CanSendToBack))]
+    private void SendToBack() => _owner.Session.ArrangeComment(Note, PDFinium.Core.Text.Arrange.Back);
+
+    private bool CanSendToBack() => Can(PDFinium.Core.Text.Arrange.Back);
 
     [RelayCommand]
     private void Select() => _owner.SelectComment(Note, scroll: true);
@@ -479,6 +517,7 @@ public sealed partial class DocumentViewModel
             // Keep each card (and a reply being typed) when only another note changed.
             if (existing.TryGetValue(note, out var thread) && thread.Replies.SequenceEqual(replies[note]))
             {
+                thread.RefreshOrder();
                 Threads.Add(thread);
             }
             else

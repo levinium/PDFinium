@@ -310,6 +310,48 @@ public sealed partial class DocumentSession
         Edit(item, e => e with { Bounds = bounds }, resized ? "Resize" : "Move");
     }
 
+    /// <summary>Comments drawn one over another in their order: pictures, shapes and text boxes.</summary>
+    public static bool IsLayered(Comment c) => !c.IsReply && (c.IsImage || c.IsShape || c.IsTextBox);
+
+    /// <summary>Whether a picture, shape or text box comment can go further in front or behind.</summary>
+    public bool CanArrange(Comment c, Arrange step) => ArrangedIndex(c, step) != null;
+
+    /// <summary>
+    /// Moves a picture, shape or text box comment in front of or behind the others on its page,
+    /// as <see cref="ArrangeAsync"/> does for page content. Later in the list is in front.
+    /// </summary>
+    public void ArrangeComment(Comment c, Arrange step)
+    {
+        if (ArrangedIndex(c, step) is { } to)
+        {
+            Comments.Move(Comments.IndexOf(c), to);
+        }
+    }
+
+    private int? ArrangedIndex(Comment c, Arrange step)
+    {
+        var from = Comments.IndexOf(c);
+        if (from < 0 || !IsLayered(c))
+        {
+            return null;
+        }
+
+        var others = Comments.Select((o, i) => (Comment: o, Index: i))
+            .Where(x => x.Index != from && x.Comment.PageIndex == c.PageIndex && IsLayered(x.Comment)).ToList();
+        var r = c.Rect;
+        bool Overlaps(Comment o) => o.Rect.Left < r.Right && o.Rect.Right > r.Left && o.Rect.Bottom < r.Top && o.Rect.Top > r.Bottom;
+        var above = others.Where(x => x.Index > from).ToList();
+        var below = others.Where(x => x.Index < from).ToList();
+        return step switch
+        {
+            Arrange.Front when above.Count > 0 => above[^1].Index,
+            Arrange.Forward when above.Count > 0 => (above.FirstOrDefault(x => Overlaps(x.Comment)) is { Comment: not null } over ? over : above[0]).Index,
+            Arrange.Backward when below.Count > 0 => (below.LastOrDefault(x => Overlaps(x.Comment)) is { Comment: not null } under ? under : below[^1]).Index,
+            Arrange.Back when below.Count > 0 => below[0].Index,
+            _ => null,
+        };
+    }
+
     /// <summary>Added items start in front of the file's own content, in the order they were added.</summary>
     private const double AddedLayers = 1e6;
 

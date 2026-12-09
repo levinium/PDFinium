@@ -599,6 +599,31 @@ DragTo(PagePoint(66, 346), PagePoint(112, 370));
 Check(doc.Session.Comments.Any(c => c.Kind == CommentKind.Whiteout), "Whiteout draws a white box");
 Shot("16-shapes");
 
+// Comment layering: an ellipse drawn over the box is in front; Cmd/Ctrl+Shift+[ sends it behind,
+// and then a click where their outlines cross picks the box. Shapes are picked by their outline.
+doc.SetToolCommand.Execute(EditorTool.Ellipse);
+DragTo(PagePoint(200, 215), PagePoint(330, 275));
+var overBox = doc.Session.Comments.LastOrDefault(c => c.Kind == CommentKind.Ellipse);
+doc.SelectComment(null);
+Click(PagePoint(211.4, 262)); // Where the ellipse crosses the box's bottom edge.
+Check(overBox != null && ReferenceEquals(doc.SelectedComment, overBox), "a click where two shapes overlap picks the one in front");
+var overThread = doc.Threads.FirstOrDefault(t => t.Note == overBox);
+Check(overThread is { ShowsOrder: true } && overThread.SendToBackCommand.CanExecute(null) && !overThread.BringToFrontCommand.CanExecute(null),
+    "its card offers Order: it can go back, not further forward");
+canvas.Focus();
+window.KeyPress(Key.OemOpenBrackets, cmd | RawInputModifiers.Shift, PhysicalKey.BracketLeft, null);
+Pump(300);
+Check(overBox != null && drawnBox != null && doc.Session.Comments.IndexOf(overBox) < doc.Session.Comments.IndexOf(drawnBox),
+    "Ctrl+Shift+[ (Cmd on a Mac) sends it behind the box");
+Shot("16a-comment-order");
+doc.SelectComment(null);
+Click(PagePoint(211.4, 262)); // Where the ellipse crosses the box's bottom edge.
+Check(ReferenceEquals(doc.SelectedComment, drawnBox), "then a click there picks the box");
+doc.Session.Undo.Undo();
+doc.Session.Undo.Undo();
+Pump();
+Check(!doc.Session.Comments.Contains(overBox!), "undo takes the order change and the ellipse away");
+
 // Pictures: a PNG with a see-through corner goes in the middle of the page, selected; a corner
 // drag resizes it keeping its proportions.
 var picturePath = Path.Combine(work, "logo.png");

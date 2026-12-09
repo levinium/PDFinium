@@ -571,10 +571,24 @@ public sealed class PageCanvas : Control
             DrawEditableItems(context, doc, visible);
         }
 
-        DrawImages(context, doc, visible);
         DrawMarkups(context, doc, visible);
-        DrawShapes(context, doc, visible);
-        DrawTextBoxes(context, doc, visible);
+
+        // Pictures, shapes and text boxes one over another, in their order: later is in front.
+        foreach (var c in doc.Session.Comments.Where(c => DocumentSession.IsLayered(c) && visible.Contains(c.PageIndex)))
+        {
+            if (c.IsImage)
+            {
+                DrawImages(context, doc, visible, c);
+            }
+            else if (c.IsShape)
+            {
+                DrawShapes(context, doc, visible, c);
+            }
+            else
+            {
+                DrawTextBoxes(context, doc, visible, c);
+            }
+        }
         if (_drag == Drag.DrawShape)
         {
             DrawShapePreview(context, doc);
@@ -1455,10 +1469,13 @@ public sealed class PageCanvas : Control
     }
 
     /// <summary>Pictures, upright in the page's own space (so they turn with a rotated page, as in the saved file).</summary>
-    private void DrawImages(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    /// <summary>All of them, or just <paramref name="only"/>.</summary>
+    private static IEnumerable<Comment> Only(Comment? only, IEnumerable<Comment> all) => only != null ? [only] : all;
+
+    private void DrawImages(DrawingContext context, DocumentViewModel doc, List<int> visible, Comment? only = null)
     {
         var s = Scale;
-        foreach (var c in Images().Where(c => visible.Contains(c.PageIndex)))
+        foreach (var c in Only(only, Images()).Where(c => visible.Contains(c.PageIndex)))
         {
             var size = new Size((c.Rect.Right - c.Rect.Left) * s, (c.Rect.Top - c.Rect.Bottom) * s);
             using (context.PushTransform(BoxTransform(c)))
@@ -1529,9 +1546,9 @@ public sealed class PageCanvas : Control
         }
     }
 
-    private void DrawShapes(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    private void DrawShapes(DrawingContext context, DocumentViewModel doc, List<int> visible, Comment? only = null)
     {
-        foreach (var c in Shapes().Where(c => visible.Contains(c.PageIndex)))
+        foreach (var c in Only(only, Shapes()).Where(c => visible.Contains(c.PageIndex)))
         {
             using (context.PushOpacity(c.Resolved && c.Kind != CommentKind.Whiteout ? 0.5 : 1))
             {
@@ -1711,11 +1728,11 @@ public sealed class PageCanvas : Control
     private static readonly Typeface Helvetica = new(FontFamilyFor(FieldFont.Helvetica));
 
     /// <summary>Text boxes, line by line as <see cref="TextBoxLayout"/> sets them, so the screen matches the saved file.</summary>
-    private void DrawTextBoxes(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    private void DrawTextBoxes(DrawingContext context, DocumentViewModel doc, List<int> visible, Comment? only = null)
     {
         var s = Scale;
         var (ascent, _) = PDFinium.Core.Forms.FontMetrics.Vertical(FieldFont.Helvetica);
-        foreach (var c in TextBoxes().Where(c => visible.Contains(c.PageIndex) && !ReferenceEquals(c, _boxTarget)))
+        foreach (var c in Only(only, TextBoxes()).Where(c => visible.Contains(c.PageIndex) && !ReferenceEquals(c, _boxTarget)))
         {
             var bounds = TextBoxLayout.Bounds(c);
             var brush = new SolidColorBrush(Color.FromRgb((byte)(c.Color >> 16), (byte)(c.Color >> 8), (byte)c.Color));
@@ -2482,7 +2499,9 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if ((ShapeAt(p) ?? ImageAt(p)) is { } shape && !additive)
+        // Of the pictures, shapes and text boxes under the pointer, the one in front.
+        var topComment = new[] { ShapeAt(p), ImageAt(p), TextBoxAt(p) }.OfType<Comment>().MaxBy(c => doc.Session.Comments.IndexOf(c));
+        if (topComment is { IsTextBox: false } shape && !additive)
         {
             doc.SelectComment(shape);
             if (e.ClickCount == 2)
@@ -2516,7 +2535,7 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (TextBoxAt(p) is { } textBox && !additive)
+        if (topComment is { IsTextBox: true } textBox && !additive)
         {
             doc.SelectComment(textBox);
             if (e.ClickCount == 2)
@@ -3358,6 +3377,14 @@ public sealed class PageCanvas : Control
             if (e.Key is Key.Delete or Key.Back)
             {
                 doc.DeleteComment(comment);
+                e.Handled = true;
+            }
+            else if (e.Key is Key.OemCloseBrackets or Key.OemOpenBrackets && e.KeyModifiers.HasFlag(PlatformKeys.Command))
+            {
+                var shifted = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+                doc.Session.ArrangeComment(comment, e.Key == Key.OemCloseBrackets
+                    ? shifted ? PDFinium.Core.Text.Arrange.Front : PDFinium.Core.Text.Arrange.Forward
+                    : shifted ? PDFinium.Core.Text.Arrange.Back : PDFinium.Core.Text.Arrange.Backward);
                 e.Handled = true;
             }
 

@@ -61,6 +61,19 @@ public static class CommentWriter
             }
         }
 
+        // A page whose pictures, shapes and text boxes were put in a new order: they leave its
+        // /Annots and go back on in their order (new ones go on after the file's own anyway).
+        var reordered = new HashSet<int>();
+        var readOrder = read.Comments.Where(c => c.ObjectNumber != null).Select((c, i) => (c.ObjectNumber!.Value, i)).ToDictionary(x => x.Value, x => x.i);
+        foreach (var onPage in comments.Where(c => DocumentSession.IsLayered(c) && c.PageIndex >= 0).GroupBy(c => c.PageIndex))
+        {
+            var order = onPage.Select(c => Existing(c) && readOrder.TryGetValue(c.ObjectNumber!.Value, out var i) ? i : int.MaxValue).ToList();
+            if (order.Zip(order.Skip(1)).Any(pair => pair.First > pair.Second))
+            {
+                reordered.Add(onPage.Key);
+            }
+        }
+
         foreach (var c in comments)
         {
             if (c.PageIndex < 0 || c.PageIndex >= source.Pages.Count || (c.InReplyTo is { } p && !refs.ContainsKey(p)))
@@ -71,6 +84,11 @@ public static class CommentWriter
             var page = source.Pages[c.PageIndex];
             var pageRef = new PdfRef(page.Reference.ObjectNumber, page.Reference.Generation);
             var reference = refs[c];
+            if (reordered.Contains(c.PageIndex) && Existing(c) && DocumentSession.IsLayered(c) && read.Records[c.ObjectNumber!.Value].PageIndex == c.PageIndex)
+            {
+                edits.Remove.Add(reference.Number);
+                edits.Append(c.PageIndex, reference);
+            }
             var values = c.Values();
             if (Existing(c))
             {
