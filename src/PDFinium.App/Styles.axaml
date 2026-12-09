@@ -1,4 +1,5 @@
 <Styles xmlns="https://github.com/avaloniaui"
+        xmlns:c="using:PDFinium.App.Controls"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <!-- Ribbon buttons: flat until pointed at, like Office. "big" stacks the icon over the label;
@@ -42,6 +43,15 @@
   <Style Selector=":is(Button).small TextBlock">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!-- Narrow window: ribbon buttons show icons only (RibbonBody adds "compact"). -->
+  <Style Selector="c|RibbonBody.compact :is(Button).rb:not(.text) TextBlock">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="c|RibbonBody.compact :is(Button).big">
+    <Setter Property="MinWidth" Value="38" />
+    <Setter Property="Padding" Value="6,4" />
   </Style>
 
   <!-- A ribbon group: its buttons, a caption under them, a hairline after it. -->

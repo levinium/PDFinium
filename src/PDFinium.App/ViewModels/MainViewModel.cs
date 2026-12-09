@@ -107,6 +107,9 @@ public sealed partial class MainViewModel : ObservableObject
         if (oldValue != null)
         {
             oldValue.PropertyChanged -= OnCurrentPropertyChanged;
+
+            // The last message was about the tab being left.
+            Status = "";
         }
 
         if (newValue != null)

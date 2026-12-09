@@ -382,7 +382,21 @@ Check(scroller.Offset.Y < 1, $"a new tab starts at the top ({scroller.Offset.Y:0
 Shot("08-new-blank");
 model.Current = doc;
 Pump();
+Check(model.Status == "", $"switching tabs clears the last tab's message ({model.Status})");
 Check(Math.Abs(scroller.Offset.Y - panned) < 1, $"going back to a tab restores its scroll position ({scroller.Offset.Y:0} vs {panned:0})");
+
+// A narrow window: the ribbon shows icons only, and every group still fits.
+var body = window.GetVisualDescendants().OfType<RibbonBody>().Single();
+ribbon.SelectedIndex = 2;
+window.Width = 900;
+Pump(600);
+var formsRow = body.Children.First(c => c.IsVisible);
+Check(body.Classes.Contains("compact") && formsRow.Bounds.Width <= body.Bounds.Width + 1,
+    $"narrow window: icon-only ribbon fits ({formsRow.Bounds.Width:0} in {body.Bounds.Width:0})");
+Shot("09-narrow");
+window.Width = 1400;
+Pump(600);
+Check(!body.Classes.Contains("compact"), "wide again: labels come back");
 
 Console.WriteLine(failures.Count == 0 ? "ALL PASSED" : $"{failures.Count} FAILED");
 try

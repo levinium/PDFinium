@@ -9,7 +9,7 @@
         x:Class="PDFinium.App.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="{Binding WindowTitle}"
-        Width="1280" Height="860" MinWidth="720" MinHeight="480"
+        Width="1280" Height="860" MinWidth="800" MinHeight="480"
         WindowStartupLocation="CenterScreen"
         DragDrop.AllowDrop="True">
 
@@ -34,7 +34,7 @@
             <TabStripItem Content="View" />
           </TabStrip>
         </StackPanel>
-        <Panel Grid.Row="1" Height="84">
+        <c:RibbonBody x:Name="RibbonBody" Grid.Row="1" Height="84" ClipToBounds="True">
 
             <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=0}">
               <Border Classes="group">
@@ -69,7 +69,7 @@
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="x:String">
-                          <Button Classes="rb small" MaxWidth="260" ToolTip.Tip="{Binding}"
+                          <Button Classes="rb small text" MaxWidth="260" ToolTip.Tip="{Binding}"
                                   Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenRecentCommand}" CommandParameter="{Binding}">
                             <TextBlock Text="{Binding Converter={x:Static v:Labels.FileName}}" TextTrimming="CharacterEllipsis" />
                           </Button>
@@ -338,7 +338,7 @@
                 </DockPanel>
               </Border>
             </StackPanel>
-        </Panel>
+        </c:RibbonBody>
       </Grid>
     </Border>
 
