@@ -33,6 +33,11 @@
          licence check, which an MIT app can't ship. -->
     <PackageVersion Include="PdfPig" Version="0.1.16" />
 
+    <!-- Scaling pictures down and writing them as JPEG when a file is made smaller: MIT
+         (SkiaSharp) and BSD-3 (Skia). The version Avalonia.Skia already brings; keep them equal. -->
+    <PackageVersion Include="SkiaSharp" Version="3.119.4" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
+
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />

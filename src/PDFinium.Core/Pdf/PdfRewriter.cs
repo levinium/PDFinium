@@ -217,7 +217,7 @@ internal static class PdfRewriter
     /// The file written whole: every object reachable from the trailer's /Root and /Info, as it is
     /// now (or as <paramref name="overrides"/> has it), under its own number, with a plain xref table.
     /// </summary>
-    public static byte[] Write(PdfSource source, IReadOnlyDictionary<long, PdfValue> overrides, StandardSecurity? security = null)
+    public static byte[] Write(PdfSource source, IReadOnlyDictionary<long, PdfValue> overrides, StandardSecurity? security = null, Func<long, PdfValue, PdfValue>? transform = null)
     {
         var trailer = source.Trailer;
         var values = new SortedDictionary<long, (int Generation, PdfValue Value)>();
@@ -272,6 +272,11 @@ internal static class PdfRewriter
                 {
                     value = PdfNull.Instance; // An object the file points to but doesn't hold.
                 }
+            }
+
+            if (transform != null)
+            {
+                value = transform(r.Number, value);
             }
 
             values[r.Number] = (r.Generation, value);

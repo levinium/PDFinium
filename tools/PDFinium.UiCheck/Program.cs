@@ -1316,6 +1316,25 @@ Check(!doc.Session.HasProtectionChanges, "undo takes back the password");
 ribbon.SelectedIndex = 4;
 Pump();
 
+// Save Smaller: medium pictures picked to start; Cancel saves nothing.
+ribbon.SelectedIndex = 0;
+Pump();
+Shot("22k-file-tab");
+var shrinking = model.SaveSmallerCommand.ExecuteAsync(null);
+Pump(600);
+var shrinkDialog = window.OwnedWindows.LastOrDefault();
+var shrinkChoices = shrinkDialog?.GetVisualDescendants().OfType<RadioButton>().ToList() ?? [];
+Check(shrinkChoices.Count == 4 && shrinkChoices[2].IsChecked == true, "Save Smaller offers four choices, medium picked");
+if (shrinkDialog != null)
+{
+    Shot("22l-save-smaller", shrinkDialog);
+    shrinkDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsCancel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(shrinking);
+ribbon.SelectedIndex = 4;
+Pump();
+
 // Page Size: the question fills in the page's size; A4 with scaling makes the page A4.
 Click(ThumbPoint(2));
 var sizing = model.ResizePagesCommand.ExecuteAsync(null);

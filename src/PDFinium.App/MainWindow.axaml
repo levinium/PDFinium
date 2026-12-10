@@ -59,6 +59,10 @@
                     <Button Classes="rb big" Command="{Binding SaveAsCommand}" ToolTip.Tip="Save a copy under a new name (Ctrl+Shift+S)">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="SaveCopy" FontSize="24" /><TextBlock Text="Save As" /></StackPanel>
                     </Button>
+                    <Button Classes="rb big" Command="{Binding SaveSmallerCommand}" IsEnabled="{Binding HasDocument}"
+                            ToolTip.Tip="Save a smaller copy for email or the web: packed tightly, with pictures scaled to the size they are shown at">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowMinimize" FontSize="24" /><TextBlock Text="Save Smaller" /></StackPanel>
+                    </Button>
                     <Button Classes="rb big" Command="{Binding CloseCommand}" ToolTip.Tip="Close this document (Ctrl+W)">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="Dismiss" FontSize="24" /><TextBlock Text="Close" /></StackPanel>
                     </Button>

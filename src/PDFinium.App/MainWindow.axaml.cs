@@ -382,6 +382,8 @@ public partial class MainWindow : Window, IShell
             (again ? "That isn't the permissions password. " : "") + $"The owner of \"{fileName}\" limits what can be done with it. Enter its permissions password to lift the limits.",
             "Unlock");
 
+    public Task<PDFinium.Core.Pdf.ShrinkOptions?> AskShrinkAsync() => ShrinkDialog.AskAsync(this);
+
     public Task<ProtectionChoice?> AskProtectionAsync(PDFinium.Core.ProtectionStatus now, PDFinium.Core.Protection? pending) =>
         ProtectionDialog.AskAsync(this, now, pending);
 

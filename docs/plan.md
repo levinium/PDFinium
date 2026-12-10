@@ -176,7 +176,7 @@ each lands:
 - [x] Watermarks and backgrounds
 - [x] Redaction that truly removes what is underneath
 - [x] Title, author, subject, keywords; file attachments
-- [ ] Password and permissions; shrink file size
+- [x] Password and permissions; shrink file size
 - [ ] Flatten forms and comments; print; export pages as images
 - [ ] Signatures (typed, drawn, picture)
 - [ ] PDF to Word (last)

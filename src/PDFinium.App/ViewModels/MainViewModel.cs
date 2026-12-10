@@ -65,6 +65,8 @@ public interface IShell
     /// <summary>Asks for the permissions password that lifts a file's limits.</summary>
     Task<string?> AskPermissionsPasswordAsync(string fileName, bool again);
 
+    Task<PDFinium.Core.Pdf.ShrinkOptions?> AskShrinkAsync();
+
     Task<Views.ProtectionChoice?> AskProtectionAsync(PDFinium.Core.ProtectionStatus now, PDFinium.Core.Protection? pending);
 
     Task ShowMessageAsync(string title, string message);
@@ -607,6 +609,59 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The last watermark and background used, to start the next from.</summary>
     private PDFinium.Core.Watermark _lastWatermark = new();
     private PDFinium.Core.PageBackground _lastBackground = new();
+
+    /// <summary>Writes a smaller copy of the document under a new name.</summary>
+    [RelayCommand]
+    private async Task SaveSmaller()
+    {
+        if (Current is not { } doc || await _shell.AskShrinkAsync() is not { } options)
+        {
+            return;
+        }
+
+        var name = Path.GetFileNameWithoutExtension(doc.Session.DisplayName) + " (smaller).pdf";
+        if (await _shell.PickSavePathAsync(name) is not { } path)
+        {
+            return;
+        }
+
+        if (doc.Session.Path != null && string.Equals(Path.GetFullPath(path), Path.GetFullPath(doc.Session.Path), StringComparison.OrdinalIgnoreCase))
+        {
+            await _shell.ShowMessageAsync("Choose another name", "The smaller copy needs a name of its own: this document stays open on its file.");
+            return;
+        }
+
+        IsBusy = true;
+        Status = "Making a smaller copy…";
+        try
+        {
+            var report = await doc.Session.SaveSmallerCopyAsync(path, options);
+            Status = report.After < report.Before
+                ? $"Saved \"{Path.GetFileName(path)}\": {Size(report.Before)} down to {Size(report.After)} ({100 - report.After * 100 / Math.Max(1, report.Before)}% smaller"
+                  + (report.Pictures > 0 ? $", {report.Pictures} picture{(report.Pictures == 1 ? "" : "s")} made smaller)." : ").")
+                : $"Saved \"{Path.GetFileName(path)}\". It is no smaller ({Size(report.After)}): this file was already compact.";
+        }
+        catch (InvalidOperationException e)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't save a smaller copy", e.Message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't save a smaller copy", $"The file couldn't be written.\n\n{e.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private static string Size(long bytes) => bytes switch
+    {
+        < 1024 * 1024 => string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{bytes / 1024.0:0.#} KB"),
+        _ => string.Create(System.Globalization.CultureInfo.CurrentCulture, $"{bytes / (1024.0 * 1024):0.#} MB"),
+    };
 
     /// <summary>Passwords to open the file and to limit what others can do.</summary>
     [RelayCommand]
