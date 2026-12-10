@@ -39,6 +39,33 @@ public sealed partial class DocumentSession
         return Flattener.Flatten(built, forms: true, comments: false).Bytes;
     });
 
+    /// <summary>Writes the document as an editable Word file (.docx), fields filled in.</summary>
+    public async Task<Conversion.WordResult> SaveAsWordAsync(string path, IProgress<int>? progress = null, CancellationToken cancel = default)
+    {
+        if (CantExportReason is { } reason)
+        {
+            throw new InvalidOperationException(reason);
+        }
+
+        await using var output = await OpenForOutputAsync();
+        var temp = path + ".pdfinium-tmp";
+        try
+        {
+            Conversion.WordResult result;
+            await using (var file = File.Create(temp))
+            {
+                result = await Conversion.WordWriter.WriteAsync(output, file, progress, cancel);
+            }
+
+            File.Move(temp, path, overwrite: true);
+            return result;
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
     /// <summary>The file names pictures of <paramref name="pages"/> get: "Report - page 03.png".</summary>
     public static IReadOnlyList<string> ExportNames(string documentName, IReadOnlyList<int> pages, int pageCount, ImageFormat format)
     {

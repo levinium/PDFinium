@@ -371,6 +371,19 @@ public partial class MainWindow : Window, IShell
         return file?.TryGetLocalPath();
     }
 
+    public async Task<string?> PickWordSavePathAsync(string suggestedName)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Save as Word",
+            SuggestedFileName = suggestedName,
+            DefaultExtension = "docx",
+            FileTypeChoices = [new FilePickerFileType("Word document") { Patterns = ["*.docx"] }],
+            ShowOverwritePrompt = true,
+        });
+        return file?.TryGetLocalPath();
+    }
+
     public async Task<SaveChoice> AskSaveChangesAsync(string documentName)
     {
         var choice = await Dialog.ShowAsync(this, "Save changes?", $"Do you want to save the changes you made to \"{documentName}\"?", ["Save", "Don't Save", "Cancel"], cancelIndex: 2);

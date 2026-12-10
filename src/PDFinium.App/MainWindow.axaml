@@ -79,6 +79,9 @@
                     <Button Classes="rb big" Command="{Binding ExportPicturesCommand}" IsEnabled="{Binding HasDocument}" ToolTip.Tip="Save pages as PNG or JPEG pictures in a folder">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="ImageMultiple" FontSize="24" /><TextBlock Text="Save as Pictures" /></StackPanel>
                     </Button>
+                    <Button Classes="rb big" Command="{Binding SaveAsWordCommand}" IsEnabled="{Binding HasDocument}" ToolTip.Tip="Save as a Word document (.docx) whose text you can edit. The text flows, so the layout can differ from the PDF.">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentText" FontSize="24" /><TextBlock Text="To Word" /></StackPanel>
+                    </Button>
                   </StackPanel>
                 </DockPanel>
               </Border>

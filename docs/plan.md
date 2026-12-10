@@ -179,7 +179,7 @@ each lands:
 - [x] Password and permissions; shrink file size
 - [x] Flatten forms and comments; print; export pages as images
 - [x] Signatures (typed, drawn, picture)
-- [ ] PDF to Word (last)
+- [x] PDF to Word (last)
 
 ## 7. Solution structure
 

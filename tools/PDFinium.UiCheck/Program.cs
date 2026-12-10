@@ -1384,6 +1384,19 @@ if (exportDialog != null)
 WaitTask(exporting);
 Shot("22o-file-tab-output");
 
+// To Word: the button is there, and the document converts (opened in Word separately).
+ribbon.SelectedIndex = 0;
+Pump();
+var wordButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Command == model.SaveAsWordCommand);
+Check(wordButton is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "File > Output has To Word");
+var wordFile = Path.Combine(output, "converted.docx");
+doc.Session.AddPicture(2, new PDFinium.Core.Annotations.ImageData(2, 2, [200, 40, 40, 255, 40, 200, 40, 255, 40, 40, 200, 255, 240, 240, 40, 255], null), new PdfRect(72, 300, 272, 400));
+var wordResult = Wait(doc.Session.SaveAsWordAsync(wordFile));
+doc.Session.Undo.Undo();
+Pump();
+Check(wordResult.Pages == doc.PageCount && wordResult.Pictures == 1 && new FileInfo(wordFile).Length > 1000, $"the document converts to Word ({wordResult})");
+Shot("22t-file-tab-to-word");
+
 // Sign: type a name, place it, and keep it; it comes back as a kept signature, and signs a field.
 ribbon.SelectedIndex = 1;
 Pump();

@@ -40,6 +40,8 @@ public interface IShell
 
     Task<string?> PickSavePathAsync(string suggestedName);
 
+    Task<string?> PickWordSavePathAsync(string suggestedName);
+
     /// <summary>PDFs whose pages go into the open document.</summary>
     Task<IReadOnlyList<string>> PickPdfsToInsertAsync();
 
@@ -726,6 +728,52 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Status = "";
             await _shell.ShowMessageAsync("Can't print", e.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Saves the document as an editable Word file.</summary>
+    [RelayCommand]
+    private async Task SaveAsWord()
+    {
+        if (Current is not { } doc)
+        {
+            return;
+        }
+
+        if (doc.Session.CantExportReason is { } reason)
+        {
+            await _shell.ShowMessageAsync("Can't make a Word file", reason);
+            return;
+        }
+
+        if (await _shell.PickWordSavePathAsync(Path.GetFileNameWithoutExtension(doc.Session.DisplayName) + ".docx") is not { } path)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<int>(done => Status = $"Making the Word file: page {done} of {doc.PageCount}…");
+            var result = await doc.Session.SaveAsWordAsync(path, progress);
+            Status = $"Saved \"{Path.GetFileName(path)}\".";
+            var scanned = result.Paragraphs == 0 && result.Pages > 0
+                ? " This file has no text PDFinium can read (it may be scanned), so its pages went in as pictures."
+                : "";
+            if (await _shell.ConfirmAsync("Word file saved",
+                    $"Saved \"{Path.GetFileName(path)}\". The text flows as in any Word document, so the layout can differ from the PDF.{scanned}", "Open It", "Close"))
+            {
+                _shell.OpenFile(path);
+            }
+        }
+        catch (Exception e) when (e is PdfiumException or IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't make a Word file", e.Message);
         }
         finally
         {
