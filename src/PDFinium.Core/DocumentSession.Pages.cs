@@ -180,6 +180,7 @@ public sealed partial class DocumentSession
         {
             _source = state.Source;
             _read = state.Read;
+            Pdfium.KeptWidgets = KeptWidgets(state.Source, state.Read);
             _comments = state.CommentsRead;
             Replace(Fields, state.Fields);
             Replace(Comments, state.Comments);

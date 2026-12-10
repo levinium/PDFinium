@@ -563,4 +563,8 @@ internal static partial class Native
 
     [LibraryImport(Lib)]
     public static partial void FORM_OnBeforeClosePage(nint page, nint form);
+
+    /// <summary>Draws the page's form widgets, which a plain page render leaves out.</summary>
+    [LibraryImport(Lib)]
+    public static partial void FPDF_FFLDraw(nint form, nint bitmap, nint page, int startX, int startY, int sizeX, int sizeY, int rotate, int flags);
 }

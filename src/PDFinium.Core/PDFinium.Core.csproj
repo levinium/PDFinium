@@ -5,6 +5,7 @@
     <!-- PrivateAssets none: the package copies its models next to the app, which must reach every project using Core. -->
     <PackageReference Include="RapidOcrNet" PrivateAssets="none" />
     <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
   </ItemGroup>
 

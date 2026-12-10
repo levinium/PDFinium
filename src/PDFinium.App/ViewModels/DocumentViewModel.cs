@@ -114,6 +114,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         InitWatermarks();
         InitRedaction();
         InitAttachments();
+        InitSignatures();
         InitOutput();
         Selected.CollectionChanged += (_, _) =>
         {

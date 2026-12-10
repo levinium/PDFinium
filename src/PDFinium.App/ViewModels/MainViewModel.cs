@@ -46,6 +46,8 @@ public interface IShell
 
     Task<IReadOnlyList<int>?> AskRecognizeTextAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
 
+    Task<Views.CertificateSignChoice?> AskCertificateSignAsync(IReadOnlyList<string> certificates, IReadOnlyList<string> emptyFields, int currentPage, bool hasPicture);
+
     /// <summary>PDFs whose pages go into the open document.</summary>
     Task<IReadOnlyList<string>> PickPdfsToInsertAsync();
 
@@ -766,6 +768,108 @@ public sealed partial class MainViewModel : ObservableObject
         {
             IsBusy = false;
         }
+    }
+
+    /// <summary>Signs the file with a certificate (PAdES): it shows who signed, and that the file hasn't changed since.</summary>
+    [RelayCommand]
+    private async Task SignWithCertificate()
+    {
+        if (Current is not { IsChangingPages: false } doc)
+        {
+            return;
+        }
+
+        if (doc.Session.CantSignReason is { } reason)
+        {
+            await _shell.ShowMessageAsync("Can't sign", reason);
+            return;
+        }
+
+        if (doc.IsDirty || doc.Session.Path == null)
+        {
+            if (!await _shell.ConfirmAsync("Save before signing", "Signing saves the file first, then adds the signature to its end.", "Save", "Cancel")
+                || !await SaveAsync(doc, saveAs: doc.Session.Path == null))
+            {
+                return;
+            }
+        }
+
+        var certificates = PDFinium.Core.Signatures.CertificateSigner.FromThisComputer();
+        var kept = Signatures.List().FirstOrDefault();
+        var current = Math.Clamp(doc.CurrentPage - 1, 0, Math.Max(0, doc.PageCount - 1));
+        if (await _shell.AskCertificateSignAsync([.. certificates.Select(PDFinium.Core.Signatures.CertificateSigner.Describe)],
+                doc.Session.EmptySignatureFields, current, kept != null) is not { } choice)
+        {
+            return;
+        }
+
+        System.Security.Cryptography.X509Certificates.X509Certificate2 certificate;
+        System.Security.Cryptography.X509Certificates.X509Certificate2Collection chain = [];
+        try
+        {
+            if (choice.Certificate is { } index)
+            {
+                certificate = certificates[index];
+            }
+            else
+            {
+                (certificate, chain) = PDFinium.Core.Signatures.CertificateSigner.FromFile(choice.File!, choice.Password);
+            }
+        }
+        catch (InvalidOperationException e)
+        {
+            await _shell.ShowMessageAsync("Can't use this certificate", e.Message);
+            return;
+        }
+
+        PDFinium.Core.Signatures.SignPlacement placement = choice.Where switch
+        {
+            Views.CertificateWhere.Field => new PDFinium.Core.Signatures.SignPlacement.InField(choice.Field!),
+            Views.CertificateWhere.Invisible => new PDFinium.Core.Signatures.SignPlacement.Invisible(),
+            _ => new PDFinium.Core.Signatures.SignPlacement.OnPage(current, BottomRight(doc.Session.Pages[current].Geometry.CropBox)),
+        };
+        var path = doc.Session.Path!;
+        IsBusy = true;
+        Status = "Signing…";
+        try
+        {
+            await doc.Session.SignWithCertificateAsync(new PDFinium.Core.Signatures.SignRequest(certificate, placement)
+            {
+                Reason = choice.Reason,
+                Location = choice.Location,
+                Picture = choice.Picture ? kept?.Image : null,
+                Chain = chain,
+            });
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't sign", e.Message);
+            return;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        // The signed file is a new version on disk: it opens in place of the old view.
+        await CloseAsync(doc);
+        await OpenPathAsync(path);
+        if (Current is { } signed)
+        {
+            ShowThumbnails = true;
+            signed.LeftPanel = LeftPanel.Signatures;
+        }
+
+        Status = $"Signed as {PDFinium.Core.Signatures.CertificateSigner.Owner(certificate)}. The Signatures tab shows it.";
+    }
+
+    /// <summary>A signature box, 200 by 60 points, half an inch in from the bottom right corner (smaller on small pages).</summary>
+    private static PdfRect BottomRight(PdfRect page)
+    {
+        var (w, h) = (Math.Min(200, page.Width * 0.6), Math.Min(60, page.Height * 0.2));
+        var margin = Math.Min(36, Math.Min(page.Width, page.Height) * 0.05);
+        return new PdfRect(page.Right - margin - w, page.Bottom + margin, page.Right - margin, page.Bottom + margin + h);
     }
 
     /// <summary>Makes scanned pages searchable: hidden text over the words in their pictures.</summary>

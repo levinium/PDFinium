@@ -23,7 +23,7 @@ public sealed record FillCopiesChoice(int? NameColumn, bool Flatten);
 public sealed record PrintRequest(nint Hdc, string? Printer, int Copies, IReadOnlyList<int> Pages);
 
 /// <summary>Flatten, Save as Pictures, and the print question where the system has no dialog of its own.</summary>
-public static class OutputDialogs
+public static partial class OutputDialogs
 {
     public static async Task<FlattenChoice?> AskFlattenAsync(Window owner, int fields, int comments)
     {

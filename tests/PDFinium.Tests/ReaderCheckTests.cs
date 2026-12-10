@@ -188,9 +188,22 @@ public class ReaderCheckTests
                 await doc.SaveSanitizedCopyAsync(clean, SanitizeParts.All);
             }
 
+            // 8. The commented form signed with a certificate, a visible box on page 1.
+            var signedCopy = Path.Combine(folder, "signed.pdf");
+            File.Copy(commented, signedCopy);
+            await using (var doc = await DocumentSession.OpenAsync(signedCopy))
+            {
+                using var key = System.Security.Cryptography.RSA.Create(2048);
+                var request = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=Reader Check", key,
+                    System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+                using var certificate = request.CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1));
+                await doc.SignWithCertificateAsync(new PDFinium.Core.Signatures.SignRequest(certificate,
+                    new PDFinium.Core.Signatures.SignPlacement.OnPage(0, new PdfRect(330, 40, 560, 100))) { Reason = "Reader check" });
+            }
+
             if (qpdf != null)
             {
-                foreach (var file in new[] { form, commented, flat, worked, small, clean })
+                foreach (var file in new[] { form, commented, flat, worked, small, clean, signedCopy })
                 {
                     QpdfCheck(qpdf, file);
                 }
@@ -232,6 +245,11 @@ public class ReaderCheckTests
                 string.Join(", ", fl.Annotations[0].Select(a => $"{a.Subtype} {a.Field}")));
             Assert.Contains("Grace Hopper", fl.Text[0]);
             Assert.Contains("Approved by the board", fl.Text[0]);
+
+            var sg = PdfJs(signedCopy);
+            Assert.Null(sg.Error);
+            Assert.Equal("Grace Hopper", sg.Fields["name"][0].GetString());
+            Assert.Contains(sg.Annotations[0], a => a.Subtype == "Widget" && a.Field == "Signature1");
 
             var w = PdfJs(worked);
             Assert.Null(w.Error);

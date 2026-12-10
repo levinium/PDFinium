@@ -225,6 +225,10 @@
                     <Button Classes="rb big" Command="{Binding SignCommand}" ToolTip.Tip="Sign: type, draw or pick a picture of your signature, or use one you kept. In Preview &amp; Fill, clicking a signature field does the same.">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="Signature" FontSize="24" /><TextBlock Text="Sign" /></StackPanel>
                     </Button>
+                    <Button Classes="rb big" Command="{Binding SignWithCertificateCommand}" IsEnabled="{Binding HasDocument}"
+                            ToolTip.Tip="Sign with a certificate: proves who signed and that the file hasn't changed since (PAdES)">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Certificate" FontSize="24" /><TextBlock Text="Digital Signature" /></StackPanel>
+                    </Button>
                   </StackPanel>
                 </DockPanel>
               </Border>
@@ -833,6 +837,9 @@
                 <ToggleButton x:Name="AttachmentsTab" Classes="sidetab" Content="Files" Command="{Binding Current.ShowLeftPanelCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:LeftPanel.Attachments}"
                               ToolTip.Tip="Files attached to this PDF"
                               IsChecked="{Binding Current.ShowingAttachments, Mode=OneWay, FallbackValue=False}" />
+                <ToggleButton x:Name="SignaturesTab" Classes="sidetab" Content="Signatures" Command="{Binding Current.ShowLeftPanelCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:LeftPanel.Signatures}"
+                              ToolTip.Tip="Certificate signatures in this PDF, and whether they hold"
+                              IsChecked="{Binding Current.ShowingSignatures, Mode=OneWay, FallbackValue=False}" />
               </StackPanel>
             </Border>
             <Panel>
@@ -921,6 +928,32 @@
                   </TreeDataTemplate>
                 </TreeView.ItemTemplate>
               </TreeView>
+            </Panel>
+          </DockPanel>
+          <DockPanel Width="270" IsVisible="{Binding Current.ShowingSignatures, FallbackValue=False}">
+            <StackPanel DockPanel.Dock="Top" Margin="10,10,4,4" Spacing="4">
+              <TextBlock Classes="section" Text="Signatures" />
+            </StackPanel>
+            <Panel>
+              <TextBlock Classes="hint" Margin="12,8" VerticalAlignment="Top" TextWrapping="Wrap" IsVisible="{Binding !Current.HasSignatures, FallbackValue=False}"
+                         Text="No certificate signatures. Home > Digital Signature signs this file with a certificate." />
+              <ListBox x:Name="SignatureList" ItemsSource="{Binding Current.SignatureItems, FallbackValue={x:Null}}" Background="Transparent"
+                       SelectedItem="{Binding Current.SelectedSignature, Mode=TwoWay, FallbackValue={x:Null}}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SignatureItem">
+                    <DockPanel Margin="0,2">
+                      <ic:FluentIcon DockPanel.Dock="Left" Icon="{Binding Icon}" FontSize="20" Margin="0,0,8,0" VerticalAlignment="Top" />
+                      <StackPanel Spacing="1" MaxWidth="200">
+                        <TextBlock Text="{Binding Signer}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding When}" FontSize="11" Foreground="{DynamicResource Subtle}" />
+                        <TextBlock Text="{Binding State}" FontSize="11" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Trust}" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasTrust}" />
+                        <TextBlock Text="{Binding Details}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
             </Panel>
           </DockPanel>
           <DockPanel Width="270" IsVisible="{Binding Current.ShowingAttachments, FallbackValue=False}">

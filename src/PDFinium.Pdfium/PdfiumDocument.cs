@@ -57,6 +57,12 @@ public sealed partial class PdfiumDocument : IAsyncDisposable
     private nint _buffer;
     private readonly HashSet<int> _widgetsRemoved = [];
 
+    /// <summary>
+    /// Widgets PDFium draws itself, by page and box: fields the app keeps as they are and doesn't
+    /// draw, such as signed signatures and push buttons. Every other widget the app draws.
+    /// </summary>
+    public IReadOnlyCollection<(int Page, PdfRect Rect)> KeptWidgets { get; set; } = [];
+
     private PdfiumDocument(nint doc, nint buffer, int pageCount)
     {
         _doc = doc;
@@ -135,6 +141,10 @@ public sealed partial class PdfiumDocument : IAsyncDisposable
                 bitmap = Native.FPDFBitmap_CreateEx(width, height, Native.FPDFBitmap_BGRA, handle.AddrOfPinnedObject(), stride);
                 Native.FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xFFFFFFFF);
                 Native.FPDF_RenderPageBitmap(bitmap, page, 0, 0, width, height, 0, Native.FPDF_ANNOT | Native.FPDF_LCD_TEXT);
+                if (KeptWidgets.Any(k => k.Page == pageIndex))
+                {
+                    DrawKeptWidgets(page, bitmap, width, height);
+                }
             }
             finally
             {
@@ -147,6 +157,36 @@ public sealed partial class PdfiumDocument : IAsyncDisposable
                 Native.FPDF_ClosePage(page);
             }
         }, cancel);
+
+    /// <summary>
+    /// The widgets left on the page after <see cref="RemoveDrawnByApp"/> (signed signatures, push
+    /// buttons), drawn from their appearances by PDFium's form layer.
+    /// </summary>
+    private unsafe void DrawKeptWidgets(nint page, nint bitmap, int width, int height)
+    {
+        // FPDF_FORMFILLINFO version 1 with no callbacks; generously sized and zeroed.
+        var info = (nint)NativeMemory.AllocZeroed(1024);
+        Marshal.WriteInt32(info, 1);
+        var form = Native.FPDFDOC_InitFormFillEnvironment(_doc, info);
+        try
+        {
+            if (form != 0)
+            {
+                Native.FORM_OnAfterLoadPage(page, form);
+                Native.FPDF_FFLDraw(form, bitmap, page, 0, 0, width, height, 0, Native.FPDF_ANNOT | Native.FPDF_LCD_TEXT);
+                Native.FORM_OnBeforeClosePage(page, form);
+            }
+        }
+        finally
+        {
+            if (form != 0)
+            {
+                Native.FPDFDOC_ExitFormFillEnvironment(form);
+            }
+
+            NativeMemory.Free((void*)info);
+        }
+    }
 
     /// <summary>Finds <paramref name="text"/> on a page; each hit is one or more rectangles.</summary>
     public Task<IReadOnlyList<IReadOnlyList<PdfRect>>> FindAsync(int pageIndex, string text, bool matchCase, CancellationToken cancel = default) =>
@@ -507,12 +547,43 @@ public sealed partial class PdfiumDocument : IAsyncDisposable
                 continue;
             }
 
+            if (subtype == Native.FPDF_ANNOT_WIDGET && IsKept(pageIndex, page, i))
+            {
+                continue;
+            }
+
             if (subtype is Native.FPDF_ANNOT_WIDGET or Native.FPDF_ANNOT_TEXT or Native.FPDF_ANNOT_POPUP
                 or Native.FPDF_ANNOT_HIGHLIGHT or Native.FPDF_ANNOT_UNDERLINE or Native.FPDF_ANNOT_STRIKEOUT or Native.FPDF_ANNOT_FREETEXT
                 or Native.FPDF_ANNOT_LINE or Native.FPDF_ANNOT_SQUARE or Native.FPDF_ANNOT_CIRCLE)
             {
                 Native.FPDFPage_RemoveAnnot(page, i);
             }
+        }
+    }
+
+    private bool IsKept(int pageIndex, nint page, int index)
+    {
+        if (KeptWidgets.Count == 0)
+        {
+            return false;
+        }
+
+        var annot = Native.FPDFPage_GetAnnot(page, index);
+        try
+        {
+            if (Native.FPDFAnnot_GetRect(annot, out var r) == 0)
+            {
+                return false;
+            }
+
+            var (left, right) = (Math.Min(r.Left, r.Right), Math.Max(r.Left, r.Right));
+            var (bottom, top) = (Math.Min(r.Bottom, r.Top), Math.Max(r.Bottom, r.Top));
+            return KeptWidgets.Any(k => k.Page == pageIndex && Math.Abs(k.Rect.Left - left) < 0.5 && Math.Abs(k.Rect.Right - right) < 0.5
+                && Math.Abs(k.Rect.Bottom - bottom) < 0.5 && Math.Abs(k.Rect.Top - top) < 0.5);
+        }
+        finally
+        {
+            Native.FPDFPage_CloseAnnot(annot);
         }
     }
 

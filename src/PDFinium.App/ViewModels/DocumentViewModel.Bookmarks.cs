@@ -38,6 +38,7 @@ public enum LeftPanel
     Pages,
     Bookmarks,
     Attachments,
+    Signatures,
 }
 
 /// <summary>The document's bookmarks, in the left panel.</summary>
@@ -85,6 +86,7 @@ public sealed partial class DocumentViewModel
         OnPropertyChanged(nameof(ShowingBookmarks));
         OnPropertyChanged(nameof(ShowingPages));
         OnPropertyChanged(nameof(ShowingAttachments));
+        OnPropertyChanged(nameof(ShowingSignatures));
     }
 
     [RelayCommand]

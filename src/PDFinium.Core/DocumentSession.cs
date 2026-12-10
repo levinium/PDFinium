@@ -27,6 +27,7 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
         _source = source;
         _read = read;
         Pdfium = pdfium;
+        Pdfium.KeptWidgets = KeptWidgets(source, read);
         foreach (var f in read.Fields)
         {
             f.Recorder = this;
@@ -212,6 +213,7 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
         _source = source;
         _read = read;
         _comments = comments;
+        Pdfium.KeptWidgets = KeptWidgets(source, read);
         foreach (var f in Fields)
         {
             f.OriginalName = f.Name.Trim();
@@ -251,6 +253,35 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
         {
             await ForgetContentChangesAsync(bytes);
         }
+    }
+
+    /// <summary>The widgets of fields kept as they are (signed signatures, push buttons): their pages and boxes.</summary>
+    private static List<(int Page, PdfRect Rect)> KeptWidgets(PdfSource source, FormReadResult read)
+    {
+        var kept = new HashSet<long>(Kept(read.Roots).SelectMany(n => n.Widgets).Select(w => w.ObjectNumber));
+        var found = new List<(int, PdfRect)>();
+        if (kept.Count == 0)
+        {
+            return found;
+        }
+
+        foreach (var page in source.Pages)
+        {
+            foreach (var annot in source.Get<UglyToad.PdfPig.Tokens.ArrayToken>(page.Dict, "Annots")?.Data ?? [])
+            {
+                if (annot is UglyToad.PdfPig.Tokens.IndirectReferenceToken r && kept.Contains(r.Data.ObjectNumber)
+                    && source.Resolve(r) is UglyToad.PdfPig.Tokens.DictionaryToken widget
+                    && source.Rect(source.Get<UglyToad.PdfPig.Tokens.ArrayToken>(widget, "Rect")) is { } box)
+                {
+                    found.Add((page.Index, box));
+                }
+            }
+        }
+
+        return found;
+
+        static IEnumerable<SourceFieldNode> Kept(IEnumerable<SourceFieldNode> nodes) =>
+            nodes.SelectMany(n => n.IsTerminal ? (n.Editable ? [] : [n]) : Kept(n.Children));
     }
 
     public void Record(object target, string property, object? oldValue, object? newValue, Action<object?> apply)

@@ -125,6 +125,12 @@ public sealed record PdfBool(bool Value) : PdfValue
     public override void WriteTo(Stream output) => Ascii(output, Value ? "true" : "false");
 }
 
+/// <summary>Written exactly as given: for gaps of a fixed width filled in after writing (a signature's /ByteRange and /Contents).</summary>
+public sealed record PdfRaw(string Text) : PdfValue
+{
+    public override void WriteTo(Stream output) => output.Write(System.Text.Encoding.ASCII.GetBytes(Text));
+}
+
 public sealed record PdfNull : PdfValue
 {
     public static readonly PdfNull Instance = new();

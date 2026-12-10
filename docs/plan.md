@@ -198,8 +198,8 @@ Tools Acrobat Pro has that PDFinium lacked, then things people ask Acrobat for a
 - [x] OCR: an invisible text layer over scanned pages, so they search, select and copy (Home > Find > Recognize Text). Bundled engine: RapidOcrNet running PaddleOCR's PP-OCRv5 Latin models through ONNX Runtime, about 13 MB of models plus the runtime. Each word is stretched to cover its picture; pages with text are left alone. Intel Macs, which ONNX Runtime has no build for, use Apple's Vision instead, through a small Swift helper (src/PDFinium.VisionOcr) built as a universal program on Mac builds. Hebrew left out: the only models for it add about 180 MB
 
 **G. Certificate signatures**
-- [ ] Sign with a certificate (PAdES) from the system store or a .pfx file
-- [ ] Signatures panel: who signed, and whether the file changed after signing
+- [x] Sign with a certificate (PAdES) from the system store or a .pfx file (Home > Sign > Digital Signature): ETSI.CAdES.detached CMS with SHA-256 and the signing-certificate-v2 attribute, the time in /M, in an appended update. Into an empty signature field, a box at the bottom right of the page (with the kept handwritten signature if wanted), or invisible. Password-protected files are refused
+- [x] Signatures panel (left, beside Files): who signed and when, whether the signed bytes are intact, whether anything was saved after, and whether the certificate leads to an authority this computer trusts (no online revocation check). Signed fields and push buttons are now drawn by PDFium's form layer, so they show in the view
 
 ## 7. Solution structure
 

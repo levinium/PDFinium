@@ -1467,6 +1467,55 @@ if (ocrDialog != null)
 
 WaitTask(recognizing);
 
+// Digital Signature: beside Sign; the dialog signs only once a certificate is chosen.
+var certButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Command == model.SignWithCertificateCommand);
+Check(certButton is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "Home > Sign has Digital Signature");
+var askingCert = PDFinium.App.Views.OutputDialogs.AskCertificateSignAsync(window, ["Pat Example (from Example CA, until 12/31/2027)"], ["Approval"], 0, true);
+Pump(600);
+var certDialog = window.OwnedWindows.LastOrDefault();
+if (certDialog != null)
+{
+    var certOk = certDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault);
+    Check(certOk.IsEnabled, "a certificate on this computer can sign straight away");
+    var fileRadio = certDialog.GetVisualDescendants().OfType<RadioButton>().First(r => (r.Content as string ?? "").StartsWith("A Certificate File", StringComparison.Ordinal));
+    fileRadio.IsChecked = true;
+    Pump();
+    Check(!certOk.IsEnabled, "a certificate file needs a file chosen first");
+    certDialog.GetVisualDescendants().OfType<RadioButton>().First().IsChecked = true;
+    Pump();
+    Shot("22z-digital-signature", certDialog);
+    certDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsCancel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(askingCert);
+
+// The Signatures tab on a signed file: the signature, and that it holds.
+var signedFile = Path.Combine(work, "signed.pdf");
+File.WriteAllBytes(signedFile, SampleForm());
+using (var key = System.Security.Cryptography.RSA.Create(2048))
+using (var selfMade = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=Pat Example", key,
+    System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1).CreateSelfSigned(DateTimeOffset.Now.AddDays(-1), DateTimeOffset.Now.AddDays(1)))
+{
+    var toSign = Wait(PDFinium.Core.DocumentSession.OpenAsync(signedFile));
+    WaitTask(toSign.SignWithCertificateAsync(new PDFinium.Core.Signatures.SignRequest(selfMade,
+        new PDFinium.Core.Signatures.SignPlacement.OnPage(0, new PdfRect(340, 60, 560, 120))) { Reason = "Approved" }));
+    WaitTask(toSign.DisposeAsync().AsTask());
+}
+
+var beforeSigned = model.Current;
+WaitTask(model.OpenPathAsync(signedFile));
+Pump(800);
+var signedDoc = model.Current!;
+signedDoc.LeftPanel = LeftPanel.Signatures;
+Pump(600);
+Check(signedDoc.SignatureItems.Count == 1 && signedDoc.SignatureItems[0].Check.Intact && signedDoc.SignatureItems[0].Signer == "Pat Example",
+    $"the Signatures tab lists the signature as intact ({signedDoc.SignatureItems.Count})");
+Check(window.FindControl<ToggleButton>("SignaturesTab") is { IsEffectivelyVisible: true, IsChecked: true }, "the Signatures tab is shown");
+Shot("22z2-signatures-panel");
+WaitTask(model.CloseAsync(signedDoc));
+model.Current = beforeSigned;
+Pump();
+
 // To Word: the button is there, and the document converts (opened in Word separately).
 ribbon.SelectedIndex = 0;
 Pump();
