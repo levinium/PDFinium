@@ -165,6 +165,58 @@ public static class OutputDialogs
         return result;
     }
 
+    /// <summary>Where Split starts each new file.</summary>
+    public static async Task<SplitRule?> AskSplitAsync(Window owner, string pagesText, bool hasBookmarks)
+    {
+        SplitRule? result = null;
+        var window = Frame("Split");
+        var each = new RadioButton { GroupName = "split", Content = "Every Page", IsChecked = true };
+        var count = new NumericUpDown { Value = 2, Minimum = 1, Maximum = 10000, Increment = 1, FormatString = "0", Width = 120 };
+        var every = new RadioButton
+        {
+            GroupName = "split",
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = "Every", VerticalAlignment = VerticalAlignment.Center }, count, new TextBlock { Text = "Pages", VerticalAlignment = VerticalAlignment.Center } } },
+        };
+        var bookmarks = new RadioButton { GroupName = "split", Content = "At Each Top-Level Bookmark", IsEnabled = hasBookmarks };
+        var label = new TextBox { PlaceholderText = "Invoice Number:", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var byText = new RadioButton
+        {
+            GroupName = "split",
+            Content = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new TextBlock { Text = "Where the Words After a Label Change" },
+                    new TextBlock { Text = "Type the label as the pages show it. Each file is named after the words that follow it, such as an invoice or account number; pages without the label stay with the file before them.", FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxWidth = 360 },
+                },
+            },
+        };
+        count.ValueChanged += (_, _) => every.IsChecked = true;
+        label.GotFocus += (_, _) => byText.IsChecked = true;
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.FolderOpen, "Choose Folder");
+        void Refresh() => ok.IsEnabled = byText.IsChecked != true || (label.Text ?? "").Trim().Length > 0;
+        label.TextChanged += (_, _) => Refresh();
+        byText.IsCheckedChanged += (_, _) => Refresh();
+        ok.Click += (_, _) =>
+        {
+            result = every.IsChecked == true ? new SplitRule.EveryPages((int)(count.Value ?? 1))
+                : bookmarks.IsChecked == true ? new SplitRule.AtBookmarks()
+                : byText.IsChecked == true ? new SplitRule.WhereTextChanges((label.Text ?? "").Trim())
+                : new SplitRule.EveryPages(1);
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        window.Content = Layout("Split",
+            Hint($"Saves {pagesText} as several PDFs in a folder you choose. This document stays as it is.", 1),
+            Head("Start a New File"),
+            each, every, bookmarks, byText, label,
+            Hint(hasBookmarks ? "Files already in the folder are never replaced: a file with the same name gets a number." : "This document has no bookmarks. Files already in the folder are never replaced.", 0.75),
+            ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
     public static async Task<ExportChoice?> AskExportAsync(Window owner, int pageCount, int currentPage, IReadOnlyList<int> picked)
     {
         ExportChoice? result = null;

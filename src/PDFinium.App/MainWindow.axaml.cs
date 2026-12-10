@@ -408,6 +408,8 @@ public partial class MainWindow : Window, IShell
 
     public Task<FindRedactChoice?> AskFindRedactAsync() => OutputDialogs.AskFindRedactAsync(this);
 
+    public Task<PDFinium.Core.SplitRule?> AskSplitAsync(string pagesText, bool hasBookmarks) => OutputDialogs.AskSplitAsync(this, pagesText, hasBookmarks);
+
     public Task<FillCopiesChoice?> AskFillCopiesAsync(string fileName, PDFinium.Core.Data.SheetData data, IReadOnlyDictionary<string, int> matches, IReadOnlyList<string> unmatched) =>
         OutputDialogs.AskFillCopiesAsync(this, fileName, data, matches, unmatched);
 

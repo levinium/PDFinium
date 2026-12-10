@@ -1429,6 +1429,26 @@ if (fillDialog != null)
 
 WaitTask(askingFill);
 
+// Split: Every Page to start; the label choice needs a label.
+var splitting = model.SplitPagesCommand.ExecuteAsync(null);
+Pump(600);
+var splitDialog = window.OwnedWindows.LastOrDefault();
+var splitRadios = splitDialog?.GetVisualDescendants().OfType<RadioButton>().ToList() ?? [];
+Check(splitRadios.Count == 4 && splitRadios[0].IsChecked == true, "Split offers four ways, Every Page first");
+if (splitDialog != null)
+{
+    splitRadios[3].IsChecked = true;
+    Pump();
+    var splitOk = splitDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault);
+    Check(!splitOk.IsEnabled, "Split by label waits for a label");
+    splitRadios[0].IsChecked = true;
+    Pump();
+    Shot("22x-split", splitDialog);
+    splitDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsCancel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(splitting);
+
 // To Word: the button is there, and the document converts (opened in Word separately).
 ribbon.SelectedIndex = 0;
 Pump();

@@ -192,7 +192,7 @@ Tools Acrobat Pro has that PDFinium lacked, then things people ask Acrobat for a
 
 **E. Bulk work**
 - [x] Fill from CSV or Excel: one filled PDF per row, named from a column (Forms > Bulk > Fill Copies; optional flatten)
-- [ ] Split by content: start a new file wherever matching text changes (an invoice number), named after it
+- [x] Split by content: start a new file wherever the words after a label change (an invoice number), named after them; also every N pages and at top-level bookmarks
 
 **F. Scans**
 - [ ] OCR: an invisible text layer under scanned pages, so they search, select and copy

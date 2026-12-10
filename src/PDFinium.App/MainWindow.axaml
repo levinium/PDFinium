@@ -611,7 +611,7 @@
                     <Button Classes="rb big" Command="{Binding ExtractPagesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Copy the picked pages into a new PDF and open it">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentArrowRight" FontSize="24" /><TextBlock Text="Extract" /></StackPanel>
                     </Button>
-                    <Button Classes="rb big" Command="{Binding SplitPagesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Save each page as a PDF of its own in a folder (the picked pages when several are picked)">
+                    <Button Classes="rb big" Command="{Binding SplitPagesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Save the pages as several PDFs in a folder: one per page, per so many pages, per bookmark, or wherever an invoice or account number changes (the picked pages when several are picked)">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentSplitHint" FontSize="24" /><TextBlock Text="Split" /></StackPanel>
                     </Button>
                   </StackPanel>

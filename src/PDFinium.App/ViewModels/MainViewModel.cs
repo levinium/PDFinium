@@ -77,6 +77,8 @@ public interface IShell
 
     Task<Views.FindRedactChoice?> AskFindRedactAsync();
 
+    Task<PDFinium.Core.SplitRule?> AskSplitAsync(string pagesText, bool hasBookmarks);
+
     Task<string?> PickDataFileAsync();
 
     Task<Views.FillCopiesChoice?> AskFillCopiesAsync(string fileName, PDFinium.Core.Data.SheetData data, IReadOnlyDictionary<string, int> matches, IReadOnlyList<string> unmatched);
@@ -555,30 +557,56 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Each picked page (every page when one or none is picked) as a file of its own, in a folder.</summary>
+    /// <summary>
+    /// The picked pages (every page when one or none is picked) as several files in a folder: one
+    /// per page, per so many pages, per bookmark, or per value after a label.
+    /// </summary>
     [RelayCommand]
     private async Task SplitPages()
     {
-        if (Current is not { } doc || await _shell.PickFolderAsync("Choose where the pages go") is not { } folder)
+        if (Current is not { } doc)
         {
             return;
         }
 
-        var pages = doc.SelectedPages.Count > 1 ? doc.SelectedPages : [.. Enumerable.Range(0, doc.PageCount)];
-        var stem = Path.GetFileNameWithoutExtension(doc.Session.DisplayName);
+        var picked = doc.SelectedPages.Count > 1;
+        var pages = picked ? doc.SelectedPages : [.. Enumerable.Range(0, doc.PageCount)];
+        var pagesText = picked ? $"the {pages.Count} picked pages" : doc.PageCount == 1 ? "the page" : $"all {doc.PageCount} pages";
+        if (await _shell.AskSplitAsync(pagesText, doc.Session.Outline.Count > 0) is not { } rule)
+        {
+            return;
+        }
+
+        IsBusy = true;
         try
         {
-            foreach (var page in pages)
+            Status = "Working out the files…";
+            var parts = await doc.Session.PlanSplitAsync(rule, pages);
+            if (rule is PDFinium.Core.SplitRule.WhereTextChanges byText && parts.Count == 1 && parts[0].Name.StartsWith(Path.GetFileNameWithoutExtension(doc.Session.DisplayName) + " page", StringComparison.Ordinal))
             {
-                var path = Path.Combine(folder, $"{stem} page {page + 1}.pdf");
-                await File.WriteAllBytesAsync(path, await doc.Session.ExtractPagesAsync([page]));
+                Status = "";
+                await _shell.ShowMessageAsync("Label not found", $"No page has \"{byText.Label}\" followed by words, so there is nothing to split by. Check the label as the pages show it; text in a scanned picture can't be read.");
+                return;
             }
 
-            await _shell.ShowMessageAsync("Pages saved", $"{pages.Count} files, one per page, are in {folder}.");
+            if (await _shell.PickFolderAsync($"Choose where the {parts.Count} files go") is not { } folder)
+            {
+                Status = "";
+                return;
+            }
+
+            var progress = new Progress<int>(done => Status = $"Saving file {done} of {parts.Count}…");
+            var files = await doc.Session.SaveSplitAsync(parts, folder, progress);
+            Status = $"Saved {(files.Count == 1 ? "1 file" : $"{files.Count} files")} in \"{Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))}\".";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or PdfiumException)
         {
+            Status = "";
             await _shell.ShowMessageAsync("Can't save the pages", e.Message);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
