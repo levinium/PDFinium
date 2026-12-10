@@ -181,6 +181,26 @@ each lands:
 - [x] Signatures (typed, drawn, picture)
 - [x] PDF to Word (last)
 
+### Beyond Acrobat (agreed order)
+
+Tools Acrobat Pro has that PDFinium lacked, then things people ask Acrobat for and don't get.
+
+**D. Quick wins**
+- [x] Sanitize: a copy without earlier saved versions, thumbnails and private data, and (as chosen) properties and metadata, scripts, attached files and comments
+- [ ] Find and redact: a word or phrase, or a pattern (SSN, email, phone, card number), marked on every page for review
+- [ ] Shrink to a target size ("under 10 MB"): search for the picture resolution and quality that fit
+
+**E. Bulk work**
+- [ ] Fill from CSV or Excel: one filled PDF per row, named from a column
+- [ ] Split by content: start a new file wherever matching text changes (an invoice number), named after it
+
+**F. Scans**
+- [ ] OCR: an invisible text layer under scanned pages, so they search, select and copy
+
+**G. Certificate signatures**
+- [ ] Sign with a certificate (PAdES) from the system store or a .pfx file
+- [ ] Signatures panel: who signed, and whether the file changed after signing
+
 ## 7. Solution structure
 
 ```

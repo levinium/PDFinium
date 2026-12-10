@@ -1384,6 +1384,20 @@ if (exportDialog != null)
 WaitTask(exporting);
 Shot("22o-file-tab-output");
 
+// Sanitize: every choice starts ticked; Cancel saves nothing.
+var sanitizing = model.SanitizeCommand.ExecuteAsync(null);
+Pump(600);
+var sanitizeDialog = window.OwnedWindows.LastOrDefault();
+var sanitizeBoxes = sanitizeDialog?.GetVisualDescendants().OfType<CheckBox>().ToList() ?? [];
+Check(sanitizeBoxes.Count == 4 && sanitizeBoxes.All(b => b.IsChecked == true), "Sanitize starts with every choice ticked");
+if (sanitizeDialog != null)
+{
+    Shot("22u-sanitize", sanitizeDialog);
+    sanitizeDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsCancel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(sanitizing);
+
 // To Word: the button is there, and the document converts (opened in Word separately).
 ribbon.SelectedIndex = 0;
 Pump();

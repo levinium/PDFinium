@@ -46,6 +46,34 @@ public static class OutputDialogs
         return result;
     }
 
+    /// <summary>What a sanitized copy leaves out; earlier versions, thumbnails and private data always go.</summary>
+    public static async Task<PDFinium.Core.Pdf.SanitizeParts?> AskSanitizeAsync(Window owner)
+    {
+        PDFinium.Core.Pdf.SanitizeParts? result = null;
+        var window = Frame("Sanitize");
+        var choices = new (CheckBox Box, PDFinium.Core.Pdf.SanitizeParts Part)[]
+        {
+            (new CheckBox { Content = "Title, Author and Other Properties", IsChecked = true }, PDFinium.Core.Pdf.SanitizeParts.Properties),
+            (new CheckBox { Content = "Scripts and Actions That Open Programs", IsChecked = true }, PDFinium.Core.Pdf.SanitizeParts.Scripts),
+            (new CheckBox { Content = "Attached Files", IsChecked = true }, PDFinium.Core.Pdf.SanitizeParts.Attachments),
+            (new CheckBox { Content = "Comments", IsChecked = true }, PDFinium.Core.Pdf.SanitizeParts.Comments),
+        };
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.SaveCopy, "Save Copy");
+        ok.Click += (_, _) =>
+        {
+            result = choices.Where(c => c.Box.IsChecked == true).Aggregate(PDFinium.Core.Pdf.SanitizeParts.None, (all, c) => all | c.Part);
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        window.Content = Layout("Sanitize",
+            Hint("Saves a copy without what the file carries out of sight. Earlier saved versions, page thumbnails and private data left by other programs always go. Also take out:", 1),
+            choices[0].Box, choices[1].Box, choices[2].Box, choices[3].Box,
+            Hint("Form fields, their values and links stay. This document stays as it is. To take out words or pictures on the page, use Redact first.", 0.75),
+            ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
     public static async Task<ExportChoice?> AskExportAsync(Window owner, int pageCount, int currentPage, IReadOnlyList<int> picked)
     {
         ExportChoice? result = null;

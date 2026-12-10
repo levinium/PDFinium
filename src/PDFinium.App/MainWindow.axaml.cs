@@ -404,6 +404,8 @@ public partial class MainWindow : Window, IShell
 
     public Task<FlattenChoice?> AskFlattenAsync(int fields, int comments) => OutputDialogs.AskFlattenAsync(this, fields, comments);
 
+    public Task<PDFinium.Core.Pdf.SanitizeParts?> AskSanitizeAsync() => OutputDialogs.AskSanitizeAsync(this);
+
     public Task<SignatureChoice?> AskSignatureAsync(PDFinium.Core.Signatures.SignatureStore store) => SignatureDialog.AskAsync(this, store, PickImageAsync);
 
     public Task<ExportChoice?> AskExportAsync(int pageCount, int currentPage, IReadOnlyList<int> picked) =>

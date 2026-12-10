@@ -634,6 +634,10 @@
                             ToolTip.Tip="Draw form fields and comments into the pages, so they look the same everywhere and can't be changed">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="LayerDiagonal" FontSize="24" /><TextBlock Text="Flatten" /></StackPanel>
                     </Button>
+                    <Button Classes="rb big" Command="{Binding SanitizeCommand}" IsEnabled="{Binding HasDocument}"
+                            ToolTip.Tip="Save a copy without hidden data: earlier saved versions, properties, scripts, attached files and comments">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Broom" FontSize="24" /><TextBlock Text="Sanitize" /></StackPanel>
+                    </Button>
                   </StackPanel>
                 </DockPanel>
               </Border>

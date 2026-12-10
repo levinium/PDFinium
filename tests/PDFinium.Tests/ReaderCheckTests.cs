@@ -181,9 +181,16 @@ public class ReaderCheckTests
                 await doc.SaveSmallerCopyAsync(small, new ShrinkOptions(100));
             }
 
+            // 7. A sanitized copy of the worked file.
+            var clean = Path.Combine(folder, "sanitized.pdf");
+            await using (var doc = await DocumentSession.OpenAsync(worked))
+            {
+                await doc.SaveSanitizedCopyAsync(clean, SanitizeParts.All);
+            }
+
             if (qpdf != null)
             {
-                foreach (var file in new[] { form, commented, flat, worked, small })
+                foreach (var file in new[] { form, commented, flat, worked, small, clean })
                 {
                     QpdfCheck(qpdf, file);
                 }
@@ -242,6 +249,13 @@ public class ReaderCheckTests
             var s = PdfJs(small);
             Assert.Null(s.Error);
             Assert.Equal("Grace Hopper", s.Fields["name"][0].GetString());
+
+            var z = PdfJs(clean);
+            Assert.Null(z.Error);
+            Assert.Equal(3, z.Pages);
+            Assert.Empty(z.Attachments);
+            Assert.False(z.Info.TryGetValue("title", out var title) && title.GetString() is { Length: > 0 });
+            Assert.Contains("DRAFT", z.Text[1]);
         }
         finally
         {

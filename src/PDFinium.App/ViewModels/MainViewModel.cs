@@ -73,6 +73,8 @@ public interface IShell
 
     Task<Views.FlattenChoice?> AskFlattenAsync(int fields, int comments);
 
+    Task<PDFinium.Core.Pdf.SanitizeParts?> AskSanitizeAsync();
+
     Task<Views.SignatureChoice?> AskSignatureAsync(PDFinium.Core.Signatures.SignatureStore store);
 
     Task<Views.ExportChoice?> AskExportAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
@@ -655,6 +657,52 @@ public sealed partial class MainViewModel : ObservableObject
         if (field == null)
         {
             Status = "Signature placed. Drag it where it goes, and drag a corner to resize it.";
+        }
+    }
+
+    /// <summary>Saves a copy without hidden data: earlier versions, properties, scripts, attachments, comments.</summary>
+    [RelayCommand]
+    private async Task Sanitize()
+    {
+        if (Current is not { } doc || await _shell.AskSanitizeAsync() is not { } parts)
+        {
+            return;
+        }
+
+        var name = Path.GetFileNameWithoutExtension(doc.Session.DisplayName) + " (sanitized).pdf";
+        if (await _shell.PickSavePathAsync(name) is not { } path)
+        {
+            return;
+        }
+
+        if (doc.Session.Path != null && string.Equals(Path.GetFullPath(path), Path.GetFullPath(doc.Session.Path), StringComparison.OrdinalIgnoreCase))
+        {
+            await _shell.ShowMessageAsync("Choose another name", "The sanitized copy needs a name of its own: this document stays open on its file.");
+            return;
+        }
+
+        IsBusy = true;
+        Status = "Making a sanitized copy…";
+        try
+        {
+            var removed = await doc.Session.SaveSanitizedCopyAsync(path, parts);
+            Status = removed.Count == 0
+                ? $"Saved \"{Path.GetFileName(path)}\". Nothing hidden was found to take out."
+                : $"Saved \"{Path.GetFileName(path)}\" without: {string.Join(", ", removed).ToLowerInvariant()}.";
+        }
+        catch (InvalidOperationException e)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't save a sanitized copy", e.Message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't save a sanitized copy", $"The file couldn't be written.\n\n{e.Message}");
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
