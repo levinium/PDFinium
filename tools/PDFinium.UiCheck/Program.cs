@@ -1335,6 +1335,57 @@ WaitTask(shrinking);
 ribbon.SelectedIndex = 4;
 Pump();
 
+// Flatten: a filled-in field becomes page text; undo brings the field back.
+doc.Session.Fields.Add(new PDFinium.Core.Forms.FormField { Name = "flatme", Kind = PDFinium.Core.Forms.FieldKind.Text, PageIndex = 1, Rect = new PdfRect(72, 400, 300, 424), Value = "Flattened words" });
+Pump();
+ribbon.SelectedIndex = 5;
+Pump();
+Check(doc.CanFlatten, "Flatten can act once there is a field");
+var fieldsBeforeFlatten = doc.Session.Fields.Count;
+var flattening = model.FlattenCommand.ExecuteAsync(null);
+Pump(600);
+var flattenDialog = window.OwnedWindows.LastOrDefault();
+var flattenBoxes = flattenDialog?.GetVisualDescendants().OfType<CheckBox>().ToList() ?? [];
+Check(flattenBoxes.Count == 2 && flattenBoxes[0].IsChecked == true, "Flatten asks which: fields picked");
+if (flattenDialog != null)
+{
+    Shot("22m-flatten", flattenDialog);
+    flattenDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(flattening, 60);
+Pump(800);
+var flatWords = Wait(doc.Session.TextLinesAsync(1)).Select(l => l.Text.Trim()).ToList();
+Check(doc.Session.Fields.Count == 0 && flatWords.Contains("Flattened words"), $"the field's value is page text now ({string.Join(", ", flatWords)}; {model.Status})");
+var undoName = doc.Session.Undo.UndoName;
+doc.Session.Undo.Undo();
+for (var i = 0; i < 50 && doc.Session.Fields.Count != fieldsBeforeFlatten; i++)
+{
+    Pump(200);
+}
+
+Check(doc.Session.Fields.Count == fieldsBeforeFlatten, $"undo brings the fields back ({undoName}; {doc.Session.Fields.Count} fields)");
+doc.Session.Fields.Remove(doc.Session.Fields.First(f => f.Name == "flatme"));
+Pump();
+
+// Save as Pictures: PNG at 150 dots per inch to start; Cancel saves nothing.
+ribbon.SelectedIndex = 0;
+var exporting = model.ExportPicturesCommand.ExecuteAsync(null);
+Pump(600);
+var exportDialog = window.OwnedWindows.LastOrDefault();
+var exportRadios = exportDialog?.GetVisualDescendants().OfType<RadioButton>().ToList() ?? [];
+Check(exportRadios.Count >= 7 && exportRadios[0].IsChecked == true && exportRadios[3].IsChecked == true, "Save as Pictures starts on PNG at 150 dots per inch");
+if (exportDialog != null)
+{
+    Shot("22n-save-as-pictures", exportDialog);
+    exportDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsCancel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(exporting);
+Shot("22o-file-tab-output");
+ribbon.SelectedIndex = 4;
+Pump();
+
 // Page Size: the question fills in the page's size; A4 with scaling makes the page A4.
 Click(ThumbPoint(2));
 var sizing = model.ResizePagesCommand.ExecuteAsync(null);

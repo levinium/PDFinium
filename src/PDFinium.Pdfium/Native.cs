@@ -476,6 +476,41 @@ internal static partial class Native
 
     public const int FPDF_ANNOT = 0x01;
     public const int FPDF_LCD_TEXT = 0x02;
+
+    public const int FPDF_PRINTING = 0x800;
+
+    /// <summary>Windows only: draws a page onto a device context (a printer's).</summary>
+    [LibraryImport(Lib)]
+    public static partial void FPDF_RenderPage(nint dc, nint page, int startX, int startY, int sizeX, int sizeY, int rotate, int flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DocInfo
+    {
+        public int Size;
+        public nint DocName;
+        public nint Output;
+        public nint DataType;
+        public uint Type;
+    }
+
+    [LibraryImport("gdi32.dll")]
+    public static partial int StartDocW(nint dc, ref DocInfo info);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial int StartPage(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial int EndPage(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial int EndDoc(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DeleteDC(nint dc);
+
+    [LibraryImport("gdi32.dll")]
+    public static partial int GetDeviceCaps(nint dc, int index);
     public const int FPDF_REVERSE_BYTE_ORDER = 0x10;
     public const int FPDFBitmap_BGRA = 4;
     public const int FPDF_ANNOT_TEXT = 1;

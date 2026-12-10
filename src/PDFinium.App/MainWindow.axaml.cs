@@ -151,6 +151,7 @@ public partial class MainWindow : Window, IShell
         Add(Key.O, KeyModifiers.None, () => model.OpenCommand);
         Add(Key.S, KeyModifiers.None, () => model.SaveCommand);
         Add(Key.S, KeyModifiers.Shift, () => model.SaveAsCommand);
+        Add(Key.P, KeyModifiers.None, () => model.PrintCommand);
         Add(Key.W, KeyModifiers.None, () => model.CloseCommand);
         Add(Key.Z, KeyModifiers.None, () => Doc()?.UndoCommand);
         Add(Key.Z, KeyModifiers.Shift, () => Doc()?.RedoCommand);
@@ -220,6 +221,7 @@ public partial class MainWindow : Window, IShell
                     Item("Open…", () => model.OpenCommand, new KeyGesture(Key.O, cmd)),
                     Item("Save", () => model.SaveCommand, new KeyGesture(Key.S, cmd)),
                     Item("Save As…", () => model.SaveAsCommand, new KeyGesture(Key.S, cmd | KeyModifiers.Shift)),
+                    Item("Print…", () => model.PrintCommand, new KeyGesture(Key.P, cmd)),
                     new NativeMenuItemSeparator(),
                     Item("Close", () => model.CloseCommand, new KeyGesture(Key.W, cmd)),
                 ],
@@ -383,6 +385,31 @@ public partial class MainWindow : Window, IShell
             "Unlock");
 
     public Task<PDFinium.Core.Pdf.ShrinkOptions?> AskShrinkAsync() => ShrinkDialog.AskAsync(this);
+
+    public Task<FlattenChoice?> AskFlattenAsync(int fields, int comments) => OutputDialogs.AskFlattenAsync(this, fields, comments);
+
+    public Task<ExportChoice?> AskExportAsync(int pageCount, int currentPage, IReadOnlyList<int> picked) =>
+        OutputDialogs.AskExportAsync(this, pageCount, currentPage, picked);
+
+    public async Task<PrintRequest?> AskPrintAsync(int pageCount, int currentPage, IReadOnlyList<int> picked)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var owner = TryGetPlatformHandle()?.Handle ?? 0;
+            return PDFinium.Pdfium.WindowsPrinting.Ask(owner, pageCount, currentPage) is { } choice
+                ? new PrintRequest(choice.Hdc, null, 1, choice.Pages)
+                : null;
+        }
+
+        var (printers, preferred) = await Services.UnixPrinting.PrintersAsync();
+        if (printers.Count == 0)
+        {
+            await ShowMessageAsync("No printers", "PDFinium can't find a printer. Add one in your system's printer settings, then try again.");
+            return null;
+        }
+
+        return await OutputDialogs.AskPrintAsync(this, printers, preferred, pageCount, currentPage, picked);
+    }
 
     public Task<ProtectionChoice?> AskProtectionAsync(PDFinium.Core.ProtectionStatus now, PDFinium.Core.Protection? pending) =>
         ProtectionDialog.AskAsync(this, now, pending);

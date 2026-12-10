@@ -177,7 +177,7 @@ each lands:
 - [x] Redaction that truly removes what is underneath
 - [x] Title, author, subject, keywords; file attachments
 - [x] Password and permissions; shrink file size
-- [ ] Flatten forms and comments; print; export pages as images
+- [x] Flatten forms and comments; print; export pages as images
 - [ ] Signatures (typed, drawn, picture)
 - [ ] PDF to Word (last)
 

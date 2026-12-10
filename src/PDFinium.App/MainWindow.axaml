@@ -71,6 +71,19 @@
               </Border>
               <Border Classes="group">
                 <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Output" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding PrintCommand}" IsEnabled="{Binding HasDocument}" ToolTip.Tip="Print the document as it is now, with its fields and comments (Ctrl+P)">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Print" FontSize="24" /><TextBlock Text="Print" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding ExportPicturesCommand}" IsEnabled="{Binding HasDocument}" ToolTip.Tip="Save pages as PNG or JPEG pictures in a folder">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ImageMultiple" FontSize="24" /><TextBlock Text="Save as Pictures" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="About This File" />
                   <StackPanel Orientation="Horizontal">
                     <Button Classes="rb big" Command="{Binding PropertiesCommand}" IsEnabled="{Binding HasDocument}" ToolTip.Tip="Title, author, subject and keywords, and where the file came from">
@@ -597,6 +610,17 @@
                     <StackPanel VerticalAlignment="Center" Margin="6,0,10,0" MaxWidth="200">
                       <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}" Text="{Binding Current.Protection, Converter={x:Static v:Labels.ProtectionText}, FallbackValue=''}" />
                     </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Finish" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding FlattenCommand}" IsEnabled="{Binding Current.CanFlatten, FallbackValue=False}"
+                            ToolTip.Tip="Draw form fields and comments into the pages, so they look the same everywhere and can't be changed">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="LayerDiagonal" FontSize="24" /><TextBlock Text="Flatten" /></StackPanel>
+                    </Button>
                   </StackPanel>
                 </DockPanel>
               </Border>

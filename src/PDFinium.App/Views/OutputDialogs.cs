@@ -1,0 +1,165 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using PDFinium.Core;
+
+namespace PDFinium.App.Views;
+
+/// <summary>What to flatten.</summary>
+public sealed record FlattenChoice(bool Forms, bool Comments);
+
+/// <summary>Pictures of pages: format, resolution, and which pages.</summary>
+public sealed record ExportChoice(ExportOptions Options, IReadOnlyList<int> Pages);
+
+/// <summary>A print job for a CUPS printer (macOS and Linux).</summary>
+public sealed record PrintRequest(nint Hdc, string? Printer, int Copies, IReadOnlyList<int> Pages);
+
+/// <summary>Flatten, Save as Pictures, and the print question where the system has no dialog of its own.</summary>
+public static class OutputDialogs
+{
+    public static async Task<FlattenChoice?> AskFlattenAsync(Window owner, int fields, int comments)
+    {
+        FlattenChoice? result = null;
+        var window = Frame("Flatten");
+        var forms = new CheckBox { Content = $"Form Fields ({fields})", IsChecked = fields > 0, IsEnabled = fields > 0 };
+        var notes = new CheckBox { Content = $"Comments ({comments})", IsChecked = comments > 0, IsEnabled = comments > 0 };
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.LayerDiagonal, "Flatten");
+        void Refresh() => ok.IsEnabled = forms.IsChecked == true || notes.IsChecked == true;
+        forms.IsCheckedChanged += (_, _) => Refresh();
+        notes.IsCheckedChanged += (_, _) => Refresh();
+        Refresh();
+        ok.Click += (_, _) =>
+        {
+            result = new FlattenChoice(forms.IsChecked == true, notes.IsChecked == true);
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        window.Content = Layout("Flatten",
+            Hint("Draws the chosen items into the pages, so they look the same in every reader and print as shown. Filled-in values can no longer be changed and comments can no longer be edited. Undo takes it back until you save.", 1),
+            forms,
+            notes,
+            Hint("Links stay. Items with nothing to draw are kept as they are.", 0.75),
+            ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
+    public static async Task<ExportChoice?> AskExportAsync(Window owner, int pageCount, int currentPage, IReadOnlyList<int> picked)
+    {
+        ExportChoice? result = null;
+        var window = Frame("Save as Pictures");
+        var png = new RadioButton { Content = "PNG: sharp text and lines", GroupName = "format", IsChecked = true };
+        var jpeg = new RadioButton { Content = "JPEG: smaller files for photos and scans", GroupName = "format" };
+        var dpis = new (string Label, int Dpi)[] { ("Screen (72 dots per inch)", 72), ("Standard (150 dots per inch)", 150), ("Print (300 dots per inch)", 300) };
+        var dpiRadios = dpis.Select(d => new RadioButton { Content = d.Label, GroupName = "dpi", IsChecked = d.Dpi == 150 }).ToList();
+        var (all, current, chosen) = PageRadios(pageCount, currentPage, picked);
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.ImageMultiple, "Choose Folder");
+        ok.Click += (_, _) =>
+        {
+            var dpi = dpis[Math.Max(0, dpiRadios.FindIndex(r => r.IsChecked == true))].Dpi;
+            result = new ExportChoice(new ExportOptions(jpeg.IsChecked == true ? ImageFormat.Jpeg : ImageFormat.Png, dpi), Pages(all, current, chosen, pageCount, currentPage, picked));
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        window.Content = Layout("Save as Pictures",
+            Head("Format"), png, jpeg,
+            Head("Resolution"), dpiRadios[0], dpiRadios[1], dpiRadios[2],
+            Head("Pages"), all, current, chosen,
+            Hint("Each page becomes one picture named after the document and the page, such as \"Report - page 1.png\". Filled-in fields and comments are included.", 0.75),
+            ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
+    /// <summary>The print question for CUPS printers: which printer, how many copies, which pages.</summary>
+    public static async Task<PrintRequest?> AskPrintAsync(Window owner, IReadOnlyList<string> printers, string? defaultPrinter, int pageCount, int currentPage, IReadOnlyList<int> picked)
+    {
+        PrintRequest? result = null;
+        var window = Frame("Print");
+        var printer = new ComboBox { ItemsSource = printers, SelectedItem = defaultPrinter ?? printers.FirstOrDefault(), Width = 280 };
+        var copies = new NumericUpDown { Value = 1, Minimum = 1, Maximum = 999, Increment = 1, FormatString = "0", Width = 130, HorizontalAlignment = HorizontalAlignment.Left };
+        var (all, current, chosen) = PageRadios(pageCount, currentPage, picked);
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.Print, "Print");
+        ok.Click += (_, _) =>
+        {
+            result = new PrintRequest(0, printer.SelectedItem as string, (int)(copies.Value ?? 1), Pages(all, current, chosen, pageCount, currentPage, picked));
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        window.Content = Layout("Print",
+            Row("Printer", printer),
+            Row("Copies", copies),
+            Head("Pages"), all, current, chosen,
+            Hint("Pages larger than the paper are shrunk to fit.", 0.75),
+            ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
+    private static (RadioButton All, RadioButton Current, RadioButton Picked) PageRadios(int pageCount, int currentPage, IReadOnlyList<int> picked) => (
+        new RadioButton { Content = $"All {pageCount} pages", GroupName = "pages", IsChecked = picked.Count <= 1 },
+        new RadioButton { Content = $"This page ({currentPage + 1})", GroupName = "pages" },
+        new RadioButton { Content = $"The {picked.Count} picked pages", GroupName = "pages", IsChecked = picked.Count > 1, IsVisible = picked.Count > 1 });
+
+    private static IReadOnlyList<int> Pages(RadioButton all, RadioButton current, RadioButton chosen, int pageCount, int currentPage, IReadOnlyList<int> picked) =>
+        chosen.IsChecked == true ? [.. picked.Order()] : current.IsChecked == true ? [currentPage] : [.. Enumerable.Range(0, pageCount)];
+
+    private static Window Frame(string title) => new()
+    {
+        Title = title, SizeToContent = SizeToContent.WidthAndHeight, CanResize = false,
+        ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+    };
+
+    private static Control Layout(string title, params Control[] rows)
+    {
+        var panel = new StackPanel { Margin = new Thickness(22, 18, 22, 18), Spacing = 8, Width = 440 };
+        panel.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeight.SemiBold });
+        panel.Children.AddRange(rows);
+        return panel;
+    }
+
+    private static (Button Ok, Button Cancel) Buttons(FluentIcons.Common.Icon icon, string text) => (
+        new Button { Content = Words(icon, text), MinWidth = 90, IsDefault = true, Classes = { "accent" } },
+        new Button { Content = Words(FluentIcons.Common.Icon.Dismiss, "Cancel"), MinWidth = 90, IsCancel = true });
+
+    private static Control ButtonRow(Button ok, Button cancel) =>
+        new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 6, 0, 0), Children = { ok, cancel } };
+
+    private static object Words(FluentIcons.Common.Icon i, string text) => new StackPanel
+    {
+        Classes = { "iconText" },
+        Children = { new FluentIcons.Avalonia.FluentIcon { Icon = i }, new TextBlock { Text = text } },
+    };
+
+    private static TextBlock Head(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0) };
+
+    private static TextBlock Hint(string text, double opacity) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = opacity < 1 ? 12 : 13, Opacity = opacity };
+
+    private static Control Row(string label, Control field) => new StackPanel
+    {
+        Orientation = Orientation.Horizontal, Spacing = 10,
+        Children = { new TextBlock { Text = label, Width = 80, VerticalAlignment = VerticalAlignment.Center }, field },
+    };
+
+    /// <summary>Page numbers as CUPS reads them: "1-3,5".</summary>
+    public static string Ranges(IReadOnlyList<int> pages)
+    {
+        var parts = new List<string>();
+        var sorted = pages.Distinct().Order().ToList();
+        for (var i = 0; i < sorted.Count;)
+        {
+            var j = i;
+            while (j + 1 < sorted.Count && sorted[j + 1] == sorted[j] + 1)
+            {
+                j++;
+            }
+
+            parts.Add(i == j ? (sorted[i] + 1).ToString(CultureInfo.InvariantCulture) : string.Create(CultureInfo.InvariantCulture, $"{sorted[i] + 1}-{sorted[j] + 1}"));
+            i = j + 1;
+        }
+
+        return string.Join(',', parts);
+    }
+}

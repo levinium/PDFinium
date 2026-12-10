@@ -72,7 +72,11 @@ public sealed partial class DocumentViewModel
         };
     }
 
-    partial void OnIsChangingPagesChanged(bool value) => RefreshPageCommands();
+    partial void OnIsChangingPagesChanged(bool value)
+    {
+        RefreshPageCommands();
+        OnPropertyChanged(nameof(CanFlatten));
+    }
 
     partial void OnCurrentPageChanged(int value)
     {

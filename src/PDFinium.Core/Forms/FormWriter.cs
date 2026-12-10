@@ -173,7 +173,8 @@ public static class FormWriter
         dr["Font"] = drFonts;
         acro["DR"] = dr;
         var catalog = PdfDict.FromToken(source.Catalog);
-        catalog["AcroForm"] = writer.Add(acro);
+        // A form with no fields left is dropped, so readers don't offer to fill one in.
+        catalog["AcroForm"] = fieldRefs.Count == 0 ? null : writer.Add(acro);
         foreach (var (key, value) in edits.Catalog)
         {
             catalog[key] = value;

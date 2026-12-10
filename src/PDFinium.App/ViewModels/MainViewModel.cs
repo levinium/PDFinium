@@ -67,6 +67,13 @@ public interface IShell
 
     Task<PDFinium.Core.Pdf.ShrinkOptions?> AskShrinkAsync();
 
+    Task<Views.FlattenChoice?> AskFlattenAsync(int fields, int comments);
+
+    Task<Views.ExportChoice?> AskExportAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
+
+    /// <summary>Asks which printer and pages: the system's dialog on Windows, PDFinium's for CUPS elsewhere.</summary>
+    Task<Views.PrintRequest?> AskPrintAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
+
     Task<Views.ProtectionChoice?> AskProtectionAsync(PDFinium.Core.ProtectionStatus now, PDFinium.Core.Protection? pending);
 
     Task ShowMessageAsync(string title, string message);
@@ -609,6 +616,133 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The last watermark and background used, to start the next from.</summary>
     private PDFinium.Core.Watermark _lastWatermark = new();
     private PDFinium.Core.PageBackground _lastBackground = new();
+
+    /// <summary>Draws fields and comments into the pages.</summary>
+    [RelayCommand]
+    private async Task Flatten()
+    {
+        if (Current is not { CanFlatten: true } doc)
+        {
+            return;
+        }
+
+        if (await _shell.AskFlattenAsync(doc.Session.Fields.Count, doc.FlattenableComments) is { } choice)
+        {
+            await doc.FlattenAsync(choice.Forms, choice.Comments);
+        }
+    }
+
+    /// <summary>Prints the document as it is now, fields and comments included.</summary>
+    [RelayCommand]
+    private async Task Print()
+    {
+        if (Current is not { } doc)
+        {
+            return;
+        }
+
+        if (doc.Session.CantPrintReason is { } reason)
+        {
+            await _shell.ShowMessageAsync("Can't print", reason);
+            return;
+        }
+
+        var current = Math.Clamp(doc.CurrentPage - 1, 0, Math.Max(0, doc.PageCount - 1));
+        if (await _shell.AskPrintAsync(doc.PageCount, current, doc.SelectedPages) is not { Pages.Count: > 0 } request)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        Status = "Printing…";
+        try
+        {
+            if (request.Hdc != 0 && OperatingSystem.IsWindows())
+            {
+                await using var output = await doc.Session.OpenForOutputAsync();
+                await output.PrintAsync(request.Hdc, request.Pages, doc.Session.DisplayName);
+                Status = request.Pages.Count == 1 ? "Sent 1 page to the printer." : $"Sent {request.Pages.Count} pages to the printer.";
+            }
+            else if (request.Printer is { } printer)
+            {
+                var file = Path.Combine(Path.GetTempPath(), "PDFinium-print-" + Guid.NewGuid().ToString("N")[..8] + ".pdf");
+                try
+                {
+                    await File.WriteAllBytesAsync(file, await doc.Session.BuildForOutputAsync());
+                    var all = request.Pages.Count == doc.PageCount;
+                    if (await Services.UnixPrinting.PrintAsync(file, printer, request.Copies, all ? "" : Views.OutputDialogs.Ranges(request.Pages)) is { } problem)
+                    {
+                        Status = "";
+                        await _shell.ShowMessageAsync("Can't print", problem);
+                        return;
+                    }
+                }
+                finally
+                {
+                    File.Delete(file);
+                }
+
+                Status = $"Sent to {printer}.";
+            }
+        }
+        catch (Exception e) when (e is PdfiumException or IOException or InvalidDataException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't print", e.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Saves pages as PNG or JPEG pictures in a folder.</summary>
+    [RelayCommand]
+    private async Task ExportPictures()
+    {
+        if (Current is not { } doc)
+        {
+            return;
+        }
+
+        if (doc.Session.CantExportReason is { } reason)
+        {
+            await _shell.ShowMessageAsync("Can't save pictures", reason);
+            return;
+        }
+
+        var current = Math.Clamp(doc.CurrentPage - 1, 0, Math.Max(0, doc.PageCount - 1));
+        if (await _shell.AskExportAsync(doc.PageCount, current, doc.SelectedPages) is not { } choice
+            || await _shell.PickFolderAsync("Folder for the pictures") is not { } folder)
+        {
+            return;
+        }
+
+        var names = DocumentSession.ExportNames(doc.Session.DisplayName, choice.Pages, doc.PageCount, choice.Options.Format);
+        var existing = names.Count(n => File.Exists(Path.Combine(folder, n)));
+        if (existing > 0 && !await _shell.ConfirmAsync("Replace pictures?",
+                $"{existing} of the {names.Count} pictures (such as \"{names.First(n => File.Exists(Path.Combine(folder, n)))}\") are already in that folder. Replace them?", "Replace", "Cancel"))
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<int>(done => Status = $"Saving page pictures: {done} of {names.Count}…");
+            var files = await doc.Session.ExportPagesAsync(folder, choice.Pages, choice.Options, progress);
+            Status = files.Count == 1 ? $"Saved \"{Path.GetFileName(files[0])}\" in {folder}." : $"Saved {files.Count} pictures in {folder}.";
+        }
+        catch (Exception e) when (e is PdfiumException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't save pictures", e.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
 
     /// <summary>Writes a smaller copy of the document under a new name.</summary>
     [RelayCommand]
