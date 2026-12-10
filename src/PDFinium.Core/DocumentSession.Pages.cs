@@ -38,18 +38,28 @@ public sealed partial class DocumentSession
         /// <summary>Watermarks and backgrounds added or taken off since the last save.</summary>
         public IReadOnlyList<PageObjectEdit> Stamps { get; init; } = [];
 
+        /// <summary>The description and attached files as they are now, and as the file had them.</summary>
+        public (Document.DocumentInfo Now, Document.DocumentInfo Read) Info { get; init; } = (new(), new());
+
+        public (IReadOnlyList<Document.Attachment> Now, IReadOnlyList<Document.Attachment> Read) Attachments { get; init; } = ([], []);
+
         /// <summary>Areas marked for redaction, not applied yet.</summary>
         public IReadOnlyList<RedactionMark> RedactionMarks { get; init; } = [];
     }
 
     private PagesState Capture() => new(
-        _source, _read, _comments, [.. Fields], [.. Comments], new(_items), new(_edits), [.. _added]) { Outline = (Outline, _outlineRead), Stamps = _stamps, RedactionMarks = RedactionMarks };
+        _source, _read, _comments, [.. Fields], [.. Comments], new(_items), new(_edits), [.. _added]) { Outline = (Outline, _outlineRead), Stamps = _stamps, RedactionMarks = RedactionMarks, Info = (Info, _infoRead), Attachments = (Attachments, _attachmentsRead) };
 
     /// <summary>The state of a file just written: nothing edited, its bookmarks read from it.</summary>
     private static PagesState Fresh(PdfSource source, FormReadResult read, CommentReadResult comments)
     {
         var outline = Navigation.OutlineReader.Read(source);
-        return new(source, read, comments, [.. read.Fields], [.. comments.Comments], [], [], []) { Outline = (outline, outline) };
+        var info = Document.DocumentInfoIO.Read(source);
+        var attachments = Document.AttachmentIO.Read(source);
+        return new(source, read, comments, [.. read.Fields], [.. comments.Comments], [], [], [])
+        {
+            Outline = (outline, outline), Info = (info, info), Attachments = (attachments, attachments),
+        };
     }
 
     /// <summary>Makes <paramref name="steps"/> to the pages, as one step that undo takes back.</summary>
@@ -190,6 +200,8 @@ public sealed partial class DocumentSession
             (Outline, _outlineRead) = state.Outline;
             _stamps = state.Stamps;
             RedactionMarks = state.RedactionMarks;
+            (Info, _infoRead) = state.Info;
+            (Attachments, _attachmentsRead) = state.Attachments;
         }
         finally
         {
@@ -217,6 +229,7 @@ public sealed partial class DocumentSession
         ContentChanged?.Invoke(this, EventArgs.Empty);
         OutlineChanged?.Invoke(this, EventArgs.Empty);
         RedactionMarksChanged?.Invoke(this, EventArgs.Empty);
+        DocumentInfoChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Makes <paramref name="list"/> hold <paramref name="items"/>, one change at a time so listeners see each.</summary>

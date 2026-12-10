@@ -67,6 +67,19 @@
               </Border>
               <Border Classes="group">
                 <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="About This File" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding PropertiesCommand}" IsEnabled="{Binding HasDocument}" ToolTip.Tip="Title, author, subject and keywords, and where the file came from">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Info" FontSize="24" /><TextBlock Text="Properties" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding Current.AttachFilesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Carry one or more files inside this PDF. They are listed under Files, beside Pages and Bookmarks.">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Attach" FontSize="24" /><TextBlock Text="Attach Files" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Recent" />
                   <ScrollViewer MaxWidth="560" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                     <ItemsControl ItemsSource="{Binding Recent}">
@@ -731,13 +744,16 @@
             <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,0,0,1" Padding="6,6,6,0">
               <StackPanel Orientation="Horizontal" Spacing="2">
                 <ToggleButton Classes="sidetab" Content="Pages" Command="{Binding Current.ShowLeftPanelCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:LeftPanel.Pages}"
-                              IsChecked="{Binding !Current.ShowingBookmarks, Mode=OneWay, FallbackValue=True}" />
+                              IsChecked="{Binding Current.ShowingPages, Mode=OneWay, FallbackValue=True}" />
                 <ToggleButton x:Name="BookmarksTab" Classes="sidetab" Content="Bookmarks" Command="{Binding Current.ShowLeftPanelCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:LeftPanel.Bookmarks}"
                               IsChecked="{Binding Current.ShowingBookmarks, Mode=OneWay, FallbackValue=False}" />
+                <ToggleButton x:Name="AttachmentsTab" Classes="sidetab" Content="Files" Command="{Binding Current.ShowLeftPanelCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:LeftPanel.Attachments}"
+                              ToolTip.Tip="Files attached to this PDF"
+                              IsChecked="{Binding Current.ShowingAttachments, Mode=OneWay, FallbackValue=False}" />
               </StackPanel>
             </Border>
             <Panel>
-          <Panel Width="163" IsVisible="{Binding !Current.ShowingBookmarks, FallbackValue=True}">
+          <Panel MinWidth="163" IsVisible="{Binding Current.ShowingPages, FallbackValue=True}">
           <ListBox x:Name="Thumbs" ItemsSource="{Binding Current.PageIndexes, FallbackValue={x:Null}}" Background="Transparent"
                    SelectionMode="Multiple" SelectionChanged="OnThumbnailSelected" KeyDown="OnThumbnailKeyDown">
             <ListBox.ContextMenu>
@@ -822,6 +838,36 @@
                   </TreeDataTemplate>
                 </TreeView.ItemTemplate>
               </TreeView>
+            </Panel>
+          </DockPanel>
+          <DockPanel Width="270" IsVisible="{Binding Current.ShowingAttachments, FallbackValue=False}">
+            <StackPanel DockPanel.Dock="Top" Margin="10,10,4,4" Spacing="4">
+              <TextBlock Classes="section" Text="Attached Files" />
+              <UniformGrid Classes="buttons compact" Columns="2">
+                <Button Command="{Binding Current.AttachFilesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Carry one or more files inside this PDF"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Attach" /><TextBlock Text="Attach" /></StackPanel></Button>
+                <Button Command="{Binding Current.SaveAttachmentCommand, FallbackValue={x:Null}}" ToolTip.Tip="Save a copy of the picked file to a folder"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowDownload" /><TextBlock Text="Save Copy" /></StackPanel></Button>
+                <Button Command="{Binding Current.OpenAttachmentCommand, FallbackValue={x:Null}}" ToolTip.Tip="Open the picked file in its own program. Files that could run programs must be saved first."><StackPanel Classes="iconText"><ic:FluentIcon Icon="Open" /><TextBlock Text="Open" /></StackPanel></Button>
+                <Button Command="{Binding Current.DeleteAttachmentCommand, FallbackValue={x:Null}}" ToolTip.Tip="Take the picked file out of this PDF"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Delete" /><TextBlock Text="Delete" /></StackPanel></Button>
+              </UniformGrid>
+            </StackPanel>
+            <Panel>
+              <TextBlock Classes="hint" Margin="12,8" VerticalAlignment="Top" TextWrapping="Wrap" IsVisible="{Binding !Current.HasAttachments, FallbackValue=False}"
+                         Text="No attached files. Choose Attach to carry a file, such as a spreadsheet or a scan, inside this PDF." />
+              <ListBox x:Name="AttachmentList" ItemsSource="{Binding Current.AttachmentItems, FallbackValue={x:Null}}" Background="Transparent"
+                       SelectedItem="{Binding Current.SelectedAttachment, Mode=TwoWay, FallbackValue={x:Null}}" DoubleTapped="OnAttachmentDoubleTapped">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:AttachmentItem">
+                    <DockPanel Margin="0,2">
+                      <ic:FluentIcon DockPanel.Dock="Left" Icon="Document" FontSize="20" Margin="0,0,8,0" VerticalAlignment="Top" />
+                      <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Details}" FontSize="11" Foreground="{DynamicResource Subtle}" />
+                        <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding HasDescription}" />
+                      </StackPanel>
+                    </DockPanel>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
             </Panel>
           </DockPanel>
             </Panel>

@@ -86,7 +86,9 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
             var read = await Task.Run(() => FormReader.Read(source));
             var comments = await Task.Run(() => CommentReader.Read(source));
             var outline = await Task.Run(() => OutlineReader.Read(source));
-            return new DocumentSession(path, source, read, comments, pdfium) { _outlineRead = outline, Outline = outline };
+            var session = new DocumentSession(path, source, read, comments, pdfium) { _outlineRead = outline, Outline = outline };
+            session.ReadDocumentInfo(source);
+            return session;
         }
         catch
         {
@@ -116,6 +118,16 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
                     if (HasOutlineChanges)
                     {
                         edits.Catalog["Outlines"] = OutlineWriter.Write(source, Outline, writer);
+                    }
+
+                    if (HasInfoChanges)
+                    {
+                        Document.DocumentInfoIO.Write(source, Info, writer, edits.Catalog);
+                    }
+
+                    if (HasAttachmentChanges)
+                    {
+                        edits.Catalog["Names"] = Document.AttachmentIO.Names(source, Attachments, writer);
                     }
                 });
             return (bytes, added);
@@ -148,6 +160,7 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
         var comments = CommentReader.Read(source);
         _outlineRead = Outline = OutlineReader.Read(source);
         OutlineChanged?.Invoke(this, EventArgs.Empty);
+        ReadDocumentInfo(source);
         foreach (var old in _retired.Append(_source).Distinct())
         {
             old.Dispose();

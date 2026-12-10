@@ -1250,6 +1250,39 @@ doc.SetToolCommand.Execute(EditorTool.Select);
 ribbon.SelectedIndex = 4;
 Pump();
 
+// Attachments: the Files list beside Pages and Bookmarks; Properties edits the title and author.
+doc.Session.Attach("totals.csv", System.Text.Encoding.UTF8.GetBytes("name,amount;A,1"));
+doc.ShowLeftPanelCommand.Execute(LeftPanel.Attachments);
+Pump();
+var attachmentList = window.FindControl<ListBox>("AttachmentList");
+Check(attachmentList is { IsEffectivelyVisible: true, ItemCount: 1 } && !doc.SaveAttachmentCommand.CanExecute(null), "the Files list shows the attached file, and Save Copy waits for a pick");
+doc.SelectedAttachment = doc.AttachmentItems[0];
+Pump();
+Check(doc.SaveAttachmentCommand.CanExecute(null) && doc.OpenAttachmentCommand.CanExecute(null) && doc.DeleteAttachmentCommand.CanExecute(null), "picking the file lets Save Copy, Open and Delete act");
+Shot("22h-attachments");
+ribbon.SelectedIndex = 0;
+var asking = model.PropertiesCommand.ExecuteAsync(null);
+Pump(600);
+var propertiesDialog = window.OwnedWindows.LastOrDefault();
+var titleBox = propertiesDialog?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
+Check(titleBox != null, "Properties opens");
+if (titleBox != null)
+{
+    titleBox.Text = "Four Pages";
+    propertiesDialog!.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(asking);
+Pump();
+Check(doc.Session.Info.Title == "Four Pages" && doc.Session.HasInfoChanges, "Properties changes the title");
+doc.Session.Undo.Undo();
+doc.Session.Undo.Undo();
+Pump();
+Check(doc.Session.Attachments.Count == 0 && doc.Session.Info.Title != "Four Pages", "undo takes back the title and the attachment");
+doc.ShowLeftPanelCommand.Execute(LeftPanel.Pages);
+ribbon.SelectedIndex = 4;
+Pump();
+
 // Page Size: the question fills in the page's size; A4 with scaling makes the page A4.
 Click(ThumbPoint(2));
 var sizing = model.ResizePagesCommand.ExecuteAsync(null);

@@ -35,6 +35,9 @@ public sealed class IncrementalWriter
     /// <summary>Reserves a new object number; give it a value later with <see cref="Set"/>.</summary>
     public PdfRef Allocate() => new(_next++);
 
+    /// <summary>A new /Info dictionary for the trailer, when the file had none to rewrite in place.</summary>
+    public PdfRef? Info { get; set; }
+
     public PdfRef Add(PdfValue value)
     {
         var r = Allocate();
@@ -70,7 +73,11 @@ public sealed class IncrementalWriter
 
         var trailer = new PdfDict();
         trailer["Root"] = new PdfRef(_source.RootReference.ObjectNumber, _source.RootReference.Generation);
-        if (_source.Trailer.Info is IndirectReferenceToken info)
+        if (Info != null)
+        {
+            trailer["Info"] = Info;
+        }
+        else if (_source.Trailer.Info is IndirectReferenceToken info)
         {
             trailer["Info"] = new PdfRef(info.Data.ObjectNumber, info.Data.Generation);
         }

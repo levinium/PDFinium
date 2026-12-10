@@ -25,6 +25,17 @@ public interface IShell
 
     Task<string?> PickImageAsync();
 
+    /// <summary>Any files, to attach to the document.</summary>
+    Task<IReadOnlyList<string>> PickFilesToAttachAsync();
+
+    /// <summary>Where to save an attached file.</summary>
+    Task<string?> PickAttachmentSavePathAsync(string suggestedName);
+
+    /// <summary>Opens a file in the program the system uses for it.</summary>
+    void OpenFile(string path);
+
+    Task<PDFinium.Core.Document.DocumentInfo?> AskPropertiesAsync(PDFinium.Core.Document.DocumentInfo info, string fileName, int pageCount);
+
     void OpenUrl(string url);
 
     Task<string?> PickSavePathAsync(string suggestedName);
@@ -411,6 +422,9 @@ public sealed partial class MainViewModel : ObservableObject
         doc.AskLink = (current, page) => _shell.AskLinkAsync(current, doc.PageCount, page);
         doc.OpenUrl = _shell.OpenUrl;
         doc.Confirm = _shell.ConfirmAsync;
+        doc.PickFilesToAttach = _shell.PickFilesToAttachAsync;
+        doc.PickAttachmentSavePath = _shell.PickAttachmentSavePathAsync;
+        doc.OpenFile = _shell.OpenFile;
         Documents.Add(doc);
         Current = doc;
     }
@@ -583,6 +597,22 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The last watermark and background used, to start the next from.</summary>
     private PDFinium.Core.Watermark _lastWatermark = new();
     private PDFinium.Core.PageBackground _lastBackground = new();
+
+    /// <summary>The document's title, author, subject and keywords.</summary>
+    [RelayCommand]
+    private async Task Properties()
+    {
+        if (Current is not { } doc)
+        {
+            return;
+        }
+
+        if (await _shell.AskPropertiesAsync(doc.Session.Info, Path.GetFileName(doc.Session.Path ?? doc.Title), doc.PageCount) is { } info)
+        {
+            doc.Session.SetInfo(info);
+            Status = doc.Session.HasInfoChanges ? "Changed the document properties. Save to keep them." : "";
+        }
+    }
 
     /// <summary>Puts words or a picture across pages, see-through.</summary>
     [RelayCommand]

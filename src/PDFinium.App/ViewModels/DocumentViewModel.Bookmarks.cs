@@ -37,6 +37,7 @@ public enum LeftPanel
 {
     Pages,
     Bookmarks,
+    Attachments,
 }
 
 /// <summary>The document's bookmarks, in the left panel.</summary>
@@ -52,6 +53,8 @@ public sealed partial class DocumentViewModel
     public partial LeftPanel LeftPanel { get; set; } = LeftPanel.Pages;
 
     public bool ShowingBookmarks => LeftPanel == LeftPanel.Bookmarks;
+
+    public bool ShowingPages => LeftPanel == LeftPanel.Pages;
 
     /// <summary>The page and the height on it at the top of the view, for a new bookmark; set by the page view.</summary>
     public (int Page, double? Top) ViewAt { get; set; }
@@ -77,7 +80,12 @@ public sealed partial class DocumentViewModel
         RebuildBookmarks(null);
     }
 
-    partial void OnLeftPanelChanged(LeftPanel value) => OnPropertyChanged(nameof(ShowingBookmarks));
+    partial void OnLeftPanelChanged(LeftPanel value)
+    {
+        OnPropertyChanged(nameof(ShowingBookmarks));
+        OnPropertyChanged(nameof(ShowingPages));
+        OnPropertyChanged(nameof(ShowingAttachments));
+    }
 
     [RelayCommand]
     private void ShowLeftPanel(LeftPanel panel) => LeftPanel = panel;

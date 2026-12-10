@@ -160,6 +160,7 @@ public partial class MainWindow
         e.Handled = true;
         var gap = GapAt(at, doc.PageCount, out var lineY);
         ThumbDropLine.IsVisible = gap >= 0;
+        ThumbDropLine.Width = Math.Max(0, Thumbs.Bounds.Width - 24);
         Avalonia.Controls.Canvas.SetTop(ThumbDropLine, lineY - 1.5);
         AutoScrollThumbs(at);
     }
@@ -253,6 +254,27 @@ public partial class MainWindow
 
     public Task<Views.WatermarkChoice?> AskWatermarkAsync(Core.Watermark start, int pageCount, int pickedCount, Func<Task<Views.ChosenPicture?>> pickPicture) =>
         Views.WatermarkDialog.AskWatermarkAsync(this, start, pageCount, pickedCount, pickPicture);
+
+    public Task<PDFinium.Core.Document.DocumentInfo?> AskPropertiesAsync(PDFinium.Core.Document.DocumentInfo info, string fileName, int pageCount) =>
+        Views.PropertiesDialog.AskAsync(this, info, fileName, pageCount);
+
+    public async Task<IReadOnlyList<string>> PickFilesToAttachAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions { Title = "Attach files", AllowMultiple = true });
+        return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
+    }
+
+    public async Task<string?> PickAttachmentSavePathAsync(string suggestedName)
+    {
+        var file = await StorageProvider.SaveFilePickerAsync(new Avalonia.Platform.Storage.FilePickerSaveOptions
+        {
+            Title = "Save attached file", SuggestedFileName = suggestedName, ShowOverwritePrompt = true,
+            DefaultExtension = System.IO.Path.GetExtension(suggestedName).TrimStart('.'),
+        });
+        return file?.TryGetLocalPath();
+    }
+
+    public void OpenFile(string path) => _ = Launcher.LaunchFileInfoAsync(new System.IO.FileInfo(path));
 
     public Task<Views.BackgroundChoice?> AskBackgroundAsync(Core.PageBackground start, int pageCount, int pickedCount, Func<Task<Views.ChosenPicture?>> pickPicture) =>
         Views.WatermarkDialog.AskBackgroundAsync(this, start, pageCount, pickedCount, pickPicture);

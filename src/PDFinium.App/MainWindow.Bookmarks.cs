@@ -29,6 +29,14 @@ public partial class MainWindow
         }
     }
 
+    private void OnAttachmentDoubleTapped(object? sender, Avalonia.Input.TappedEventArgs e)
+    {
+        if (Model?.Current is { } doc && doc.OpenAttachmentCommand.CanExecute(null))
+        {
+            doc.OpenAttachmentCommand.Execute(null);
+        }
+    }
+
     private void OnBookmarkKeyDown(object? sender, KeyEventArgs e)
     {
         if (Model?.Current is not { SelectedBookmark: { IsEditing: false } item } doc)
