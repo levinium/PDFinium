@@ -30,8 +30,14 @@ public partial class MainWindow : Window, IShell
         Canvas.EditPropertiesRequested += (_, _) => Properties.FocusName();
 
         // The Comment tab shows the comments beside the page; the Forms tab, field properties.
+        // Fields are built on the Forms tab and fill everywhere else.
         RibbonTabs.SelectionChanged += (_, _) =>
         {
+            if (Model is { } model)
+            {
+                model.FormsTabShowing = RibbonTabs.SelectedIndex == 2;
+            }
+
             if (Model?.Current is { } doc && RibbonTabs.SelectedIndex is 2 or 3)
             {
                 doc.SidePanel = RibbonTabs.SelectedIndex == 3 ? SidePanel.Comments : SidePanel.Properties;
@@ -73,7 +79,12 @@ public partial class MainWindow : Window, IShell
             return;
         }
 
-        if (e.PropertyName == nameof(DocumentViewModel.IsFindOpen))
+        if (e.PropertyName == nameof(DocumentViewModel.HasProposals) && doc.HasProposals)
+        {
+            // Found fields are reviewed where fields are built (a Word form opens with some).
+            RibbonTabs.SelectedIndex = 2;
+        }
+        else if (e.PropertyName == nameof(DocumentViewModel.IsFindOpen))
         {
             if (doc.IsFindOpen)
             {

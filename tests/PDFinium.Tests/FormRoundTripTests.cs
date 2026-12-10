@@ -168,6 +168,42 @@ public class FormRoundTripTests
     }
 
     [Fact]
+    public void Scripts_PDFinium_does_not_run_are_counted_and_its_own_date_scripts_are_not()
+    {
+        // A total that calculates, a number format, a date (understood), a check inherited from a
+        // parent field, and a plain field.
+        var pdf = SamplePdf.Create(
+            catalogExtra: "/AcroForm << /Fields [6 0 R 7 0 R 8 0 R 9 0 R 11 0 R] >>",
+            pageExtra: _ => "/Annots [6 0 R 7 0 R 8 0 R 10 0 R 11 0 R]",
+            extraObjects:
+            [
+                "<< /FT /Tx /T (total) /AA << /C << /S /JavaScript /JS (AFSimple_Calculate\\(\"SUM\", new Array \\(\"a\", \"b\"\\)\\);) >> >> /Type /Annot /Subtype /Widget /Rect [10 10 90 30] /P 4 0 R >>",
+                "<< /FT /Tx /T (amount) /AA << /F << /S /JavaScript /JS (AFNumber_Format\\(2, 0, 0, 0, \"$\", true\\);) >> >> /Type /Annot /Subtype /Widget /Rect [100 10 190 30] /P 4 0 R >>",
+                "<< /FT /Tx /T (when) /AA << /F << /S /JavaScript /JS (AFDate_FormatEx\\(\"mm/dd/yyyy\"\\);) >> /K << /S /JavaScript /JS (AFDate_KeystrokeEx\\(\"mm/dd/yyyy\"\\);) >> >> /Type /Annot /Subtype /Widget /Rect [200 10 290 30] /P 4 0 R >>",
+                "<< /FT /Tx /T (age) /AA << /V << /S /JavaScript /JS (if \\(event.value > 120\\) event.rc = false;) >> >> /Kids [10 0 R] >>",
+                "<< /T (years) /Parent 9 0 R /Type /Annot /Subtype /Widget /Rect [300 10 390 30] /P 4 0 R >>",
+                "<< /FT /Tx /T (plain) /Type /Annot /Subtype /Widget /Rect [400 10 490 30] /P 4 0 R >>",
+            ]);
+
+        var (read, source) = Reopen(pdf);
+        using (source)
+        {
+            Assert.Equal(5, read.Fields.Count);
+            Assert.Equal(FieldKind.Date, read.Fields.Single(f => f.Name == "when").Kind);
+            Assert.Equal(3, read.ScriptedFieldCount);
+        }
+
+        // A form PDFinium made, with its date scripts, has none it doesn't run.
+        var made = SaveNew(SamplePdf.Create(), AllKinds());
+        var (madeRead, madeSource) = Reopen(made);
+        using (madeSource)
+        {
+            Assert.Contains(madeRead.Fields, f => f.Kind == FieldKind.Date);
+            Assert.Equal(0, madeRead.ScriptedFieldCount);
+        }
+    }
+
+    [Fact]
     public void Validation_catches_clashing_names()
     {
         Assert.NotEmpty(FormWriter.Validate([new() { Name = "a", Kind = FieldKind.Text }, new() { Name = "a.b", Kind = FieldKind.Text }]));

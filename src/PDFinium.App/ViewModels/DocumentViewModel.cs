@@ -206,6 +206,37 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     [ObservableProperty]
     public partial bool IsFillMode { get; set; }
 
+    /// <summary>The Forms tab is showing: fields are built and changed there. On every other tab they fill.</summary>
+    [ObservableProperty]
+    public partial bool OnFormsTab { get; set; }
+
+    /// <summary>Fillable areas tinted, so empty fields are easy to find (View > Highlight Fields).</summary>
+    [ObservableProperty]
+    public partial bool HighlightFields { get; set; } = true;
+
+    /// <summary>
+    /// Fields look and work as they do for the person filling the form in: everywhere but the
+    /// Forms tab, and there in Preview & Fill. Selecting, moving and changing fields is for the Forms tab.
+    /// </summary>
+    public bool FieldsFill => IsFillMode || !OnFormsTab;
+
+    /// <summary>A note that the form has scripts PDFinium doesn't run, until it is dismissed.</summary>
+    public string ScriptNotice => _scriptNoticeDismissed || Session.ScriptedFieldCount == 0 ? ""
+        : (Session.ScriptedFieldCount == 1 ? "A field in this form calculates or checks its value" : $"{Session.ScriptedFieldCount} fields in this form calculate or check their values")
+          + " with scripts that Acrobat runs and PDFinium doesn't. Check totals and formats in Acrobat or Reader before sending it.";
+
+    public bool HasScriptNotice => ScriptNotice.Length > 0;
+
+    private bool _scriptNoticeDismissed;
+
+    [RelayCommand]
+    private void DismissScriptNotice()
+    {
+        _scriptNoticeDismissed = true;
+        OnPropertyChanged(nameof(ScriptNotice));
+        OnPropertyChanged(nameof(HasScriptNotice));
+    }
+
     /// <summary>1-based, as shown to the user.</summary>
     [ObservableProperty]
     public partial int CurrentPage { get; set; } = 1;
@@ -234,11 +265,21 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     partial void OnIsFillModeChanged(bool value)
     {
         Tool = EditorTool.Select;
-        if (value)
+        OnFieldsFillChanged();
+    }
+
+    partial void OnOnFormsTabChanged(bool value) => OnFieldsFillChanged();
+
+    partial void OnHighlightFieldsChanged(bool value) => Changed?.Invoke(this, EventArgs.Empty);
+
+    private void OnFieldsFillChanged()
+    {
+        if (FieldsFill)
         {
             Selected.Clear();
         }
 
+        OnPropertyChanged(nameof(FieldsFill));
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -373,6 +414,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     public void Select(FormField? field, bool add = false)
     {
+        if (FieldsFill && field != null)
+        {
+            return;
+        }
+
         if (!add)
         {
             Selected.Clear();
@@ -396,6 +442,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         if (!add)
         {
             Selected.Clear();
+        }
+
+        if (FieldsFill)
+        {
+            return;
         }
 
         foreach (var f in fields.Where(f => !Selected.Contains(f)))

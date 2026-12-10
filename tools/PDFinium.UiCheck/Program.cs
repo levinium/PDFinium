@@ -227,6 +227,73 @@ using (var source = PdfSource.Open(File.ReadAllBytes(sample)))
     Check(read.Fields.Any(f => f.Name == "full_name" && f.Value == "Ada Lovelace"), "saved value reads back");
 }
 
+// Off the Forms tab a form fills as it is, without Preview & Fill: Select and Hand type into
+// fields and tick boxes; every other tool works on the page, even over a field.
+ribbon.SelectedIndex = 1; // Home.
+Pump();
+Check(doc.FieldsFill && !doc.IsFillMode && doc.Selected.Count == 0, "on the Home tab fields fill, and none stays picked");
+Click(PagePoint(200, 150));
+var fillMods = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+window.KeyPress(Key.A, fillMods, PhysicalKey.A, null);
+window.KeyTextInput("Grace Hopper");
+window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+Pump();
+Check(name.Value == "Grace Hopper" && doc.Selected.Count == 0, $"clicking a field on the Home tab types into it, it doesn't pick it ({name.Value})");
+doc.SetToolCommand.Execute(EditorTool.Hand);
+Click(PagePoint(79, 243));
+Check(!agree.IsOn, "with Hand, clicking a check box unticks it");
+var scrollBefore = canvas.FindAncestorOfType<ScrollViewer>()!.Offset;
+DragTo(PagePoint(400, 400), PagePoint(400, 300));
+Check(canvas.FindAncestorOfType<ScrollViewer>()!.Offset.Y > scrollBefore.Y + 50, "with Hand, dragging off a field still scrolls the page");
+canvas.FindAncestorOfType<ScrollViewer>()!.Offset = scrollBefore;
+doc.SetToolCommand.Execute(EditorTool.Select);
+Pump();
+Shot("04a-filling-on-home");
+model.HighlightFields = false;
+Pump();
+Check(!doc.HighlightFields && !model.Settings.HighlightFields, "View > Highlight Fields off reaches the document and is remembered");
+Shot("04b-no-highlight");
+model.HighlightFields = true;
+
+ribbon.SelectedIndex = 3; // Comment.
+Pump();
+var notesBefore = doc.Session.Comments.Count;
+doc.SetToolCommand.Execute(EditorTool.Note);
+Click(PagePoint(200, 150));
+Check(doc.Session.Comments.Count == notesBefore + 1 && name.Value == "Grace Hopper", "a note dropped on a field is a note, not a fill");
+doc.SetToolCommand.Execute(EditorTool.Select);
+doc.UndoCommand.Execute(null);
+doc.UndoCommand.Execute(null);
+doc.UndoCommand.Execute(null);
+Pump();
+Check(doc.Session.Comments.Count == notesBefore && name.Value == "Ada Lovelace" && agree.IsOn, $"undo takes back the note and both fills ({name.Value})");
+
+ribbon.SelectedIndex = 2; // Forms: fields are built and picked here.
+Pump();
+Check(!doc.FieldsFill, "on the Forms tab fields are for building again");
+Click(PagePoint(200, 150));
+Check(doc.Selected.Count == 1 && doc.Selected[0] == name, "on the Forms tab a click picks the field");
+doc.Select(null);
+
+// A form with scripts PDFinium doesn't run (a total here) says so, once, until dismissed.
+var scripted = Path.Combine(work, "Scripted form.pdf");
+File.WriteAllBytes(scripted, SampleForm(catalogExtra: "/AcroForm << /Fields [8 0 R] >>", annots: "/Annots [8 0 R]", extra:
+[
+    "<< /FT /Tx /T (total) /AA << /C << /S /JavaScript /JS (event.value = 1;) >> >> /Type /Annot /Subtype /Widget /Rect [150 420 300 440] /P 4 0 R >>",
+]));
+WaitTask(model.OpenPathAsync(scripted));
+Pump(800);
+var scriptDoc = model.Current!;
+Check(scriptDoc.HasScriptNotice && scriptDoc.ScriptNotice.Contains("Acrobat", StringComparison.Ordinal), $"a form with a calculation says PDFinium doesn't run it ({scriptDoc.ScriptNotice})");
+Shot("04c-script-notice");
+window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "DismissScriptNoticeButton").Command!.Execute(null);
+Pump();
+Check(!scriptDoc.HasScriptNotice, "Got It puts the notice away");
+Check(!model.Documents.First(d => d != scriptDoc && d.Session.Path == sample).HasScriptNotice, "a form without scripts shows no notice");
+WaitTask(model.CloseAsync(scriptDoc));
+model.Current = doc;
+Pump(600);
+
 // The File tab, with the version and update status.
 model.Update.Start();
 ribbon.SelectedIndex = 0;
@@ -1762,7 +1829,8 @@ catch (IOException)
 return failures.Count == 0 ? 0 : 1;
 
 // A two-page Letter document with labels where fields would go.
-static byte[] SampleForm(string? firstPage = null)
+// Extra objects are numbered from 8; annots go on page one.
+static byte[] SampleForm(string? firstPage = null, string catalogExtra = "", string annots = "", string[]? extra = null)
 {
     string Page(int n) => n == 1
         ? firstPage ?? "BT /F1 22 Tf 72 720 Td (Membership application) Tj ET " +
@@ -1772,10 +1840,10 @@ static byte[] SampleForm(string? firstPage = null)
         : "BT /F1 22 Tf 72 720 Td (Page two) Tj ET";
     var objects = new List<string>
     {
-        "<< /Type /Catalog /Pages 2 0 R >>",
+        $"<< /Type /Catalog /Pages 2 0 R {catalogExtra} >>",
         "<< /Type /Pages /Kids [4 0 R 5 0 R] /Count 2 /MediaBox [0 0 612 792] >>",
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /Contents 6 0 R >>",
+        $"<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /Contents 6 0 R {annots} >>",
         "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>",
     };
     foreach (var n in new[] { 1, 2 })
@@ -1783,6 +1851,8 @@ static byte[] SampleForm(string? firstPage = null)
         var text = Page(n);
         objects.Add($"<< /Length {text.Length} >>\nstream\n{text}\nendstream");
     }
+
+    objects.AddRange(extra ?? []);
 
     var sb = new StringBuilder("%PDF-1.7\n");
     var offsets = new List<int>();

@@ -164,6 +164,40 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>Fillable areas tinted in every document, so empty fields are easy to find.</summary>
+    public bool HighlightFields
+    {
+        get => Settings.HighlightFields;
+        set
+        {
+            Settings.HighlightFields = value;
+            Settings.Save();
+            foreach (var doc in Documents)
+            {
+                doc.HighlightFields = value;
+            }
+
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>
+    /// The Forms tab is showing. Fields are built there; on every other tab they fill, so a form
+    /// someone opens to fill in works without looking for a mode.
+    /// </summary>
+    public bool FormsTabShowing
+    {
+        get;
+        set
+        {
+            field = value;
+            foreach (var doc in Documents)
+            {
+                doc.OnFormsTab = value;
+            }
+        }
+    }
+
     /// <summary>The name put on new comments; the computer's user name until the user sets one.</summary>
     public string CommentAuthor
     {
@@ -465,6 +499,8 @@ public sealed partial class MainViewModel : ObservableObject
         doc.PickAttachmentSavePath = _shell.PickAttachmentSavePathAsync;
         doc.OpenFile = _shell.OpenFile;
         doc.SignField = field => SignAsync(doc, field);
+        doc.OnFormsTab = FormsTabShowing;
+        doc.HighlightFields = HighlightFields;
         Documents.Add(doc);
         Current = doc;
     }

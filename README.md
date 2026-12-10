@@ -95,6 +95,16 @@ source, works offline, and saves standard PDFs that Acrobat, browsers and Previe
 
 ## What it does
 
+### It fills forms in
+
+Open any fillable PDF and click a field to type in it, tick a box or pick from a list, on any tab
+but Forms. Save, and the answers are in the file as ordinary form values that every other PDF
+app reads. The places to fill are tinted so empty ones are easy to spot; **Highlight Fields** on
+the View tab turns that off to see the form as it will print.
+
+Some forms add up totals or check entries with scripts that Acrobat runs. PDFinium doesn't run
+them, and says so when a form has them, so you know to check those totals.
+
 ### It finds the fields for you
 
 Open a printed form and choose **Find Fields**. PDFinium looks for blank lines, underscores,

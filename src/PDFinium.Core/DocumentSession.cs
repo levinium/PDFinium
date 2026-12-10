@@ -70,6 +70,9 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
     /// <summary>True when the file had an XFA form, which saving replaces with the standard AcroForm.</summary>
     public bool HadXfa => _read.HasXfa;
 
+    /// <summary>Fields that calculate, check or format with scripts PDFinium doesn't run (Acrobat does).</summary>
+    public int ScriptedFieldCount => _read.ScriptedFieldCount;
+
     public bool CanSave => _securityProblem == null;
 
     public static async Task<DocumentSession> OpenAsync(string path, string? password = null)

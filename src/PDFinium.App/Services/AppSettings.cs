@@ -39,6 +39,9 @@ public sealed class AppSettings
     /// <summary>The name new comments carry; empty means the computer's user name.</summary>
     public string CommentAuthor { get; set; } = "";
 
+    /// <summary>Fillable areas tinted, as Acrobat does.</summary>
+    public bool HighlightFields { get; set; } = true;
+
     private static string FilePath => Path.Combine(AppPaths.Root, "settings.json");
 
     public static AppSettings Load()

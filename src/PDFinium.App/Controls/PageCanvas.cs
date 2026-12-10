@@ -311,7 +311,7 @@ public sealed class PageCanvas : Control
             case nameof(DocumentViewModel.Tool):
                 Cursor = ToolCursor();
                 break;
-            case nameof(DocumentViewModel.IsFillMode):
+            case nameof(DocumentViewModel.IsFillMode) or nameof(DocumentViewModel.FieldsFill):
                 CloseEditor(commit: true);
                 break;
         }
@@ -598,9 +598,9 @@ public sealed class PageCanvas : Control
         {
             if (visible.Contains(f.PageIndex) && f.PageIndex < _pageTops.Length && f != _editing)
             {
-                if (doc.IsFillMode)
+                if (doc.FieldsFill)
                 {
-                    DrawFilled(context, f, FieldViewRect(f));
+                    DrawFilled(context, f, FieldViewRect(f), doc.HighlightFields);
                 }
                 else
                 {
@@ -609,12 +609,12 @@ public sealed class PageCanvas : Control
             }
         }
 
-        if (!doc.IsFillMode)
+        if (!doc.FieldsFill)
         {
             DrawRadioGroups(context, doc, visible);
         }
 
-        if (doc.ShowTabOrder && !doc.IsFillMode)
+        if (doc.ShowTabOrder && !doc.FieldsFill)
         {
             var order = 1;
             foreach (var f in doc.Session.Fields)
@@ -668,7 +668,7 @@ public sealed class PageCanvas : Control
         DrawRedactionMarks(context, doc, visible);
         DrawNotes(context, doc, visible);
 
-        if (!doc.IsFillMode)
+        if (!doc.FieldsFill)
         {
             foreach (var f in doc.Selected.Where(f => visible.Contains(f.PageIndex)))
             {
@@ -2225,17 +2225,21 @@ public sealed class PageCanvas : Control
         }
     }
 
-    /// <summary>How the field looks to someone filling it in (matching its appearance stream).</summary>
-    private void DrawFilled(DrawingContext context, FormField f, Rect r)
+    /// <summary>
+    /// How the field looks to someone filling it in (matching its appearance stream). With
+    /// <paramref name="highlight"/>, fillable areas are tinted so empty ones are easy to find.
+    /// </summary>
+    private void DrawFilled(DrawingContext context, FormField f, Rect r, bool highlight)
     {
         var s = Scale;
         var typeface = new Typeface(FontFamilyFor(f.Font));
         var border = f.Required ? RequiredBorder : f.ShowBorder ? FillBorder : null;
+        var background = highlight && !f.ReadOnly ? FillBackground : f.ShowBorder ? Brushes.White : null;
         switch (f.Kind)
         {
             case FieldKind.Radio:
                 var radius = Math.Min(r.Width, r.Height) / 2;
-                context.DrawEllipse(FillBackground, border, r.Center, radius - 0.5, radius - 0.5);
+                context.DrawEllipse(background, border, r.Center, radius - 0.5, radius - 0.5);
                 if (f.IsOn)
                 {
                     context.DrawEllipse(Brushes.Black, null, r.Center, radius * 0.45, radius * 0.45);
@@ -2243,7 +2247,7 @@ public sealed class PageCanvas : Control
 
                 return;
             case FieldKind.CheckBox:
-                context.DrawRectangle(FillBackground, border, r);
+                context.DrawRectangle(background, border, r);
                 if (f.IsOn)
                 {
                     DrawCheck(context, r);
@@ -2252,7 +2256,7 @@ public sealed class PageCanvas : Control
                 return;
         }
 
-        context.DrawRectangle(FillBackground, border, r);
+        context.DrawRectangle(background, border, r);
         using var clip = context.PushClip(r.Deflate(1));
         var view = Pages[f.PageIndex].Geometry.Rotate is 90 or 270 ? (W: f.Rect.Top - f.Rect.Bottom, H: f.Rect.Right - f.Rect.Left) : (W: f.Rect.Right - f.Rect.Left, H: f.Rect.Top - f.Rect.Bottom);
         if (f.Kind == FieldKind.ListBox)
@@ -2525,7 +2529,8 @@ public sealed class PageCanvas : Control
         base.OnPointerPressed(e);
         var doc = Document;
         var point = e.GetCurrentPoint(this).Properties;
-        if (doc != null && _scroller != null && (point.IsMiddleButtonPressed || (point.IsLeftButtonPressed && doc.Tool == EditorTool.Hand && !doc.IsFillMode)))
+        if (doc != null && _scroller != null && (point.IsMiddleButtonPressed
+            || (point.IsLeftButtonPressed && doc.Tool == EditorTool.Hand && !doc.IsFillMode && !FillsHere(doc, e.GetPosition(this)))))
         {
             _drag = Drag.Pan;
             _dragStart = e.GetPosition(this);
@@ -2572,6 +2577,13 @@ public sealed class PageCanvas : Control
         }
 
         Focus();
+        if (FillsHere(doc, p))
+        {
+            FillAt(p);
+            e.Handled = true;
+            return;
+        }
+
         if (doc.IsFillMode)
         {
             if (FieldAt(p) == null && LinkAt(p) is { } fillLink)
@@ -2805,7 +2817,7 @@ public sealed class PageCanvas : Control
         }
 
         // Not with Ctrl/Cmd: two quick Ctrl+clicks add and remove a field, they don't open it.
-        if (e.ClickCount == 2 && !e.KeyModifiers.HasFlag(PlatformKeys.Command) && FieldAt(p) is { } dbl)
+        if (e.ClickCount == 2 && !e.KeyModifiers.HasFlag(PlatformKeys.Command) && !doc.FieldsFill && FieldAt(p) is { } dbl)
         {
             doc.Select(dbl);
             EditPropertiesRequested?.Invoke(this, EventArgs.Empty);
@@ -2813,7 +2825,7 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (HandleAt(p) is { } handle)
+        if (!doc.FieldsFill && HandleAt(p) is { } handle)
         {
             _drag = Drag.Resize;
             _handle = handle.Handle;
@@ -2822,7 +2834,7 @@ public sealed class PageCanvas : Control
             _dragOriginals = new() { [handle.Field] = handle.Field.Rect };
             _dragGroup = doc.Session.Undo.Group("Resize field");
         }
-        else if (FieldAt(p) is { } field)
+        else if (!doc.FieldsFill && FieldAt(p) is { } field)
         {
             if (e.KeyModifiers.HasFlag(PlatformKeys.Command) && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
             {
@@ -3074,11 +3086,11 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (doc.IsFillMode)
+        if (FillsHere(doc, p) || doc.IsFillMode)
         {
-            Cursor = FieldAt(p) is { ReadOnly: false } f
+            Cursor = FillsHere(doc, p) && FieldAt(p) is { } f
                 ? new Cursor(f.IsTextLike ? StandardCursorType.Ibeam : StandardCursorType.Hand)
-                : Cursor.Default;
+                : doc.IsFillMode ? Cursor.Default : ToolCursor();
             return;
         }
 
@@ -3111,7 +3123,7 @@ public sealed class PageCanvas : Control
                     : overGrip.Handle is 0 or 2 ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner)
                 : TextBoxEdgeAt(p) != null ? new Cursor(StandardCursorType.SizeWestEast)
                 : ShapeAt(p) != null || ImageAt(p) != null ? new Cursor(StandardCursorType.SizeAll)
-                : NoteAt(p) != null || TextBoxAt(p) != null || FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll)
+                : NoteAt(p) != null || TextBoxAt(p) != null || (!doc.FieldsFill && FieldAt(p) != null) ? new Cursor(StandardCursorType.SizeAll)
                 : LinkAt(p) != null ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
         }
     }
@@ -3466,7 +3478,7 @@ public sealed class PageCanvas : Control
         var p = e.TryGetPosition(this, out var at) ? at : doc.Primary is { } primary ? FieldViewRect(primary).Center : default;
         var cmd = PlatformKeys.Command;
         var items = new List<Control>();
-        if (FieldAt(p) is { } field)
+        if (!doc.FieldsFill && FieldAt(p) is { } field)
         {
             if (!doc.Selected.Contains(field))
             {
@@ -3692,6 +3704,13 @@ public sealed class PageCanvas : Control
     }
 
     // ---- Fill mode -----------------------------------------------------------------------
+
+    /// <summary>
+    /// Whether a click here fills a field: in Preview & Fill always; elsewhere off the Forms tab,
+    /// with Select or Hand. Every other tool works on the page, even over a field.
+    /// </summary>
+    private bool FillsHere(DocumentViewModel doc, Point p) =>
+        doc.FieldsFill && (doc.IsFillMode || doc.Tool is EditorTool.Select or EditorTool.Hand) && FieldAt(p) is { ReadOnly: false };
 
     private void FillAt(Point p)
     {

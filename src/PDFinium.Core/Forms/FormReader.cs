@@ -37,6 +37,12 @@ public sealed record FormReadResult(
     /// pages and writes the fields into the form in their place.
     /// </summary>
     public IReadOnlyList<long> Orphans { get; init; } = [];
+
+    /// <summary>
+    /// Fields with scripts PDFinium doesn't run: calculations, checks and formats (other than the
+    /// date formats it understands), which Acrobat runs as the form is filled.
+    /// </summary>
+    public int ScriptedFieldCount { get; init; }
 }
 
 /// <summary>Reads a file's AcroForm into <see cref="FormField"/>s.</summary>
@@ -85,7 +91,8 @@ public static partial class FormReader
 
         // Tab order as the file has it: page by page, in each page's annotation order.
         fields.AddRange(ordered.OrderBy(o => o.Page).ThenBy(o => o.Order).Select(o => o.Field));
-        return new FormReadResult(fields, roots, kept, hasXfa) { Orphans = orphans };
+        var scripted = Nodes(roots).Count(n => n.IsTerminal && HasScriptsNotRun(source, n));
+        return new FormReadResult(fields, roots, kept, hasXfa) { Orphans = orphans, ScriptedFieldCount = scripted };
     }
 
     private static IEnumerable<SourceFieldNode> Nodes(IEnumerable<SourceFieldNode> nodes) => nodes.SelectMany(n => Nodes(n.Children).Prepend(n));
@@ -423,21 +430,57 @@ public static partial class FormReader
 
         foreach (var key in new[] { "F", "K" })
         {
-            var action = source.Get<DictionaryToken>(aa, key);
-            var js = action == null ? null : source.Resolve(action.Data.GetValueOrDefault("JS"));
-            var text = js switch
-            {
-                StringToken s => s.Data,
-                StreamToken st => System.Text.Encoding.Latin1.GetString(PdfStreams.Decode(st)),
-                _ => null,
-            };
-            if (text != null && DateScript().Match(text) is { Success: true } m)
+            if (ScriptOf(source, aa, key) is { } text && DateScript().Match(text) is { Success: true } m)
             {
                 return m.Groups[1].Value;
             }
         }
 
         return null;
+    }
+
+    /// <summary>The JavaScript of one of a field's additional actions, or null.</summary>
+    private static string? ScriptOf(PdfSource source, DictionaryToken aa, string key)
+    {
+        var action = source.Get<DictionaryToken>(aa, key);
+        var js = action == null ? null : source.Resolve(action.Data.GetValueOrDefault("JS"));
+        return js switch
+        {
+            StringToken s => s.Data,
+            StreamToken st => System.Text.Encoding.Latin1.GetString(PdfStreams.Decode(st)),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Whether the field (or the field above it it inherits from) calculates, checks, or formats
+    /// its value with a script PDFinium doesn't run. Date formats don't count: PDFinium keeps them.
+    /// </summary>
+    private static bool HasScriptsNotRun(PdfSource source, SourceFieldNode node)
+    {
+        DictionaryToken? aa = null;
+        for (var n = node; n != null && aa == null; n = n.Parent)
+        {
+            aa = source.Get<DictionaryToken>(n.Dict, "AA");
+        }
+
+        if (aa == null)
+        {
+            return false;
+        }
+
+        foreach (var key in new[] { "C", "V", "F", "K" })
+        {
+            var text = ScriptOf(source, aa, key);
+            if (string.IsNullOrWhiteSpace(text) || (key is "F" or "K" && DateScript().IsMatch(text)))
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 
     [GeneratedRegex(@"/([^\s/]+)\s+([\d.]+)\s+Tf")]
