@@ -25,6 +25,13 @@ public static class OcrEngine
     /// <summary>Uses Vision on any Mac (for tests; Intel Macs always do).</summary>
     internal static bool PreferVision { get; set; }
 
+    /// <summary>
+    /// The longest side the text finder looks at; words are still read from the full picture.
+    /// A 300 dpi Letter page is 3300 px, which made ONNX Runtime hold about 1.8 GB; at 2000 px it
+    /// holds about 0.7 GB, faster, and 7 pt print reads the same.
+    /// </summary>
+    private const int DetectSide = 2000;
+
     private static bool UsesVision =>
         OperatingSystem.IsMacOS() && (PreferVision || RuntimeInformation.ProcessArchitecture == Architecture.X64);
 
@@ -61,7 +68,7 @@ public static class OcrEngine
     private static async Task<IReadOnlyList<OcrWord>> ReadWithPaddleAsync(SKBitmap picture, CancellationToken cancel)
     {
         var ocr = Load();
-        var side = Math.Max(picture.Width, picture.Height);
+        var side = Math.Min(DetectSide, Math.Max(picture.Width, picture.Height));
         var options = RapidOcrOptions.Default with { ImgResize = side, MaxSideLen = side + 200, ReturnWordBox = true };
         var result = await ocr.DetectAsync(picture, options, null, cancel);
         var words = new List<OcrWord>();
@@ -195,6 +202,24 @@ public static class OcrEngine
                 Path.Combine(folder, "latin_PP-OCRv5_rec_mobile_infer.onnx"),
                 Path.Combine(folder, "ppocrv5_latin_dict.txt"),
             ];
+        }
+    }
+
+    /// <summary>
+    /// Unloads the engine when a job is done: ONNX Runtime keeps its working memory for as long
+    /// as the engine lives. The next job loads it again (about a second).
+    /// </summary>
+    public static async Task ReleaseAsync()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            (_ocr as IDisposable)?.Dispose();
+            _ocr = null;
+        }
+        finally
+        {
+            Gate.Release();
         }
     }
 

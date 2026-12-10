@@ -30,25 +30,32 @@ public sealed partial class DocumentSession
 
         var edits = new List<PageObjectEdit>();
         var (read, skipped, words, done) = (0, 0, 0, 0);
-        foreach (var page in Valid(pages).ToList())
+        try
         {
-            cancel.ThrowIfCancellationRequested();
-            if (HasText(await PageItemsAsync(page)))
+            foreach (var page in Valid(pages).ToList())
             {
-                skipped++;
-            }
-            else
-            {
-                var texts = await ReadPageAsync(page, cancel);
-                read++;
-                words += texts.Count;
-                if (texts.Count > 0)
+                cancel.ThrowIfCancellationRequested();
+                if (HasText(await PageItemsAsync(page)))
                 {
-                    edits.Add(new PageObjectEdit(page, []) { Texts = texts });
+                    skipped++;
                 }
-            }
+                else
+                {
+                    var texts = await ReadPageAsync(page, cancel);
+                    read++;
+                    words += texts.Count;
+                    if (texts.Count > 0)
+                    {
+                        edits.Add(new PageObjectEdit(page, []) { Texts = texts });
+                    }
+                }
 
-            progress?.Report(++done);
+                progress?.Report(++done);
+            }
+        }
+        finally
+        {
+            await OcrEngine.ReleaseAsync();
         }
 
         if (edits.Count > 0)
