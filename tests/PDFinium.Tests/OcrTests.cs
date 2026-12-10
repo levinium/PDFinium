@@ -51,13 +51,22 @@ public class OcrTests
         return path;
     }
 
-    [Fact]
-    public async Task Scanned_page_gets_searchable_words_over_their_pictures()
+    /// <summary>The bundled engine everywhere; Apple's Vision (used on Intel Macs) on any Mac.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Scanned_page_gets_searchable_words_over_their_pictures(bool vision)
     {
-        Assert.Null(OcrEngine.UnavailableReason);
+        if (vision && !OperatingSystem.IsMacOS())
+        {
+            Assert.Skip("Vision is Apple's: Macs only.");
+        }
+
+        OcrEngine.PreferVision = vision;
         var path = ScannedPdf();
         try
         {
+            Assert.Null(OcrEngine.UnavailableReason);
             byte[] before;
             await using (var doc = await DocumentSession.OpenAsync(path))
             {
@@ -86,8 +95,18 @@ public class OcrTests
         }
         finally
         {
+            OcrEngine.PreferVision = false;
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void Vision_helper_lines_become_words()
+    {
+        var words = OcrEngine.Parse("10.5\t20\t110\t44.5\tINVOICE\n12\t50\t60\t70\t48,213.00\r\nnot a word line\n1\t2\t3\t4\t \n");
+        Assert.Equal(2, words.Count);
+        Assert.Equal(new OcrWord("INVOICE", 10.5, 20, 110, 44.5), words[0]);
+        Assert.Equal("48,213.00", words[1].Text);
     }
 
     private static double TextWidthPoints(string text)

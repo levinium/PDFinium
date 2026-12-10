@@ -195,7 +195,7 @@ Tools Acrobat Pro has that PDFinium lacked, then things people ask Acrobat for a
 - [x] Split by content: start a new file wherever the words after a label change (an invoice number), named after them; also every N pages and at top-level bookmarks
 
 **F. Scans**
-- [x] OCR: an invisible text layer over scanned pages, so they search, select and copy (Home > Find > Recognize Text). Bundled engine: RapidOcrNet running PaddleOCR's PP-OCRv5 Latin models through ONNX Runtime, about 13 MB of models plus the runtime. Each word is stretched to cover its picture; pages with text are left alone. Not on Intel Macs (no ONNX Runtime build; the app says so). Hebrew left out: the only models for it add about 180 MB
+- [x] OCR: an invisible text layer over scanned pages, so they search, select and copy (Home > Find > Recognize Text). Bundled engine: RapidOcrNet running PaddleOCR's PP-OCRv5 Latin models through ONNX Runtime, about 13 MB of models plus the runtime. Each word is stretched to cover its picture; pages with text are left alone. Intel Macs, which ONNX Runtime has no build for, use Apple's Vision instead, through a small Swift helper (src/PDFinium.VisionOcr) built as a universal program on Mac builds. Hebrew left out: the only models for it add about 180 MB
 
 **G. Certificate signatures**
 - [ ] Sign with a certificate (PAdES) from the system store or a .pfx file

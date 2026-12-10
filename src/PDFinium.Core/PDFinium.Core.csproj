@@ -16,4 +16,24 @@
     <InternalsVisibleTo Include="PDFinium.Tests" />
   </ItemGroup>
 
+  <!-- macOS: the Vision OCR helper (src/PDFinium.VisionOcr), for Macs ONNX Runtime has no build
+       for (Intel). One universal program for both kinds of Mac, copied next to the app. -->
+  <PropertyGroup>
+    <VisionOcrSource>$(MSBuildThisFileDirectory)../PDFinium.VisionOcr/main.swift</VisionOcrSource>
+    <VisionOcrDir>$(MSBuildThisFileDirectory)$(IntermediateOutputPath)vision/</VisionOcrDir>
+    <VisionOcr>$(VisionOcrDir)pdfinium-vision-ocr</VisionOcr>
+  </PropertyGroup>
+
+  <Target Name="CompileVisionOcr" Condition="$([MSBuild]::IsOSPlatform('OSX'))" Inputs="$(VisionOcrSource)" Outputs="$(VisionOcr)">
+    <MakeDir Directories="$(VisionOcrDir)" />
+    <Exec ContinueOnError="WarnAndContinue"
+          Command="swiftc -O -target x86_64-apple-macos11 &quot;$(VisionOcrSource)&quot; -o &quot;$(VisionOcrDir)x64&quot; &amp;&amp; swiftc -O -target arm64-apple-macos11 &quot;$(VisionOcrSource)&quot; -o &quot;$(VisionOcrDir)arm64&quot; &amp;&amp; lipo -create &quot;$(VisionOcrDir)x64&quot; &quot;$(VisionOcrDir)arm64&quot; -output &quot;$(VisionOcr)&quot;" />
+  </Target>
+
+  <Target Name="AddVisionOcr" BeforeTargets="AssignTargetPaths" DependsOnTargets="CompileVisionOcr" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <ItemGroup Condition="Exists('$(VisionOcr)')">
+      <None Include="$(VisionOcr)" Link="pdfinium-vision-ocr" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
 </Project>
