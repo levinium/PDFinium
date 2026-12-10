@@ -24,6 +24,12 @@ internal static class Program
             Environment.Exit(SelfCheck.Run(report));
         }
 
+        // The update test's check of an installed copy, against a test server named here only.
+        if (args is ["--self-check-update", var repository, var feed, var updateReport])
+        {
+            Environment.Exit(SelfCheck.RunUpdate(repository, feed, updateReport));
+        }
+
         // A second launch hands its files to the window already open.
         if (SingleInstance.TryForward(args))
         {

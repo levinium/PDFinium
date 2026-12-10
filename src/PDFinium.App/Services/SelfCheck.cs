@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -8,6 +9,7 @@ using PDFinium.Core;
 using PDFinium.Core.Ocr;
 using PDFinium.Core.Signatures;
 using SkiaSharp;
+using Velopack;
 
 namespace PDFinium.App.Services;
 
@@ -29,7 +31,7 @@ internal static class SelfCheck
             Console.WriteLine(text);
         }
 
-        Line($"PDFinium {typeof(SelfCheck).Assembly.GetName().Version} self-check on {RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture}");
+        Line($"PDFinium {Version} self-check on {RuntimeInformation.OSDescription} {RuntimeInformation.ProcessArchitecture}");
         Line($"App folder: {AppContext.BaseDirectory}");
         Line($"Started in: {Environment.CurrentDirectory}");
 
@@ -82,6 +84,54 @@ internal static class SelfCheck
         }
 
         return failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>The version the build was given (a release's tag), without the commit suffix.</summary>
+    private static string Version =>
+        typeof(SelfCheck).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "?";
+
+    /// <summary>
+    /// <c>PDFinium --self-check-update repository feed report.txt</c>, in an installed copy: finds the
+    /// newer version on the given server, downloads it, and applies it as the app exits, as the
+    /// Restart button does. The update test then checks the installed copy is the new version.
+    /// </summary>
+    public static int RunUpdate(string repository, string feed, string reportPath)
+    {
+        var report = new StringBuilder();
+        void Line(string text)
+        {
+            report.AppendLine(text);
+            Console.WriteLine(text);
+            File.WriteAllText(reportPath, report.ToString());
+        }
+
+        try
+        {
+            Line($"PDFinium {Version} update check against {feed}");
+            var manager = new UpdateManager(new ReleaseFeedSource(repository, feed));
+            if (!manager.IsInstalled)
+            {
+                Line("FAIL this copy isn't installed");
+                return 1;
+            }
+
+            if (manager.CheckForUpdatesAsync().GetAwaiter().GetResult() is not { } update)
+            {
+                Line("FAIL no newer version was found");
+                return 1;
+            }
+
+            Line($"PASS found version {update.TargetFullRelease.Version} ({(update.DeltasToTarget.Length > 0 ? $"{update.DeltasToTarget.Length} delta" : "full")} download)");
+            manager.DownloadUpdatesAsync(update).GetAwaiter().GetResult();
+            Line("PASS downloaded it; applying as the app exits");
+            manager.ApplyUpdatesAndExit(update.TargetFullRelease);
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Line($"FAIL {e}");
+            return 1;
+        }
     }
 
     private static readonly string[] Lines = ["Shipped to Riverside Avenue", "Invoice number 48213", "Total thirty dollars"];
