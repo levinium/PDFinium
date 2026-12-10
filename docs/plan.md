@@ -191,7 +191,7 @@ Tools Acrobat Pro has that PDFinium lacked, then things people ask Acrobat for a
 - [x] Shrink to a target size ("under 10 MB"): search for the picture resolution and quality that fit
 
 **E. Bulk work**
-- [ ] Fill from CSV or Excel: one filled PDF per row, named from a column
+- [x] Fill from CSV or Excel: one filled PDF per row, named from a column (Forms > Bulk > Fill Copies; optional flatten)
 - [ ] Split by content: start a new file wherever matching text changes (an invoice number), named after it
 
 **F. Scans**

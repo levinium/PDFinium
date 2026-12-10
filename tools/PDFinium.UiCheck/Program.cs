@@ -1412,6 +1412,23 @@ if (findDialog != null)
 
 WaitTask(finding);
 
+// Fill Copies: the Forms tab button is on for a form; the dialog pairs columns with fields.
+var fillNames = doc.Session.Fields.Where(f => f.Kind != PDFinium.Core.Forms.FieldKind.Signature).Select(f => f.Name).Distinct().ToList();
+Check(fillNames.Count > 0 && doc.CanFillCopies, $"Fill Copies is on for a form ({fillNames.Count} fields)");
+var sheet = new PDFinium.Core.Data.SheetData([.. fillNames, "Unused"], [[.. fillNames.Select(n => "Value for " + n), "x"], [.. fillNames.Select(_ => ""), ""]]);
+var fillMatches = doc.Session.MatchColumns(sheet.Columns);
+Check(fillMatches.Count == fillNames.Count, $"each heading named after a field fills it ({fillMatches.Count} of {fillNames.Count})");
+var askingFill = PDFinium.App.Views.OutputDialogs.AskFillCopiesAsync(window, "people.csv", sheet, fillMatches, []);
+Pump(600);
+var fillDialog = window.OwnedWindows.LastOrDefault();
+if (fillDialog != null)
+{
+    Shot("22w-fill-copies", fillDialog);
+    fillDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsCancel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(askingFill);
+
 // To Word: the button is there, and the document converts (opened in Word separately).
 ribbon.SelectedIndex = 0;
 Pump();

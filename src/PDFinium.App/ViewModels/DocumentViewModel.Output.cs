@@ -10,8 +10,13 @@ public sealed partial class DocumentViewModel
 
     public bool CanFlatten => (Session.Fields.Count > 0 || Session.Comments.Count > 0) && !IsChangingPages;
 
+    /// <summary>The form has fields to fill and isn't protected (see <see cref="PDFinium.Core.DocumentSession.CantFillCopiesReason"/>).</summary>
+    public bool CanFillCopies => Session.CantFillCopiesReason == null;
+
     private void InitOutput()
     {
+        Session.Fields.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanFillCopies));
+        Session.ProtectionChanged += (_, _) => OnPropertyChanged(nameof(CanFillCopies));
         Session.Fields.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanFlatten));
         Session.Comments.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CanFlatten));
     }

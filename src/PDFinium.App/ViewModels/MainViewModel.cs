@@ -77,6 +77,10 @@ public interface IShell
 
     Task<Views.FindRedactChoice?> AskFindRedactAsync();
 
+    Task<string?> PickDataFileAsync();
+
+    Task<Views.FillCopiesChoice?> AskFillCopiesAsync(string fileName, PDFinium.Core.Data.SheetData data, IReadOnlyDictionary<string, int> matches, IReadOnlyList<string> unmatched);
+
     Task<Views.SignatureChoice?> AskSignatureAsync(PDFinium.Core.Signatures.SignatureStore store);
 
     Task<Views.ExportChoice?> AskExportAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
@@ -659,6 +663,78 @@ public sealed partial class MainViewModel : ObservableObject
         if (field == null)
         {
             Status = "Signature placed. Drag it where it goes, and drag a corner to resize it.";
+        }
+    }
+
+    /// <summary>One filled copy of the form for each row of a CSV file or Excel workbook.</summary>
+    [RelayCommand]
+    private async Task FillCopies()
+    {
+        if (Current is not { } doc)
+        {
+            return;
+        }
+
+        if (doc.Session.CantFillCopiesReason is { } reason)
+        {
+            await _shell.ShowMessageAsync("Can't fill copies", reason);
+            return;
+        }
+
+        if (await _shell.PickDataFileAsync() is not { } file)
+        {
+            return;
+        }
+
+        PDFinium.Core.Data.SheetData data;
+        try
+        {
+            data = PDFinium.Core.Data.SheetData.Read(file);
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            await _shell.ShowMessageAsync("Can't read the table", e.Message);
+            return;
+        }
+
+        var matches = doc.Session.MatchColumns(data.Columns);
+        var names = doc.Session.Fields.Where(f => f.Kind != PDFinium.Core.Forms.FieldKind.Signature).Select(f => f.Name).Distinct().ToList();
+        if (matches.Count == 0)
+        {
+            await _shell.ShowMessageAsync("No column matches a field",
+                "Each column heading in the first row must be a field's name, such as: " + string.Join(", ", names.Take(6)) + (names.Count > 6 ? ", …" : "") + ".");
+            return;
+        }
+
+        if (!data.Rows.Any(r => r.Any(c => c.Length > 0)))
+        {
+            await _shell.ShowMessageAsync("No rows to fill", "The table has headings but no rows under them.");
+            return;
+        }
+
+        var unmatched = names.Where(n => !matches.ContainsKey(n)).ToList();
+        if (await _shell.AskFillCopiesAsync(Path.GetFileName(file), data, matches, unmatched) is not { } choice
+            || await _shell.PickFolderAsync("Choose a folder for the filled copies") is not { } folder)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<int>(done => Status = $"Filling copies: row {done} of {data.Rows.Count}…");
+            var result = await doc.Session.FillCopiesAsync(data, folder, choice.NameColumn, choice.Flatten, progress);
+            Status = $"Saved {(result.Files.Count == 1 ? "1 filled copy" : $"{result.Files.Count} filled copies")} in \"{Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))}\""
+                + (result.EmptyRows > 0 ? $", leaving out {(result.EmptyRows == 1 ? "1 empty row" : $"{result.EmptyRows} empty rows")}." : ".");
+        }
+        catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't fill copies", e.Message);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 

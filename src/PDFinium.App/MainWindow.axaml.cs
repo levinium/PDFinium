@@ -408,6 +408,27 @@ public partial class MainWindow : Window, IShell
 
     public Task<FindRedactChoice?> AskFindRedactAsync() => OutputDialogs.AskFindRedactAsync(this);
 
+    public Task<FillCopiesChoice?> AskFillCopiesAsync(string fileName, PDFinium.Core.Data.SheetData data, IReadOnlyDictionary<string, int> matches, IReadOnlyList<string> unmatched) =>
+        OutputDialogs.AskFillCopiesAsync(this, fileName, data, matches, unmatched);
+
+    private static readonly FilePickerFileType TableType = new("Tables (CSV or Excel)")
+    {
+        Patterns = ["*.csv", "*.tsv", "*.txt", "*.xlsx"],
+        MimeTypes = ["text/csv", "text/tab-separated-values", "text/plain", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+        AppleUniformTypeIdentifiers = ["public.comma-separated-values-text", "public.tab-separated-values-text", "public.plain-text", "org.openxmlformats.spreadsheetml.sheet"],
+    };
+
+    public async Task<string?> PickDataFileAsync()
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose the table to fill copies from",
+            AllowMultiple = false,
+            FileTypeFilter = [TableType, FilePickerFileTypes.All],
+        });
+        return files.Select(f => f.TryGetLocalPath()).OfType<string>().FirstOrDefault();
+    }
+
     public Task<SignatureChoice?> AskSignatureAsync(PDFinium.Core.Signatures.SignatureStore store) => SignatureDialog.AskAsync(this, store, PickImageAsync);
 
     public Task<ExportChoice?> AskExportAsync(int pageCount, int currentPage, IReadOnlyList<int> picked) =>

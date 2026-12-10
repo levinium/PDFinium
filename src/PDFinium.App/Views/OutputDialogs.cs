@@ -16,6 +16,9 @@ public sealed record ExportChoice(ExportOptions Options, IReadOnlyList<int> Page
 /// <summary>What Find and Mark looks for.</summary>
 public sealed record FindRedactChoice(IReadOnlyList<RedactionPattern> Patterns, IReadOnlyList<string> Phrases);
 
+/// <summary>How Fill Copies names and finishes each copy.</summary>
+public sealed record FillCopiesChoice(int? NameColumn, bool Flatten);
+
 /// <summary>A print job for a CUPS printer (macOS and Linux).</summary>
 public sealed record PrintRequest(nint Hdc, string? Printer, int Copies, IReadOnlyList<int> Pages);
 
@@ -111,6 +114,53 @@ public static class OutputDialogs
             Head("Words or Phrases"), phrases,
             Hint("Card numbers are marked only when their check digit is right. Words are found in any case. Text that is part of a picture, such as a scan, can't be found.", 0.75),
             ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
+    /// <summary>
+    /// Fill Copies: which field each column fills, how each copy is named, and whether to flatten.
+    /// </summary>
+    public static async Task<FillCopiesChoice?> AskFillCopiesAsync(Window owner, string fileName, PDFinium.Core.Data.SheetData data, IReadOnlyDictionary<string, int> matches, IReadOnlyList<string> unmatched)
+    {
+        FillCopiesChoice? result = null;
+        var window = Frame("Fill Copies");
+        var rows = data.Rows.Count(r => r.Any(c => c.Length > 0));
+        var pairs = new StackPanel { Spacing = 2 };
+        foreach (var (field, column) in matches.OrderBy(m => m.Value))
+        {
+            pairs.Children.Add(new TextBlock { Text = $"{data.Columns[column]}  →  {field}", FontSize = 13 });
+        }
+
+        var names = new ComboBox { MinWidth = 240, ItemsSource = data.Columns.Select(c => c.Length > 0 ? c : "(no heading)").Append("Row Number").ToList(), SelectedIndex = 0 };
+        var flatten = new CheckBox { Content = "Flatten Each Copy" };
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.FolderOpen, "Choose Folder");
+        ok.Click += (_, _) =>
+        {
+            result = new FillCopiesChoice(names.SelectedIndex >= 0 && names.SelectedIndex < data.Columns.Count ? names.SelectedIndex : null, flatten.IsChecked == true);
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        var controls = new List<Control>
+        {
+            Hint($"{(rows == 1 ? "1 row" : $"{rows} rows")} in \"{fileName}\": each becomes its own filled copy of this form, saved in a folder you choose. This document stays as it is.", 1),
+            Head("Columns and the Fields They Fill"),
+            new ScrollViewer { MaxHeight = 160, Content = pairs },
+        };
+        if (unmatched.Count > 0)
+        {
+            controls.Add(Hint($"Left as they are, since no column has their name: {string.Join(", ", unmatched)}.", 0.75));
+        }
+
+        controls.AddRange(
+        [
+            Head("Name Each Copy By"),
+            names,
+            flatten,
+            Hint("Flattened copies show the values as part of the page, so they can't be changed. Files already in the folder are never replaced: a copy with the same name gets a number.", 0.75),
+            ButtonRow(ok, cancel),
+        ]);
+        window.Content = Layout("Fill Copies", [.. controls]);
         await window.ShowDialog(owner);
         return result;
     }
