@@ -42,7 +42,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, rid: win-x64, exe: PDFinium.exe, native: pdfium.dll }
-          - { os: windows-latest, rid: win-arm64, exe: PDFinium.exe, native: pdfium.dll }
+          # Built on an ARM runner so its self-check can run it.
+          - { os: windows-11-arm, rid: win-arm64, exe: PDFinium.exe, native: pdfium.dll }
           - { os: macos-latest, rid: osx-arm64, exe: PDFinium, native: libpdfium.dylib }
           - { os: macos-latest, rid: osx-x64, exe: PDFinium, native: libpdfium.dylib }
           - { os: ubuntu-latest, rid: linux-x64, exe: PDFinium, native: libpdfium.so }
@@ -135,6 +136,32 @@ jobs:
           echo "$plist"
           plutil -p "$plist" | grep -q com.adobe.pdf || { plutil -p "$plist"; echo "Info.plist has no PDF document type"; exit 1; }
           test -f "$(dirname "$plist")/MacOS/${{ matrix.native }}" || { ls "$(dirname "$plist")/MacOS"; echo "PDFium missing from the bundle"; exit 1; }
+
+      # The package as a user gets it, started from another folder (as opening a PDF from Finder or
+      # Explorer starts it), runs PDFium, Recognize Text, a certificate signature and a save.
+      # Intel Macs run under Rosetta here, which still uses Apple Vision for text.
+      - name: Self-check the package
+        run: |
+          $box = Join-Path ([IO.Path]::GetTempPath()) "pdfinium-self-check"
+          New-Item -ItemType Directory -Force "$box/app" | Out-Null
+          $report = Join-Path $box 'report.txt'
+          if ($IsLinux) {
+            $exe = (Get-ChildItem releases -Filter *.AppImage | Select-Object -First 1).FullName
+            chmod +x $exe
+            $env:APPIMAGE_EXTRACT_AND_RUN = '1'
+          } else {
+            $zip = (Get-ChildItem releases -Filter *-Portable.zip | Select-Object -First 1).FullName
+            if ($IsMacOS) { unzip -q $zip -d "$box/app" } else { Expand-Archive $zip -DestinationPath "$box/app" }
+            $pattern = if ($IsMacOS) { '/Contents/MacOS/' } else { '\\current\\' }
+            $exe = (Get-ChildItem "$box/app" -Recurse -Filter '${{ matrix.exe }}' | Where-Object FullName -match $pattern | Select-Object -First 1).FullName
+          }
+          if (-not $exe) { Get-ChildItem "$box/app" -Recurse | Select-Object -ExpandProperty FullName; throw 'No app found in the package' }
+          "Running $exe"
+          $p = Start-Process $exe -ArgumentList '--self-check', $report -WorkingDirectory $box -PassThru -NoNewWindow
+          $null = $p.Handle
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); throw 'The self-check took more than 10 minutes' }
+          if (Test-Path $report) { Get-Content $report } else { 'No report was written' }
+          if ($p.ExitCode -ne 0) { throw "The self-check failed (exit $($p.ExitCode))" }
 
       - uses: actions/upload-artifact@v4
         with:

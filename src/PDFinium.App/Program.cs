@@ -18,6 +18,12 @@ internal static class Program
 
         velopack.Run();
 
+        // The release jobs' check of a package: no window, no single-instance hand-off.
+        if (args is ["--self-check", var report])
+        {
+            Environment.Exit(SelfCheck.Run(report));
+        }
+
         // A second launch hands its files to the window already open.
         if (SingleInstance.TryForward(args))
         {
