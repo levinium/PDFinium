@@ -179,6 +179,25 @@ public static class OcrEngine
         }
     }
 
+    /// <summary>
+    /// The model files, by full path in the app's folder. RapidOcrNet's own default is a relative
+    /// "models" folder, which only works when the app happens to start in its own folder.
+    /// </summary>
+    internal static IReadOnlyList<string> ModelPaths
+    {
+        get
+        {
+            var folder = Path.Combine(AppContext.BaseDirectory, "models", "v5");
+            return
+            [
+                Path.Combine(folder, "ch_PP-OCRv5_mobile_det.onnx"),
+                Path.Combine(folder, "ch_PP-LCNet_x0_25_textline_ori_cls_mobile.onnx"),
+                Path.Combine(folder, "latin_PP-OCRv5_rec_mobile_infer.onnx"),
+                Path.Combine(folder, "ppocrv5_latin_dict.txt"),
+            ];
+        }
+    }
+
     private static RapidOcr Load()
     {
         if (_ocr != null)
@@ -189,7 +208,8 @@ public static class OcrEngine
         try
         {
             var ocr = new RapidOcr();
-            ocr.InitModels();
+            var paths = ModelPaths;
+            ocr.InitModels(paths[0], paths[1], paths[2], paths[3]);
             return _ocr = ocr;
         }
         catch (Exception e) when (e is DllNotFoundException or BadImageFormatException or TypeInitializationException or FileNotFoundException or DirectoryNotFoundException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException)

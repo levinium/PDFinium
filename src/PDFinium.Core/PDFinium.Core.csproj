@@ -2,8 +2,8 @@
 
   <ItemGroup>
     <PackageReference Include="PdfPig" />
-    <!-- PrivateAssets none: the package copies its models next to the app, which must reach every project using Core. -->
-    <PackageReference Include="RapidOcrNet" PrivateAssets="none" />
+    <!-- The OCR models are listed below as Core's own files, so every app and tool using Core gets them. -->
+    <PackageReference Include="RapidOcrNet" GeneratePathProperty="true" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
@@ -37,4 +37,8 @@
     </ItemGroup>
   </Target>
 
+  <!-- The OCR models, from the package, in models/v5 next to the program (OcrEngine reads them by full path). -->
+  <ItemGroup>
+    <None Include="$(PkgRapidOcrNet)/models/v5/*.*" Link="models/v5/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 </Project>
