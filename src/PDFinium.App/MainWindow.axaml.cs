@@ -377,6 +377,14 @@ public partial class MainWindow : Window, IShell
 
     public Task<string?> AskPasswordAsync(string fileName) => Dialog.AskPasswordAsync(this, fileName);
 
+    public Task<string?> AskPermissionsPasswordAsync(string fileName, bool again) =>
+        Dialog.AskSecretAsync(this, "Permissions password",
+            (again ? "That isn't the permissions password. " : "") + $"The owner of \"{fileName}\" limits what can be done with it. Enter its permissions password to lift the limits.",
+            "Unlock");
+
+    public Task<ProtectionChoice?> AskProtectionAsync(PDFinium.Core.ProtectionStatus now, PDFinium.Core.Protection? pending) =>
+        ProtectionDialog.AskAsync(this, now, pending);
+
     public Task ShowMessageAsync(string title, string message) => Dialog.ShowAsync(this, title, message, ["OK"], cancelIndex: 0);
 
     public async Task<bool> ConfirmAsync(string title, string message, string yes, string no) =>

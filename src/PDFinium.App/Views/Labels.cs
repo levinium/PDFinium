@@ -48,6 +48,18 @@ public static class Labels
     /// <summary>True when a value equals the converter parameter (which tool is on).</summary>
     public static IValueConverter Is { get; } = new EqualsConverter();
 
+    /// <summary>A line about the file's protection, under the Password buttons.</summary>
+    public static IValueConverter ProtectionText { get; } = new FuncValueConverter<PDFinium.Core.ProtectionStatus?, string>(p => p switch
+    {
+        null => "",
+        { Pending: true, IsProtected: false } => "Protection comes off when you save.",
+        { Pending: true } => "New password applies when you save.",
+        { IsProtected: false } => "Not protected.",
+        { Limited: true } => "Limited by the owner.",
+        { HasOpenPassword: true } => $"Needs a password to open ({p.Method}).",
+        _ => $"Limits what others can do ({p.Method}).",
+    });
+
     private sealed class EqualsConverter : IValueConverter
     {
         public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>

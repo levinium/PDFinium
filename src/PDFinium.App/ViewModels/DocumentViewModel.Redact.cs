@@ -19,8 +19,16 @@ public sealed partial class DocumentViewModel
 
     public bool IsRedactTool => Tool is EditorTool.RedactText or EditorTool.RedactArea;
 
+    /// <summary>How the file is protected, for the Protect tab.</summary>
+    public PDFinium.Core.ProtectionStatus Protection => Session.Protection;
+
     private void InitRedaction()
     {
+        Session.ProtectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(Protection));
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
         Session.RedactionMarksChanged += (_, _) =>
         {
             if (SelectedRedaction is { } picked && !Session.RedactionMarks.Contains(picked))

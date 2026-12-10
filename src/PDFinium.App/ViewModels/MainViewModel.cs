@@ -62,6 +62,11 @@ public interface IShell
 
     Task<string?> AskPasswordAsync(string fileName);
 
+    /// <summary>Asks for the permissions password that lifts a file's limits.</summary>
+    Task<string?> AskPermissionsPasswordAsync(string fileName, bool again);
+
+    Task<Views.ProtectionChoice?> AskProtectionAsync(PDFinium.Core.ProtectionStatus now, PDFinium.Core.Protection? pending);
+
     Task ShowMessageAsync(string title, string message);
 
     Task<bool> ConfirmAsync(string title, string message, string yes, string no);
@@ -390,6 +395,11 @@ public sealed partial class MainViewModel : ObservableObject
                 Status = session.KeptFieldCount > 0
                     ? $"{session.KeptFieldCount} field(s) here (buttons or signed signatures) are kept as they are."
                     : "";
+                if (session.Protection.Limited)
+                {
+                    Status = $"The owner of this file allows others to {Views.ProtectionDialog.Describe(session.Protection.Allowed)}. Protect > Unlock lifts the limits.";
+                }
+
                 if (session.HadXfa)
                 {
                     await _shell.ShowMessageAsync("Dynamic form", "This PDF also contains an XFA (dynamic) form. PDFinium edits its standard form fields; saving removes the XFA part so every viewer shows the same fields.");
@@ -598,6 +608,55 @@ public sealed partial class MainViewModel : ObservableObject
     private PDFinium.Core.Watermark _lastWatermark = new();
     private PDFinium.Core.PageBackground _lastBackground = new();
 
+    /// <summary>Passwords to open the file and to limit what others can do.</summary>
+    [RelayCommand]
+    private async Task SetPassword()
+    {
+        if (Current is not { } doc || !await UnlockAsync(doc))
+        {
+            return;
+        }
+
+        if (await _shell.AskProtectionAsync(doc.Session.Protection, doc.Session.PendingProtection) is { } choice)
+        {
+            doc.Session.SetProtection(choice.Protection);
+            Status = choice.Protection == null ? "The password comes off when you save." : "The password applies when you save.";
+        }
+    }
+
+    /// <summary>Lifts the owner's limits for this session with the permissions password.</summary>
+    [RelayCommand]
+    private async Task Unlock()
+    {
+        if (Current is { } doc && await UnlockAsync(doc))
+        {
+            Status = "Unlocked. Every change can be saved now.";
+        }
+    }
+
+    private async Task<bool> UnlockAsync(DocumentViewModel doc)
+    {
+        var again = false;
+        while (!doc.Session.Protection.CanChange)
+        {
+            if (doc.Session.CantSaveReason is { } reason)
+            {
+                await _shell.ShowMessageAsync("Can't change the protection", reason);
+                return false;
+            }
+
+            if (await _shell.AskPermissionsPasswordAsync(doc.Session.DisplayName, again) is not { } password)
+            {
+                return false;
+            }
+
+            doc.Session.UnlockPermissions(password);
+            again = true;
+        }
+
+        return true;
+    }
+
     /// <summary>The document's title, author, subject and keywords.</summary>
     [RelayCommand]
     private async Task Properties()
@@ -713,9 +772,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     public async Task<bool> SaveAsync(DocumentViewModel doc, bool saveAs)
     {
-        if (!doc.Session.CanSave)
+        if (doc.Session.CantSaveReason is { } reason)
         {
-            await _shell.ShowMessageAsync("Can't save yet", "Saving password-protected PDFs isn't supported yet.");
+            await _shell.ShowMessageAsync("Can't save", reason);
             return false;
         }
 
@@ -809,7 +868,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             try
             {
-                RecoveryStore.Write(doc.RecoveryId, doc.Session.Path, doc.Session.Build());
+                RecoveryStore.Write(doc.RecoveryId, doc.Session.Path, doc.Session.BuildForDisk());
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
             {

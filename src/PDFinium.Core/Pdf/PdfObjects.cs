@@ -55,6 +55,11 @@ public sealed record PdfName(string Value) : PdfValue
 /// <summary>A string written as text: PDFDocEncoding for plain ASCII, else UTF-16BE with a BOM.</summary>
 public sealed record PdfTextString(string Value) : PdfValue
 {
+    /// <summary>The string's bytes: PDFDocEncoding for plain ASCII, else UTF-16BE with a BOM.</summary>
+    public byte[] Encoded() => Value.All(c => c is >= ' ' and <= '~')
+        ? Encoding.ASCII.GetBytes(Value)
+        : [0xFE, 0xFF, .. Encoding.BigEndianUnicode.GetBytes(Value)];
+
     public override void WriteTo(Stream output)
     {
         if (Value.All(c => c is >= ' ' and <= '~'))

@@ -389,6 +389,11 @@ internal static partial class Native
 
     public const uint FPDF_NO_INCREMENTAL = 2;
 
+    public const uint FPDF_REMOVE_SECURITY = 3;
+
+    [LibraryImport(Lib)]
+    public static partial int FPDF_GetSecurityHandlerRevision(nint document);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct RectF
     {

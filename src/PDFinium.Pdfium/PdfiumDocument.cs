@@ -471,6 +471,20 @@ public sealed partial class PdfiumDocument : IAsyncDisposable
         return System.Text.Encoding.Unicode.GetString(buffer, 0, (int)length - 2);
     }
 
+    /// <summary>Whether the file is password-protected (opened with its password).</summary>
+    public Task<bool> IsEncryptedAsync() => PdfiumThread.Invoke(() =>
+    {
+        Check();
+        return Native.FPDF_GetSecurityHandlerRevision(_doc) >= 0;
+    });
+
+    /// <summary>The whole file written again without its protection.</summary>
+    public Task<byte[]> SaveDecryptedAsync() => PdfiumThread.Invoke(() =>
+    {
+        Check();
+        return Save(_doc, Native.FPDF_REMOVE_SECURITY);
+    });
+
     private void Check() => ObjectDisposedException.ThrowIf(_doc == 0, this);
 
     public async ValueTask DisposeAsync()

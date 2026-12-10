@@ -581,6 +581,23 @@
             <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=5}" IsEnabled="{Binding HasDocument}">
               <Border Classes="group">
                 <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Password" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding SetPasswordCommand}" ToolTip.Tip="Require a password to open the file, or limit what others can do with it">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="LockClosed" FontSize="24" /><TextBlock Text="Password" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding UnlockCommand}" IsEnabled="{Binding Current.Protection.Limited, FallbackValue=False}"
+                            ToolTip.Tip="Enter the permissions password to lift the owner's limits on this file">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="LockOpen" FontSize="24" /><TextBlock Text="Unlock" /></StackPanel>
+                    </Button>
+                    <StackPanel VerticalAlignment="Center" Margin="6,0,10,0" MaxWidth="200">
+                      <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Subtle}" Text="{Binding Current.Protection, Converter={x:Static v:Labels.ProtectionText}, FallbackValue=''}" />
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Mark for Redaction" />
                   <StackPanel Orientation="Horizontal">
                     <ToggleButton Classes="rb big" ToolTip.Tip="Drag across words to mark them. Stays on until Esc; click a mark and press Delete to unmark it."

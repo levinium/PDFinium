@@ -19,6 +19,7 @@ public static class Dialog
             "Cancel" or "Close" => FluentIcons.Common.Icon.Dismiss,
             "OK" => FluentIcons.Common.Icon.Checkmark,
             "Open" or "Open Recovered Copy" => FluentIcons.Common.Icon.FolderOpen,
+            "Unlock" => FluentIcons.Common.Icon.LockOpen,
             "Get LibreOffice" => FluentIcons.Common.Icon.ArrowDownload,
             _ => null,
         };
@@ -67,12 +68,16 @@ public static class Dialog
         return result;
     }
 
-    public static async Task<string?> AskPasswordAsync(Window owner, string fileName)
+    public static Task<string?> AskPasswordAsync(Window owner, string fileName) =>
+        AskSecretAsync(owner, "Password required", $"\"{fileName}\" is protected. Enter its password to open it.", "Open");
+
+    /// <summary>Asks for a password; null when cancelled.</summary>
+    public static async Task<string?> AskSecretAsync(Window owner, string title, string message, string button)
     {
         string? result = null;
-        var window = Frame("Password required");
+        var window = Frame(title);
         var box = new TextBox { PasswordChar = '•', PlaceholderText = "Password", MinWidth = 300 };
-        var ok = new Button { Content = Label("Open"), MinWidth = 90, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
+        var ok = new Button { Content = Label(button), MinWidth = 90, IsDefault = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         ok.Classes.Add("accent");
         var cancel = new Button { Content = Label("Cancel"), MinWidth = 90, IsCancel = true, HorizontalContentAlignment = HorizontalAlignment.Center };
         ok.Click += (_, _) =>
@@ -87,11 +92,11 @@ public static class Dialog
             Spacing = 10,
             Children =
             {
-                new TextBlock { Text = $"\"{fileName}\" is protected. Enter its password to open it.", TextWrapping = TextWrapping.Wrap, MaxWidth = 440 },
+                new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 440 },
                 box,
             },
         };
-        window.Content = Body("Password required", content, row);
+        window.Content = Body(title, content, row);
         window.Opened += (_, _) => box.Focus();
         await window.ShowDialog(owner);
         return result;

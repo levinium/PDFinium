@@ -69,7 +69,7 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
     /// <summary>True when the file had an XFA form, which saving replaces with the standard AcroForm.</summary>
     public bool HadXfa => _read.HasXfa;
 
-    public bool CanSave => !_source.IsEncrypted;
+    public bool CanSave => _securityProblem == null;
 
     public static async Task<DocumentSession> OpenAsync(string path, string? password = null)
     {
@@ -82,12 +82,43 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
         var pdfium = await PdfiumDocument.OpenAsync(bytes, password);
         try
         {
+            // A protected file is edited unprotected in memory and protected again when saved.
+            StandardSecurity? security = null;
+            string? problem = null;
+            byte[]? locked = null;
+            if (await pdfium.IsEncryptedAsync())
+            {
+                locked = bytes;
+                try
+                {
+                    using var encrypted = PdfSource.Open(bytes, password);
+                    security = StandardSecurity.Read(encrypted, password ?? "")
+                        ?? throw new NotSupportedException("PDFinium couldn't read this file's protection, so it can't save changes to it.");
+                }
+                catch (NotSupportedException e)
+                {
+                    problem = e.Message;
+                }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    problem = "PDFinium couldn't read this file's protection, so it can't save changes to it.";
+                }
+
+                var plain = await pdfium.SaveDecryptedAsync();
+                await pdfium.DisposeAsync();
+                pdfium = await PdfiumDocument.OpenAsync(plain);
+                bytes = plain;
+                password = null;
+            }
+
             var source = await Task.Run(() => PdfSource.Open(bytes, password));
             var read = await Task.Run(() => FormReader.Read(source));
             var comments = await Task.Run(() => CommentReader.Read(source));
             var outline = await Task.Run(() => OutlineReader.Read(source));
             var session = new DocumentSession(path, source, read, comments, pdfium) { _outlineRead = outline, Outline = outline };
             session.ReadDocumentInfo(source);
+            (session._security, session._securityProblem, session._lockedBytes) = (security, problem, locked);
+            session.SnapshotFields();
             return session;
         }
         catch
@@ -149,10 +180,21 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
     public async Task SaveAsync(string? path = null)
     {
         path ??= Path ?? throw new InvalidOperationException("Choose where to save the file.");
+        CheckAllowed();
         var (bytes, added) = await Task.Run(BuildWithComments);
+        StandardSecurity? security;
+        byte[] written;
+        using (var plain = PdfSource.Open(bytes))
+        {
+            security = SecurityToWrite(plain);
+            written = security == null ? bytes : await Task.Run(() => PdfRewriter.Encrypted(plain, security));
+        }
+
         var temp = path + ".pdfinium-saving";
-        await File.WriteAllBytesAsync(temp, bytes);
+        await File.WriteAllBytesAsync(temp, written);
         File.Move(temp, path, overwrite: true);
+        var protectionSaved = _protection.Changed;
+        (_security, _lockedBytes, _protection) = (security, security == null ? null : written, (false, null));
 
         // Later saves build on this version, and every field now exists in the file by its name.
         var source = PdfSource.Open(bytes);
@@ -187,6 +229,14 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
 
         Path = path;
         Undo.MarkSaved();
+        SnapshotFields();
+
+        // The old protection is gone from the file, so the steps that changed it can't be undone.
+        if (protectionSaved)
+        {
+            Undo.Clear();
+            ProtectionChanged?.Invoke(this, EventArgs.Empty);
+        }
 
         // Page changes undo by putting back the file as it was before them, which is gone now.
         if (_pagesChanged)

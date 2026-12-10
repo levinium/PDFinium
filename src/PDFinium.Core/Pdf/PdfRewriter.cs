@@ -217,7 +217,7 @@ internal static class PdfRewriter
     /// The file written whole: every object reachable from the trailer's /Root and /Info, as it is
     /// now (or as <paramref name="overrides"/> has it), under its own number, with a plain xref table.
     /// </summary>
-    public static byte[] Write(PdfSource source, IReadOnlyDictionary<long, PdfValue> overrides)
+    public static byte[] Write(PdfSource source, IReadOnlyDictionary<long, PdfValue> overrides, StandardSecurity? security = null)
     {
         var trailer = source.Trailer;
         var values = new SortedDictionary<long, (int Generation, PdfValue Value)>();
@@ -278,8 +278,23 @@ internal static class PdfRewriter
             Reach(value);
         }
 
+        var size = values.Count == 0 ? 1 : values.Keys.Max() + 1;
+        PdfRef? encryptRef = null;
+        if (security != null)
+        {
+            foreach (var number in values.Keys.ToList())
+            {
+                var (generation, value) = values[number];
+                values[number] = (generation, Encrypted(value, number, generation, security));
+            }
+
+            encryptRef = new PdfRef(size);
+            values[size] = (0, security.Dict);
+            size++;
+        }
+
         var output = new MemoryStream();
-        Ascii(output, "%PDF-1.7\n%");
+        Ascii(output, security?.Revision >= 5 ? "%PDF-2.0\n%" : "%PDF-1.7\n%");
         output.Write([0xE2, 0xE3, 0xCF, 0xD3]);
         Ascii(output, "\n");
         var offsets = new Dictionary<long, (long Offset, int Generation)>();
@@ -291,7 +306,6 @@ internal static class PdfRewriter
             Ascii(output, "\nendobj\n");
         }
 
-        var size = values.Count == 0 ? 1 : values.Keys.Max() + 1;
         var xref = output.Position;
         var table = new StringBuilder(string.Create(CultureInfo.InvariantCulture, $"xref\n0 {size}\n0000000000 65535 f\r\n"));
         for (long n = 1; n < size; n++)
@@ -308,7 +322,15 @@ internal static class PdfRewriter
             trailerDict.Set("Info", info);
         }
 
-        if (trailer.Identifier is { Count: > 0 } id)
+        if (security != null)
+        {
+            trailerDict.Set("Encrypt", encryptRef!);
+            if (security.FileId.Length > 0)
+            {
+                trailerDict.Set("ID", PdfArray.Of(new PdfHexString(security.FileId), new PdfHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))));
+            }
+        }
+        else if (trailer.Identifier is { Count: > 0 } id)
         {
             trailerDict.Set("ID", new PdfArray([.. id.Select(PdfValue.From)]));
         }
@@ -317,6 +339,46 @@ internal static class PdfRewriter
         trailerDict.WriteTo(output);
         Ascii(output, string.Create(CultureInfo.InvariantCulture, $"\nstartxref\n{xref}\n%%EOF\n"));
         return output.ToArray();
+    }
+
+    /// <summary>The file written whole and protected with <paramref name="security"/>.</summary>
+    public static byte[] Encrypted(PdfSource source, StandardSecurity security) => Write(source, new Dictionary<long, PdfValue>(), security);
+
+    /// <summary>An object with its strings and stream data encrypted for object <paramref name="number"/>.</summary>
+    private static PdfValue Encrypted(PdfValue value, long number, int generation, StandardSecurity security)
+    {
+        switch (value)
+        {
+            case PdfRawString s:
+                return new PdfHexString(security.EncryptString(number, generation, s.Bytes));
+            case PdfHexString h:
+                return new PdfHexString(security.EncryptString(number, generation, h.Bytes));
+            case PdfTextString t:
+                return new PdfHexString(security.EncryptString(number, generation, t.Encoded()));
+            case PdfArray a:
+                return new PdfArray([.. a.Items.Select(i => Encrypted(i, number, generation, security))]);
+            case PdfStream st:
+            {
+                var type = (st.Dict["Type"] as PdfName)?.Value;
+                var dict = (PdfDict)Encrypted(st.Dict, number, generation, security);
+                var plain = type == "XRef" || (type == "Metadata" && !security.EncryptMetadata);
+                return new PdfStream(dict, plain ? st.Data : security.EncryptStream(number, generation, st.Data));
+            }
+
+            case PdfDict d:
+            {
+                var copy = new PdfDict();
+                foreach (var (key, item) in d.Entries)
+                {
+                    copy[key] = Encrypted(item, number, generation, security);
+                }
+
+                return copy;
+            }
+
+            default:
+                return value;
+        }
     }
 
     private static void Ascii(Stream output, string text) => output.Write(Encoding.ASCII.GetBytes(text));

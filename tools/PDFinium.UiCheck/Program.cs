@@ -79,10 +79,10 @@ window.DataContext = model;
 window.Show();
 Pump();
 
-void Shot(string name)
+void Shot(string name, Window? of = null)
 {
     Pump(500);
-    var frame = window.CaptureRenderedFrame();
+    var frame = (of ?? window).CaptureRenderedFrame();
 #pragma warning disable CS0618 // The options overload adds nothing for a PNG check image.
     frame?.Save(Path.Combine(output, name + ".png"));
 #pragma warning restore CS0618
@@ -1280,6 +1280,39 @@ doc.Session.Undo.Undo();
 Pump();
 Check(doc.Session.Attachments.Count == 0 && doc.Session.Info.Title != "Four Pages", "undo takes back the title and the attachment");
 doc.ShowLeftPanelCommand.Execute(LeftPanel.Pages);
+ribbon.SelectedIndex = 4;
+Pump();
+
+// Password: the dialog checks the passwords match before Protect can act, and the protection waits for Save.
+ribbon.SelectedIndex = 5;
+var protecting = model.SetPasswordCommand.ExecuteAsync(null);
+Pump(600);
+var protectDialog = window.OwnedWindows.LastOrDefault();
+var protectBoxes = protectDialog?.GetVisualDescendants().OfType<CheckBox>().ToList() ?? [];
+var secrets = protectDialog?.GetVisualDescendants().OfType<TextBox>().ToList() ?? [];
+var protectButton = protectDialog?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsDefault);
+Check(protectBoxes.Count >= 2 && secrets.Count == 4 && protectButton != null, "Password opens its dialog");
+if (protectDialog != null && protectButton != null)
+{
+    protectBoxes[0].IsChecked = true;
+    secrets[0].Text = "open sesame";
+    secrets[1].Text = "open sesamE";
+    Pump();
+    Check(!protectButton.IsEnabled, "Protect waits while the two passwords differ");
+    Shot("22i-password-mismatch", protectDialog);
+    secrets[1].Text = "open sesame";
+    Pump();
+    Check(protectButton.IsEnabled, "matching passwords let Protect act");
+    protectButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(protecting);
+Pump();
+Check(doc.Session.PendingProtection is { OpenPassword: "open sesame" } && doc.Session.Protection.Pending, "the password waits for Save");
+Shot("22j-password-pending");
+doc.Session.Undo.Undo();
+Pump();
+Check(!doc.Session.HasProtectionChanges, "undo takes back the password");
 ribbon.SelectedIndex = 4;
 Pump();
 
