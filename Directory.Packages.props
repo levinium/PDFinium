@@ -38,6 +38,10 @@
     <PackageVersion Include="SkiaSharp" Version="3.119.4" />
     <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="3.119.4" />
 
+    <!-- OCR, bundled: RapidOcrNet (Apache-2.0) runs PaddleOCR's models (Apache-2.0) through ONNX
+         Runtime (MIT); it brings Clipper2 (Boost). -->
+    <PackageVersion Include="RapidOcrNet" Version="4.2.0" />
+
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />

@@ -1449,6 +1449,24 @@ if (splitDialog != null)
 
 WaitTask(splitting);
 
+// Recognize Text: beside Find, asks which pages, and says what it does.
+ribbon.SelectedIndex = 1;
+Pump();
+var ocrButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Command == model.RecognizeTextCommand);
+Check(ocrButton is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "Home > Find has Recognize Text");
+var recognizing = model.RecognizeTextCommand.ExecuteAsync(null);
+Pump(600);
+var ocrDialog = window.OwnedWindows.LastOrDefault();
+var ocrRadios = ocrDialog?.GetVisualDescendants().OfType<RadioButton>().Where(r => r.IsVisible).ToList() ?? [];
+Check(ocrRadios.Count >= 2 && ocrRadios[0].IsChecked == true, "Recognize Text asks which pages, all of them first");
+if (ocrDialog != null)
+{
+    Shot("22y-recognize-text", ocrDialog);
+    ocrDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsCancel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(recognizing);
+
 // To Word: the button is there, and the document converts (opened in Word separately).
 ribbon.SelectedIndex = 0;
 Pump();

@@ -231,9 +231,15 @@
               <Border Classes="group">
                 <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Find" />
-                  <Button Classes="rb big" Command="{Binding Current.OpenFindCommand, FallbackValue={x:Null}}" ToolTip.Tip="Find text in the document (Ctrl+F)">
-                    <StackPanel Spacing="2"><ic:FluentIcon Icon="Search" FontSize="24" /><TextBlock Text="Find" /></StackPanel>
-                  </Button>
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding Current.OpenFindCommand, FallbackValue={x:Null}}" ToolTip.Tip="Find text in the document (Ctrl+F)">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Search" FontSize="24" /><TextBlock Text="Find" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding RecognizeTextCommand}" IsEnabled="{Binding HasDocument}"
+                            ToolTip.Tip="Make scanned pages searchable: hidden text over the words in their pictures (OCR)">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ScanText" FontSize="24" /><TextBlock Text="Recognize Text" /></StackPanel>
+                    </Button>
+                  </StackPanel>
                 </DockPanel>
               </Border>
               <Border Classes="group">

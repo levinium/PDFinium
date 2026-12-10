@@ -159,6 +159,12 @@ public sealed record NewText(string Text, string FontName, double Size, double X
 
     /// <summary>How solid it is drawn, from 0 (not at all) to 1.</summary>
     public double Opacity { get; init; } = 1;
+
+    /// <summary>Not drawn, only there to find, select and copy (the text layer over a scan).</summary>
+    public bool Invisible { get; init; }
+
+    /// <summary>How much wider than the font's own letters, so the words cover a given width.</summary>
+    public double Stretch { get; init; } = 1;
 }
 
 /// <summary>
@@ -614,8 +620,14 @@ public sealed partial class PdfiumDocument
                         Native.FPDFText_SetText(text, r.Text);
                         Native.FPDFPageObj_SetFillColor(text, (r.Color >> 16) & 0xFF, (r.Color >> 8) & 0xFF, r.Color & 0xFF, Alpha(r.Opacity));
                         MarkArtifact(doc, text, edit.Artifact);
+                        if (r.Invisible)
+                        {
+                            Native.FPDFTextObj_SetTextRenderMode(text, 3);
+                        }
+
                         var (cos, sin) = (Math.Cos(r.Angle * Math.PI / 180), Math.Sin(r.Angle * Math.PI / 180));
-                        Native.FPDFPageObj_Transform(text, cos, sin, -sin, cos, r.X, r.Y);
+                        var stretch = r.Stretch is > 0.05 and < 20 ? r.Stretch : 1;
+                        Native.FPDFPageObj_Transform(text, cos * stretch, sin * stretch, -sin, cos, r.X, r.Y);
                         place.Add((text, key));
                     }
                 }

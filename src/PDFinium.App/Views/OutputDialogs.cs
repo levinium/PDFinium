@@ -265,6 +265,27 @@ public static class OutputDialogs
         return result;
     }
 
+    /// <summary>Which pages Recognize Text reads.</summary>
+    public static async Task<IReadOnlyList<int>?> AskRecognizeTextAsync(Window owner, int pageCount, int currentPage, IReadOnlyList<int> picked)
+    {
+        IReadOnlyList<int>? result = null;
+        var window = Frame("Recognize Text");
+        var (all, current, chosen) = PageRadios(pageCount, currentPage, picked);
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.ScanText, "Recognize");
+        ok.Click += (_, _) =>
+        {
+            result = Pages(all, current, chosen, pageCount, currentPage, picked);
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        window.Content = Layout("Recognize Text",
+            Head("Pages"), all, current, chosen,
+            Hint("Scanned pages get hidden text over their words, so you can search, select and copy them. The pages look the same. Pages that already have text are left as they are. Reads English and other languages written in Latin letters.", 0.75),
+            ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
     /// <summary>The print question for CUPS printers: which printer, how many copies, which pages.</summary>
     public static async Task<PrintRequest?> AskPrintAsync(Window owner, IReadOnlyList<string> printers, string? defaultPrinter, int pageCount, int currentPage, IReadOnlyList<int> picked)
     {

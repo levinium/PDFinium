@@ -1,7 +1,9 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <PackageReference Include="PdfPig" />
+    <!-- PrivateAssets none: the package copies its models next to the app, which must reach every project using Core. -->
+    <PackageReference Include="RapidOcrNet" PrivateAssets="none" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
   </ItemGroup>

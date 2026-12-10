@@ -374,6 +374,9 @@ public partial class MainWindow : Window, IShell
     public Task<IReadOnlyList<int>?> AskWordPagesAsync(int pageCount, int currentPage, IReadOnlyList<int> picked) =>
         OutputDialogs.AskWordPagesAsync(this, pageCount, currentPage, picked);
 
+    public Task<IReadOnlyList<int>?> AskRecognizeTextAsync(int pageCount, int currentPage, IReadOnlyList<int> picked) =>
+        OutputDialogs.AskRecognizeTextAsync(this, pageCount, currentPage, picked);
+
     public async Task<string?> PickWordSavePathAsync(string suggestedName)
     {
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

@@ -89,7 +89,9 @@ and saving a form, and writes screenshots: `dotnet run --project tools/PDFinium.
 
 [Avalonia](https://avaloniaui.net/) (UI), [PDFium](https://pdfium.googlesource.com/pdfium/)
 (page rendering, via [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries)),
-[PdfPig](https://github.com/UglyToad/PdfPig) (reading PDF structure) and
+[PdfPig](https://github.com/UglyToad/PdfPig) (reading PDF structure),
+[RapidOcrNet](https://github.com/BobLd/RapidOcrNet) with [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s
+models and [ONNX Runtime](https://onnxruntime.ai/) (recognizing text in scans) and
 [Velopack](https://velopack.io/) (installers and updates). The form writer is PDFinium's own.
 
 ## License

@@ -44,6 +44,8 @@ public interface IShell
 
     Task<IReadOnlyList<int>?> AskWordPagesAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
 
+    Task<IReadOnlyList<int>?> AskRecognizeTextAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
+
     /// <summary>PDFs whose pages go into the open document.</summary>
     Task<IReadOnlyList<string>> PickPdfsToInsertAsync();
 
@@ -759,6 +761,57 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Status = "";
             await _shell.ShowMessageAsync("Can't fill copies", e.Message);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Makes scanned pages searchable: hidden text over the words in their pictures.</summary>
+    [RelayCommand]
+    private async Task RecognizeText()
+    {
+        if (Current is not { IsChangingPages: false } doc)
+        {
+            return;
+        }
+
+        if (!doc.Session.CanSave)
+        {
+            await _shell.ShowMessageAsync("Can't recognize text", doc.Session.CantSaveReason ?? "This file can't be changed.");
+            return;
+        }
+
+        if (PDFinium.Core.Ocr.OcrEngine.UnavailableReason is { } reason)
+        {
+            await _shell.ShowMessageAsync("Can't recognize text", reason);
+            return;
+        }
+
+        var current = Math.Clamp(doc.CurrentPage - 1, 0, Math.Max(0, doc.PageCount - 1));
+        if (await _shell.AskRecognizeTextAsync(doc.PageCount, current, doc.SelectedPages) is not { } pages)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<int>(done => Status = $"Recognizing text: page {done} of {pages.Count}…");
+            var report = await doc.Session.RecognizeTextAsync(pages, progress);
+            string Count(int n, string one, string many) => n == 1 ? "1 " + one : $"{n} {many}";
+            var skipped = report.SkippedWithText > 0 ? $" Left {Count(report.SkippedWithText, "page", "pages")} that already had text." : "";
+            Status = report.Pages == 0
+                ? "Every page already has text, so there was nothing to recognize."
+                : report.Words == 0
+                    ? $"Found no words on {Count(report.Pages, "page", "pages")}.{skipped}"
+                    : $"Recognized {Count(report.Words, "word", "words")} on {Count(report.Pages, "page", "pages")}; they can now be searched and copied.{skipped}";
+        }
+        catch (Exception e) when (e is InvalidOperationException or PdfiumException)
+        {
+            Status = "";
+            await _shell.ShowMessageAsync("Can't recognize text", e.Message);
         }
         finally
         {

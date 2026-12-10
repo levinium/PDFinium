@@ -80,6 +80,14 @@ jobs:
         run: |
           if (-not (Test-Path publish/${{ matrix.native }})) { Get-ChildItem publish | Select-Object -ExpandProperty Name; throw "publish/${{ matrix.native }} is missing" }
 
+      # Recognize Text needs its four model files beside the app; ONNX Runtime has no Intel Mac build,
+      # where the app says so instead.
+      - name: Check the OCR models are included
+        run: |
+          $models = @(Get-ChildItem publish/models/v5 -ErrorAction SilentlyContinue)
+          if ($models.Count -ne 4) { throw "publish/models/v5 has $($models.Count) files, not the 4 OCR models" }
+          if ('${{ matrix.rid }}' -ne 'osx-x64' -and -not (Get-ChildItem publish -Filter '*onnxruntime.*' | Where-Object { $_.Extension -in '.dll', '.so', '.dylib' })) { throw 'ONNX Runtime is missing' }
+
       # macOS: an .icns made from the 1024 px master, and the Info.plist with this version.
       - name: macOS icon and Info.plist
         if: runner.os == 'macOS'
