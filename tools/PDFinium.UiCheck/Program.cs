@@ -1187,6 +1187,44 @@ Pump(600);
 Check(doc.Session.Added.Count - addedBefore == 6, $"the header and footer go on every upright page, the turned one left out ({doc.Session.Added.Count - addedBefore} added; {model.Status})");
 Shot("22b-header-footer");
 
+// Watermark and Background: the questions add them to every page; Remove can act once there is one.
+Check(!doc.RemoveWatermarksCommand.CanExecute(null), "Remove can't act while there is no watermark");
+var marking = model.AddWatermarkCommand.ExecuteAsync(null);
+Pump(600);
+var wmDialog = window.OwnedWindows.LastOrDefault();
+var wmText = wmDialog?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.FindAncestorOfType<NumericUpDown>() == null && t.IsEffectivelyVisible);
+Check(wmText?.Text == "CONFIDENTIAL", $"Watermark starts with CONFIDENTIAL ({wmText?.Text})");
+if (wmDialog != null && wmText != null)
+{
+    wmText.Text = "DRAFT";
+    Pump();
+    var wmFrame = wmDialog.CaptureRenderedFrame();
+#pragma warning disable CS0618
+    wmFrame?.Save(Path.Combine(output, "22c-watermark.png"));
+#pragma warning restore CS0618
+    wmDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(marking);
+Pump(800);
+Check(model.Status == "Added a watermark to 4 pages." && doc.RemoveWatermarksCommand.CanExecute(null), $"the watermark goes on every page and Remove can act ({model.Status})");
+var backing = model.AddBackgroundCommand.ExecuteAsync(null);
+Pump(600);
+var bgDialog = window.OwnedWindows.LastOrDefault();
+if (bgDialog != null)
+{
+    var bgFrame = bgDialog.CaptureRenderedFrame();
+#pragma warning disable CS0618
+    bgFrame?.Save(Path.Combine(output, "22d-background.png"));
+#pragma warning restore CS0618
+    bgDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(backing);
+Pump(800);
+Check(model.Status == "Added a background to 4 pages.", $"the background goes on every page ({model.Status})");
+Shot("22e-watermark-on-page");
+
 // Page Size: the question fills in the page's size; A4 with scaling makes the page A4.
 Click(ThumbPoint(2));
 var sizing = model.ResizePagesCommand.ExecuteAsync(null);
@@ -1218,6 +1256,9 @@ var pagesSaved = Wait(PDFinium.Core.DocumentSession.OpenAsync(pagesPath));
 Check(pagesSaved.Pages.Count == 4 && pagesSaved.Pages[1].Geometry.Rotate == 90, "the changed pages are saved");
 Check(Wait(pagesSaved.TextLinesAsync(0)).Any(l => l.Text.Trim() == "Page 1 of 4"), "the page numbers are saved");
 Check(pagesSaved.Outline is [{ Title: "Page two", PageIndex: 0, Children: [{ Title: "Chapter One", PageIndex: 1 }] }], "the bookmarks are saved");
+var savedMarks = Wait(PDFinium.Pdfium.PdfiumDocument.FindArtifactsAsync(File.ReadAllBytes(pagesPath)));
+Check(savedMarks.Count(a => a.Subtype == "Watermark") == 4 && savedMarks.Count(a => a.Type == "Background") == 4, $"the watermarks and backgrounds are saved, marked as such ({savedMarks.Count})");
+Check(Wait(pagesSaved.TextLinesAsync(0)).Any(l => l.Text.Trim() == "DRAFT"), "the watermark's words are saved");
 WaitTask(pagesSaved.DisposeAsync().AsTask());
 
 // From Word: a Word form becomes a PDF with proposed fields. Converting needs Word or LibreOffice,

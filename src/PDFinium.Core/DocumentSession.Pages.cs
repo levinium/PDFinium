@@ -34,10 +34,13 @@ public sealed partial class DocumentSession
     {
         /// <summary>The bookmarks as they were, and as the file had them.</summary>
         public (IReadOnlyList<Navigation.Bookmark> Now, IReadOnlyList<Navigation.Bookmark> Read) Outline { get; init; }
+
+        /// <summary>Watermarks and backgrounds added or taken off since the last save.</summary>
+        public IReadOnlyList<PageObjectEdit> Stamps { get; init; } = [];
     }
 
     private PagesState Capture() => new(
-        _source, _read, _comments, [.. Fields], [.. Comments], new(_items), new(_edits), [.. _added]) { Outline = (Outline, _outlineRead) };
+        _source, _read, _comments, [.. Fields], [.. Comments], new(_items), new(_edits), [.. _added]) { Outline = (Outline, _outlineRead), Stamps = _stamps };
 
     /// <summary>The state of a file just written: nothing edited, its bookmarks read from it.</summary>
     private static PagesState Fresh(PdfSource source, FormReadResult read, CommentReadResult comments)
@@ -182,6 +185,7 @@ public sealed partial class DocumentSession
             _added.Clear();
             _added.AddRange(state.Added);
             (Outline, _outlineRead) = state.Outline;
+            _stamps = state.Stamps;
         }
         finally
         {

@@ -251,6 +251,12 @@ public partial class MainWindow
     public Task<Views.HeaderFooterChoice?> AskHeaderFooterAsync(Core.HeaderFooter start, int pageCount, int pickedCount, bool bates) =>
         Views.HeaderFooterDialog.AskAsync(this, start, pageCount, pickedCount, bates);
 
+    public Task<Views.WatermarkChoice?> AskWatermarkAsync(Core.Watermark start, int pageCount, int pickedCount, Func<Task<Views.ChosenPicture?>> pickPicture) =>
+        Views.WatermarkDialog.AskWatermarkAsync(this, start, pageCount, pickedCount, pickPicture);
+
+    public Task<Views.BackgroundChoice?> AskBackgroundAsync(Core.PageBackground start, int pageCount, int pickedCount, Func<Task<Views.ChosenPicture?>> pickPicture) =>
+        Views.WatermarkDialog.AskBackgroundAsync(this, start, pageCount, pickedCount, pickPicture);
+
     public Task<Core.Annotations.LinkTarget?> AskLinkAsync(Core.Annotations.LinkTarget? current, int pageCount, int currentPage) =>
         Views.LinkDialog.AskAsync(this, current, pageCount, currentPage);
 

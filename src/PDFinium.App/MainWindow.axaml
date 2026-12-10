@@ -522,6 +522,22 @@
               </Border>
               <Border Classes="group">
                 <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Stamp" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding AddWatermarkCommand}" ToolTip.Tip="Put see-through words or a picture across pages, such as DRAFT or CONFIDENTIAL">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Stamp" FontSize="24" /><TextBlock Text="Watermark" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding AddBackgroundCommand}" ToolTip.Tip="Put a colour or a picture under everything on pages">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ColorBackground" FontSize="24" /><TextBlock Text="Background" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding Current.RemoveWatermarksCommand, FallbackValue={x:Null}}" ToolTip.Tip="Take every watermark and background off every page, including ones other PDF editors added">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Eraser" FontSize="24" /><TextBlock Text="Remove" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Size" />
                   <StackPanel Orientation="Horizontal">
                     <Button Classes="rb big" Command="{Binding ResizePagesCommand}" ToolTip.Tip="Change the paper size of the picked pages, scaling their content to fit or keeping it its size">

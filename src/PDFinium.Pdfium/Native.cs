@@ -309,6 +309,25 @@ internal static partial class Native
     [LibraryImport(Lib)]
     public static partial void FPDFPage_InsertObject(nint page, nint pageObject);
 
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial nint FPDFPageObj_AddMark(nint pageObject, string name);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int FPDFPageObjMark_SetStringParam(nint document, nint pageObject, nint mark, string key, string value);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFPageObj_CountMarks(nint pageObject);
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDFPageObj_GetMark(nint pageObject, CULong index);
+
+    /// <summary>The mark's name as UTF-16 with its terminator; the length is in bytes.</summary>
+    [LibraryImport(Lib)]
+    public static partial int FPDFPageObjMark_GetName(nint mark, nint buffer, CULong length, out CULong written);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int FPDFPageObjMark_GetParamStringValue(nint mark, string key, nint buffer, CULong length, out CULong written);
+
     [LibraryImport(Lib)]
     public static partial int FPDFPage_InsertObjectAtIndex(nint page, nint pageObject, nuint index);
 

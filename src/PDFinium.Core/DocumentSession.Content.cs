@@ -25,7 +25,7 @@ public sealed partial class DocumentSession
     public IReadOnlyList<PageItem> Added => _added;
 
     /// <summary>Something to write into the pages on the next save.</summary>
-    public bool HasContentChanges => _edits.Count > 0 || _added.Count > 0;
+    public bool HasContentChanges => _edits.Count > 0 || _added.Count > 0 || _stamps.Count > 0;
 
     /// <summary>After the pages show changed content: the page pictures need drawing again.</summary>
     public event EventHandler? ContentChanged;
@@ -467,7 +467,7 @@ public sealed partial class DocumentSession
 
     /// <summary>The edits and additions as PDFium makes them.</summary>
     private IReadOnlyList<PageObjectEdit> ObjectEdits() =>
-        [.. _edits.Where(pair => !pair.Key.IsAdded).Select(pair => ObjectEdit(pair.Key, pair.Value)), .. _added.Select(a => ObjectEdit(a, EditOf(a)))];
+        [.. _edits.Where(pair => !pair.Key.IsAdded).Select(pair => ObjectEdit(pair.Key, pair.Value)), .. _added.Select(a => ObjectEdit(a, EditOf(a))), .. _stamps];
 
     private PageObjectEdit ObjectEdit(PageItem item, ItemEdit edit)
     {
@@ -688,6 +688,7 @@ public sealed partial class DocumentSession
     {
         _edits.Clear();
         _added.Clear();
+        _stamps = [];
         _items.Clear();
         Undo.Clear();
         await Pdfium.ReloadAsync(saved, []);

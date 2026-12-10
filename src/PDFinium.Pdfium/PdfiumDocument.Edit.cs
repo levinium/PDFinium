@@ -105,7 +105,23 @@ public readonly record struct ObjectMatrix(double A, double B, double C, double 
 /// A picture to put on the page: JPEG bytes kept as they are, or pixels as straight (not
 /// premultiplied) BGRA. <see cref="Matrix"/> takes the unit square to where it is drawn.
 /// </summary>
-public sealed record NewPicture(int Width, int Height, byte[]? Jpeg, byte[]? Bgra, ObjectMatrix Matrix);
+public sealed record NewPicture(int Width, int Height, byte[]? Jpeg, byte[]? Bgra, ObjectMatrix Matrix)
+{
+    /// <summary>How solid it is drawn, from 0 (not at all) to 1.</summary>
+    public double Opacity { get; init; } = 1;
+}
+
+/// <summary>
+/// A mark saying new content is not part of the page's own: /Artifact with a /Type (such as
+/// Pagination or Background) and a /Subtype (such as Watermark), so it can be found and taken off again.
+/// </summary>
+public sealed record PageArtifact(string Type, string? Subtype);
+
+/// <summary>
+/// A top-level object marked as an /Artifact: its index, its /Type and /Subtype when they are
+/// strings (null when not), and which of the page's artifact blocks it is in, counting from 0.
+/// </summary>
+public sealed record FoundArtifact(int PageIndex, int Index, string? Type, string? Subtype, int Block);
 
 public enum SegmentKind
 {
@@ -124,6 +140,9 @@ public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, ui
 {
     /// <summary>Its line as dashes and gaps, in points; empty for a solid line.</summary>
     public IReadOnlyList<double> Dash { get; init; } = [];
+
+    /// <summary>How solid it is drawn, from 0 (not at all) to 1.</summary>
+    public double Opacity { get; init; } = 1;
 }
 
 /// <summary>
@@ -137,6 +156,9 @@ public sealed record NewText(string Text, string FontName, double Size, double X
 
     /// <summary>Its baseline's direction, in degrees anticlockwise, turning about (X, Y).</summary>
     public double Angle { get; init; }
+
+    /// <summary>How solid it is drawn, from 0 (not at all) to 1.</summary>
+    public double Opacity { get; init; } = 1;
 }
 
 /// <summary>
@@ -180,6 +202,9 @@ public sealed record PageObjectEdit(int PageIndex, IReadOnlyList<int> Objects)
     public NewPicture? Picture { get; init; }
 
     public IReadOnlyList<NewPath> Paths { get; init; } = [];
+
+    /// <summary>Marks the new content as a watermark or background, not the page's own.</summary>
+    public PageArtifact? Artifact { get; init; }
 }
 
 public sealed partial class PdfiumDocument
@@ -558,6 +583,7 @@ public sealed partial class PdfiumDocument
                     var key = KeyOf(edit);
                     if (edit.Picture is { } picture && NewImage(doc, picture) is var image && image != 0)
                     {
+                        MarkArtifact(doc, image, edit.Artifact);
                         place.Add((image, key));
                     }
 
@@ -565,6 +591,7 @@ public sealed partial class PdfiumDocument
                     {
                         if (NewPathObject(path) is var drawn && drawn != 0)
                         {
+                            MarkArtifact(doc, drawn, edit.Artifact);
                             place.Add((drawn, key));
                         }
                     }
@@ -585,7 +612,8 @@ public sealed partial class PdfiumDocument
                         }
 
                         Native.FPDFText_SetText(text, r.Text);
-                        Native.FPDFPageObj_SetFillColor(text, (r.Color >> 16) & 0xFF, (r.Color >> 8) & 0xFF, r.Color & 0xFF, 255);
+                        Native.FPDFPageObj_SetFillColor(text, (r.Color >> 16) & 0xFF, (r.Color >> 8) & 0xFF, r.Color & 0xFF, Alpha(r.Opacity));
+                        MarkArtifact(doc, text, edit.Artifact);
                         var (cos, sin) = (Math.Cos(r.Angle * Math.PI / 180), Math.Sin(r.Angle * Math.PI / 180));
                         Native.FPDFPageObj_Transform(text, cos, sin, -sin, cos, r.X, r.Y);
                         place.Add((text, key));
@@ -686,6 +714,11 @@ public sealed partial class PdfiumDocument
             return 0;
         }
 
+        if (picture.Opacity < 1)
+        {
+            Native.FPDFPageObj_SetFillColor(image, 0, 0, 0, Alpha(picture.Opacity));
+        }
+
         // An image draws into the unit square; the matrix takes it to its place.
         var m = picture.Matrix;
         Native.FPDFPageObj_SetMatrix(image, new Native.Matrix { A = (float)m.A, B = (float)m.B, C = (float)m.C, D = (float)m.D, E = (float)m.E, F = (float)m.F });
@@ -719,12 +752,12 @@ public sealed partial class PdfiumDocument
         Native.FPDFPath_SetDrawMode(path, shape.Fill != null ? 2 : 0, shape.Stroke != null ? 1 : 0);
         if (shape.Fill is { } fill)
         {
-            Native.FPDFPageObj_SetFillColor(path, (fill >> 16) & 0xFF, (fill >> 8) & 0xFF, fill & 0xFF, 255);
+            Native.FPDFPageObj_SetFillColor(path, (fill >> 16) & 0xFF, (fill >> 8) & 0xFF, fill & 0xFF, Alpha(shape.Opacity));
         }
 
         if (shape.Stroke is { } stroke)
         {
-            Native.FPDFPageObj_SetStrokeColor(path, (stroke >> 16) & 0xFF, (stroke >> 8) & 0xFF, stroke & 0xFF, 255);
+            Native.FPDFPageObj_SetStrokeColor(path, (stroke >> 16) & 0xFF, (stroke >> 8) & 0xFF, stroke & 0xFF, Alpha(shape.Opacity));
             Native.FPDFPageObj_SetStrokeWidth(path, (float)shape.Width);
             if (shape.Dash.Count > 0)
             {
@@ -733,6 +766,119 @@ public sealed partial class PdfiumDocument
         }
 
         return path;
+    }
+
+    private static uint Alpha(double opacity) => (uint)Math.Round(Math.Clamp(opacity, 0, 1) * 255);
+
+    private static void MarkArtifact(nint doc, nint obj, PageArtifact? artifact)
+    {
+        if (artifact == null || Native.FPDFPageObj_AddMark(obj, "Artifact") is var mark && mark == 0)
+        {
+            return;
+        }
+
+        Native.FPDFPageObjMark_SetStringParam(doc, obj, mark, "Type", artifact.Type);
+        if (artifact.Subtype != null)
+        {
+            Native.FPDFPageObjMark_SetStringParam(doc, obj, mark, "Subtype", artifact.Subtype);
+        }
+    }
+
+    /// <summary>The objects at the top level of every page of <paramref name="bytes"/> that are marked as an /Artifact.</summary>
+    public static Task<List<FoundArtifact>> FindArtifactsAsync(byte[] bytes) =>
+        PdfiumThread.Invoke(() =>
+        {
+            var found = new List<FoundArtifact>();
+            var buffer = (nint)0;
+            unsafe
+            {
+                buffer = (nint)NativeMemory.Alloc((nuint)Math.Max(1, bytes.Length));
+                Marshal.Copy(bytes, 0, buffer, bytes.Length);
+            }
+
+            var doc = Native.FPDF_LoadMemDocument64(buffer, (nuint)bytes.Length, null);
+            try
+            {
+                for (var p = 0; doc != 0 && p < Native.FPDF_GetPageCount(doc); p++)
+                {
+                    var page = Native.FPDF_LoadPage(doc, p);
+                    if (page == 0)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        // Objects in one marked block share the mark.
+                        var blocks = new Dictionary<nint, int>();
+                        for (var i = 0; i < Native.FPDFPage_CountObjects(page); i++)
+                        {
+                            if (ArtifactOf(Native.FPDFPage_GetObject(page, i)) is var (mark, a) && mark != 0)
+                            {
+                                if (!blocks.TryGetValue(mark, out var block))
+                                {
+                                    blocks[mark] = block = blocks.Count;
+                                }
+
+                                found.Add(new FoundArtifact(p, i, a!.Type, a.Subtype, block));
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        Native.FPDF_ClosePage(page);
+                    }
+                }
+            }
+            finally
+            {
+                if (doc != 0)
+                {
+                    Native.FPDF_CloseDocument(doc);
+                }
+
+                unsafe { NativeMemory.Free((void*)buffer); }
+            }
+
+            return found;
+        });
+
+    /// <summary>An object's /Artifact mark, if it has one.</summary>
+    private static (nint Mark, PageArtifact? Artifact) ArtifactOf(nint obj)
+    {
+        var buffer = Marshal.AllocHGlobal(256);
+        try
+        {
+            return ArtifactOf(obj, buffer);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    private static (nint Mark, PageArtifact? Artifact) ArtifactOf(nint obj, nint text)
+    {
+        string? Read(Func<nint, CULong, (bool Ok, ulong Length)> get)
+        {
+            var (ok, length) = get(text, new CULong(256));
+            return ok && length is >= 2 and <= 256 ? Marshal.PtrToStringUni(text, (int)(length / 2) - 1) : null;
+        }
+
+        for (var m = 0; m < Native.FPDFPageObj_CountMarks(obj); m++)
+        {
+            var mark = Native.FPDFPageObj_GetMark(obj, new CULong((uint)m));
+            if (mark == 0 || Read((b, n) => (Native.FPDFPageObjMark_GetName(mark, b, n, out var l) != 0, l.Value)) != "Artifact")
+            {
+                continue;
+            }
+
+            var type = Read((b, n) => (Native.FPDFPageObjMark_GetParamStringValue(mark, "Type", b, n, out var l) != 0, l.Value));
+            var subtype = Read((b, n) => (Native.FPDFPageObjMark_GetParamStringValue(mark, "Subtype", b, n, out var l) != 0, l.Value));
+            return (mark, new PageArtifact(type!, subtype));
+        }
+
+        return (0, null);
     }
 
     private static void SetDash(nint obj, IReadOnlyList<double> dash)

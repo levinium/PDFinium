@@ -41,6 +41,10 @@ public interface IShell
     /// <summary>Asks where a link goes; <paramref name="current"/> starts it off. Null if cancelled.</summary>
     Task<Views.HeaderFooterChoice?> AskHeaderFooterAsync(PDFinium.Core.HeaderFooter start, int pageCount, int pickedCount, bool bates);
 
+    Task<Views.WatermarkChoice?> AskWatermarkAsync(PDFinium.Core.Watermark start, int pageCount, int pickedCount, Func<Task<Views.ChosenPicture?>> pickPicture);
+
+    Task<Views.BackgroundChoice?> AskBackgroundAsync(PDFinium.Core.PageBackground start, int pageCount, int pickedCount, Func<Task<Views.ChosenPicture?>> pickPicture);
+
     Task<PDFinium.Core.Annotations.LinkTarget?> AskLinkAsync(PDFinium.Core.Annotations.LinkTarget? current, int pageCount, int currentPage);
 
     Task<SaveChoice> AskSaveChangesAsync(string documentName);
@@ -573,6 +577,61 @@ public sealed partial class MainViewModel : ObservableObject
         var done = doc.Session.AddHeaderFooter(choice.Spec, pages, DateTime.Now);
         var skipped = pages.Count - done;
         Status = (done == 1 ? "Added to 1 page." : $"Added to {done} pages.") + (skipped switch { 0 => "", 1 => " 1 page turned on its side was left out.", _ => $" {skipped} pages turned on their side were left out." });
+    }
+
+    /// <summary>The last watermark and background used, to start the next from.</summary>
+    private PDFinium.Core.Watermark _lastWatermark = new();
+    private PDFinium.Core.PageBackground _lastBackground = new();
+
+    /// <summary>Puts words or a picture across pages, see-through.</summary>
+    [RelayCommand]
+    private async Task AddWatermark()
+    {
+        if (Current is not { IsChangingPages: false } doc || !doc.Session.CanSave
+            || await _shell.AskWatermarkAsync(_lastWatermark, doc.PageCount, doc.SelectedPages.Count, PickStampPictureAsync) is not { } choice)
+        {
+            return;
+        }
+
+        _lastWatermark = choice.Spec;
+        var done = doc.Session.AddWatermark(choice.Spec, StampedPages(doc, choice.AllPages));
+        Status = done == 1 ? "Added a watermark to 1 page." : $"Added a watermark to {done} pages.";
+    }
+
+    /// <summary>Puts a colour or a picture under everything on pages.</summary>
+    [RelayCommand]
+    private async Task AddBackground()
+    {
+        if (Current is not { IsChangingPages: false } doc || !doc.Session.CanSave
+            || await _shell.AskBackgroundAsync(_lastBackground, doc.PageCount, doc.SelectedPages.Count, PickStampPictureAsync) is not { } choice)
+        {
+            return;
+        }
+
+        _lastBackground = choice.Spec;
+        var done = doc.Session.AddBackground(choice.Spec, StampedPages(doc, choice.AllPages));
+        Status = done == 1 ? "Added a background to 1 page." : $"Added a background to {done} pages.";
+    }
+
+    private static IReadOnlyList<int> StampedPages(DocumentViewModel doc, bool all) =>
+        all ? [.. Enumerable.Range(0, doc.PageCount)] : [.. doc.SelectedPages.Order()];
+
+    private async Task<Views.ChosenPicture?> PickStampPictureAsync()
+    {
+        if (await _shell.PickImageAsync() is not { } path)
+        {
+            return null;
+        }
+
+        try
+        {
+            return new Views.ChosenPicture(await Task.Run(() => ImageLoader.Load(path)), Path.GetFileName(path));
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            await _shell.ShowMessageAsync("Can't use this picture", e.Message);
+            return null;
+        }
     }
 
     /// <summary>Hides the edges of the picked pages.</summary>
