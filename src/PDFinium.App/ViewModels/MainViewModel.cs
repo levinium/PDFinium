@@ -410,6 +410,7 @@ public sealed partial class MainViewModel : ObservableObject
         doc.AuthorSource = () => CommentAuthor;
         doc.AskLink = (current, page) => _shell.AskLinkAsync(current, doc.PageCount, page);
         doc.OpenUrl = _shell.OpenUrl;
+        doc.Confirm = _shell.ConfirmAsync;
         Documents.Add(doc);
         Current = doc;
     }

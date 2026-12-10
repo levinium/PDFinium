@@ -52,7 +52,7 @@ Status: proposal, nothing built yet. Facts checked 2026-12-08.
 - **Form fields**: our writer emits the field and widget dictionaries **with real appearance streams** (`/AP`) for every field type. It also sets `/NeedAppearances` as a fallback. Appearance streams matter most for **macOS Preview**, which ignores `NeedAppearances`.
 - **Save strategy (decided in Phase 0):** PdfPig (Apache-2.0) parses the file; PDFinium's own writer appends an **incremental update** with the field objects, the pages whose /Annots change, the AcroForm and the catalog. Original bytes and existing signatures stay intact. PDFsharp was dropped because 6.5.0 moved to AGPL-3.0 with a runtime license check.
 
-**Known limits, stated up front:** no PDF JavaScript (calculated fields), no XFA forms (shown read-only with a notice), and whiteout is cosmetic, not secure redaction. The UI will say that last point plainly.
+**Known limits, stated up front:** no PDF JavaScript (calculated fields), no XFA forms (shown read-only with a notice), and whiteout is cosmetic, not secure redaction: Protect > Apply is the real redaction.
 
 ## 4. Platform-specific code (the only places)
 
@@ -174,7 +174,7 @@ each lands:
 - [x] Bookmarks (outline) and links
 - [x] Headers, footers, page numbers, Bates numbers
 - [x] Watermarks and backgrounds
-- [ ] Redaction that truly removes what is underneath
+- [x] Redaction that truly removes what is underneath
 - [ ] Title, author, subject, keywords; file attachments
 - [ ] Password and permissions; shrink file size
 - [ ] Flatten forms and comments; print; export pages as images

@@ -37,10 +37,13 @@ public sealed partial class DocumentSession
 
         /// <summary>Watermarks and backgrounds added or taken off since the last save.</summary>
         public IReadOnlyList<PageObjectEdit> Stamps { get; init; } = [];
+
+        /// <summary>Areas marked for redaction, not applied yet.</summary>
+        public IReadOnlyList<RedactionMark> RedactionMarks { get; init; } = [];
     }
 
     private PagesState Capture() => new(
-        _source, _read, _comments, [.. Fields], [.. Comments], new(_items), new(_edits), [.. _added]) { Outline = (Outline, _outlineRead), Stamps = _stamps };
+        _source, _read, _comments, [.. Fields], [.. Comments], new(_items), new(_edits), [.. _added]) { Outline = (Outline, _outlineRead), Stamps = _stamps, RedactionMarks = RedactionMarks };
 
     /// <summary>The state of a file just written: nothing edited, its bookmarks read from it.</summary>
     private static PagesState Fresh(PdfSource source, FormReadResult read, CommentReadResult comments)
@@ -186,6 +189,7 @@ public sealed partial class DocumentSession
             _added.AddRange(state.Added);
             (Outline, _outlineRead) = state.Outline;
             _stamps = state.Stamps;
+            RedactionMarks = state.RedactionMarks;
         }
         finally
         {
@@ -212,6 +216,7 @@ public sealed partial class DocumentSession
         PagesChanged?.Invoke(this, EventArgs.Empty);
         ContentChanged?.Invoke(this, EventArgs.Empty);
         OutlineChanged?.Invoke(this, EventArgs.Empty);
+        RedactionMarksChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Makes <paramref name="list"/> hold <paramref name="items"/>, one change at a time so listeners see each.</summary>

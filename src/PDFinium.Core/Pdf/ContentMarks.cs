@@ -21,6 +21,35 @@ internal static partial class ContentMarks
         }
 
         var properties = source.Get<DictionaryToken>(page.Dict, "Resources") is { } resources ? source.Get<DictionaryToken>(resources, "Properties") : null;
+        foreach (var (word, operands) in Operations(content))
+        {
+            if (word == "BDC" && operands.Count >= 2 && operands[^2] == "/Artifact")
+            {
+                var props = operands[^1];
+                if (props.StartsWith('/') && properties != null && source.Get<DictionaryToken>(properties, props[1..]) is { } named)
+                {
+                    found.Add((NameOf(named, "Type"), NameOf(named, "Subtype")));
+                }
+                else
+                {
+                    found.Add((Value(props, "Type"), Value(props, "Subtype")));
+                }
+            }
+            else if (word == "BMC" && operands.Count >= 1 && operands[^1] == "/Artifact")
+            {
+                found.Add((null, null));
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// A content stream's operators in order, each with its operands as written (names with their
+    /// slash, dictionaries whole; strings, arrays' brackets and numbers' meaning are not kept).
+    /// </summary>
+    public static IEnumerable<(string Operator, List<string> Operands)> Operations(byte[] content)
+    {
         var operands = new List<string>();
         var text = Encoding.Latin1.GetString(content);
         var i = 0;
@@ -78,7 +107,13 @@ internal static partial class ContentMarks
                 }
 
                 var word = text[start..i];
-                if (word.Length > 0 && (char.IsDigit(word[0]) || word[0] is '+' or '-' or '.'))
+                if (word.Length == 0)
+                {
+                    i++;
+                    continue;
+                }
+
+                if (char.IsDigit(word[0]) || word[0] is '+' or '-' or '.')
                 {
                     operands.Add(word);
                     continue;
@@ -88,29 +123,16 @@ internal static partial class ContentMarks
                 {
                     i = SkipInlineImage(text, i);
                 }
-                else if (word == "BDC" && operands.Count >= 2 && operands[^2] == "/Artifact")
-                {
-                    var props = operands[^1];
-                    if (props.StartsWith('/') && properties != null && source.Get<DictionaryToken>(properties, props[1..]) is { } named)
-                    {
-                        found.Add((NameOf(named, "Type"), NameOf(named, "Subtype")));
-                    }
-                    else
-                    {
-                        found.Add((Value(props, "Type"), Value(props, "Subtype")));
-                    }
-                }
-                else if (word == "BMC" && operands.Count >= 1 && operands[^1] == "/Artifact")
-                {
-                    found.Add((null, null));
-                }
 
-                operands.Clear();
+                yield return (word, operands);
+                operands = [];
             }
         }
-
-        return found;
     }
+
+    /// <summary>The names a content stream draws with Do (pictures and form objects), without their slash.</summary>
+    public static HashSet<string> DrawnObjects(byte[] content) =>
+        [.. Operations(content).Where(o => o.Operator == "Do" && o.Operands.Count > 0 && o.Operands[^1].StartsWith('/')).Select(o => o.Operands[^1][1..])];
 
     private static string? NameOf(DictionaryToken dict, string key) =>
         dict.Data.GetValueOrDefault(key) switch { NameToken n => n.Data, StringToken s => s.Data, _ => null };
@@ -121,7 +143,7 @@ internal static partial class ContentMarks
         return m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) : null;
     }
 
-    private static byte[] Content(PdfSource source, DictionaryToken page)
+    public static byte[] Content(PdfSource source, DictionaryToken page)
     {
         var parts = source.Resolve(page.Data.GetValueOrDefault("Contents")) switch
         {

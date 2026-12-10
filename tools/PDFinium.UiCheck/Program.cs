@@ -1225,6 +1225,31 @@ Pump(800);
 Check(model.Status == "Added a background to 4 pages.", $"the background goes on every page ({model.Status})");
 Shot("22e-watermark-on-page");
 
+// Redaction: Area marks a drag; Apply asks first, then the words under the mark are gone.
+ribbon.SelectedIndex = 5; // Protect.
+doc.GoToPage(0);
+Pump(600);
+Check(!doc.ApplyRedactionsCommand.CanExecute(null), "Apply can't act before anything is marked");
+doc.SetToolCommand.Execute(EditorTool.RedactArea);
+DragTo(PagePoint(60, 62), PagePoint(260, 106));
+Pump();
+Check(doc.Session.RedactionMarks is [{ PageIndex: 0 }] && doc.ApplyRedactionsCommand.CanExecute(null), $"dragging with Area marks the page ({doc.Session.RedactionMarks.Count} marks)");
+Shot("22f-redaction-marked");
+var redacting = doc.ApplyRedactionsCommand.ExecuteAsync(null);
+Pump(600);
+var redactDialog = window.OwnedWindows.LastOrDefault();
+var redactButton = redactDialog?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Redact") || b.Content as string == "Redact");
+Check(redactButton != null, "Apply asks before redacting");
+redactButton?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+WaitTask(redacting);
+Pump(800);
+var redactedWords = Wait(doc.Session.TextLinesAsync(0)).Select(l => l.Text.Trim()).ToList();
+Check(!redactedWords.Contains("Page two") && doc.Session.RedactionMarks.Count == 0, $"the words under the mark are gone ({string.Join(", ", redactedWords)}; {model.Status})");
+Shot("22g-redacted");
+doc.SetToolCommand.Execute(EditorTool.Select);
+ribbon.SelectedIndex = 4;
+Pump();
+
 // Page Size: the question fills in the page's size; A4 with scaling makes the page A4.
 Click(ThumbPoint(2));
 var sizing = model.ResizePagesCommand.ExecuteAsync(null);

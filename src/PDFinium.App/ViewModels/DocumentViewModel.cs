@@ -56,6 +56,10 @@ public enum EditorTool
     Highlight,
     Underline,
     StrikeOut,
+
+    /// <summary>Drag across text, or out an area, to mark it for redaction. These stay on until Esc or another tool.</summary>
+    RedactText,
+    RedactArea,
 }
 
 public enum ZoomMode
@@ -108,6 +112,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         InitPages();
         InitBookmarks();
         InitWatermarks();
+        InitRedaction();
         Selected.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasSingleSelection));
@@ -167,7 +172,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand or EditorTool.EditContent or EditorTool.PageText) && !IsMarkupTool;
 
     /// <summary>A drag across text marks it up.</summary>
-    public bool IsMarkupTool => Tool is EditorTool.Highlight or EditorTool.Underline or EditorTool.StrikeOut;
+    public bool IsMarkupTool => Tool is EditorTool.Highlight or EditorTool.Underline or EditorTool.StrikeOut or EditorTool.RedactText;
 
     public bool IsShapeTool => Tool is EditorTool.Rectangle or EditorTool.Ellipse or EditorTool.Line or EditorTool.Arrow or EditorTool.Whiteout || IsPageShapeTool;
 
@@ -244,6 +249,12 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         OnPropertyChanged(nameof(IsPlacing));
         OnPropertyChanged(nameof(IsMarkupTool));
         OnPropertyChanged(nameof(IsShapeTool));
+        OnPropertyChanged(nameof(IsRedactTool));
+        if (!IsRedactTool)
+        {
+            SelectedRedaction = null;
+        }
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

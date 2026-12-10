@@ -32,6 +32,7 @@
             <TabStripItem Content="Forms" />
             <TabStripItem Content="Comment" />
             <TabStripItem Content="Pages" />
+            <TabStripItem Content="Protect" />
             <TabStripItem Content="View" />
           </TabStrip>
         </StackPanel>
@@ -564,7 +565,43 @@
               </Border>
             </StackPanel>
 
-            <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=5}">
+            <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=5}" IsEnabled="{Binding HasDocument}">
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Mark for Redaction" />
+                  <StackPanel Orientation="Horizontal">
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Drag across words to mark them. Stays on until Esc; click a mark and press Delete to unmark it."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=RedactText, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.RedactText}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="TextT" FontSize="24" /><TextBlock Text="Text" /></StackPanel>
+                    </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Drag out any part of the page, pictures included, to mark it. Stays on until Esc."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=RedactArea, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.RedactArea}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="SelectObject" FontSize="24" /><TextBlock Text="Area" /></StackPanel>
+                    </ToggleButton>
+                    <Button Classes="rb big" Command="{Binding Current.MarkSearchResultsCommand, FallbackValue={x:Null}}" ToolTip.Tip="Mark every place Find found (Ctrl+F to search first)">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="SearchSquare" FontSize="24" /><TextBlock Text="Search Results" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Redact" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding Current.ClearRedactionMarksCommand, FallbackValue={x:Null}}" ToolTip.Tip="Take away every mark, redacting nothing">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Eraser" FontSize="24" /><TextBlock Text="Clear Marks" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding Current.ApplyRedactionsCommand, FallbackValue={x:Null}}" ToolTip.Tip="Take everything under the marks out of the file and cover it in black">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ShieldCheckmark" FontSize="24" /><TextBlock Text="Apply" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=6}">
               <Border Classes="group">
                 <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Panels" />

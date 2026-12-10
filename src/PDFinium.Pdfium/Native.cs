@@ -319,6 +319,37 @@ internal static partial class Native
     public static partial int FPDFPageObj_CountMarks(nint pageObject);
 
     [LibraryImport(Lib)]
+    public static partial nint FPDFText_GetTextObject(nint textPage, int index);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFText_GetCharOrigin(nint textPage, int index, out double x, out double y);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFTextObj_SetTextRenderMode(nint text, int mode);
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDFImageObj_GetBitmap(nint imageObject);
+
+    [LibraryImport(Lib)]
+    public static partial nint FPDFBitmap_GetBuffer(nint bitmap);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFBitmap_GetWidth(nint bitmap);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFBitmap_GetHeight(nint bitmap);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFBitmap_GetStride(nint bitmap);
+
+    /// <summary>0 unknown, 1 grey, 2 BGR, 3 BGRx, 4 BGRA.</summary>
+    [LibraryImport(Lib)]
+    public static partial int FPDFBitmap_GetFormat(nint bitmap);
+
+    [LibraryImport(Lib)]
+    public static partial int FPDFAnnot_GetRect(nint annot, out RectF rect);
+
+    [LibraryImport(Lib)]
     public static partial nint FPDFPageObj_GetMark(nint pageObject, CULong index);
 
     /// <summary>The mark's name as UTF-16 with its terminator; the length is in bytes.</summary>

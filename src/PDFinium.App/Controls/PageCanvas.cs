@@ -134,7 +134,7 @@ public sealed class PageCanvas : Control
     private Cursor ToolCursor() => Document switch
     {
         { IsMarkupTool: true } or { Tool: EditorTool.AddText } => new Cursor(StandardCursorType.Ibeam),
-        { IsPlacing: true } => new Cursor(StandardCursorType.Cross),
+        { IsPlacing: true } or { Tool: EditorTool.RedactArea } => new Cursor(StandardCursorType.Cross),
         { Tool: EditorTool.Hand } => new Cursor(StandardCursorType.Hand),
         _ => Cursor.Default,
     };
@@ -665,6 +665,7 @@ public sealed class PageCanvas : Control
         }
 
         DrawLinks(context, doc, visible);
+        DrawRedactionMarks(context, doc, visible);
         DrawNotes(context, doc, visible);
 
         if (!doc.IsFillMode)
@@ -1603,6 +1604,24 @@ public sealed class PageCanvas : Control
         }
     }
 
+    private static readonly IBrush RedactFill = new SolidColorBrush(Color.FromArgb(0x40, 0xD3, 0x2F, 0x2F));
+    private static readonly Pen RedactPen = new(new SolidColorBrush(Color.FromRgb(0xD3, 0x2F, 0x2F)), 1.2);
+    private static readonly Pen RedactSelectedPen = new(new SolidColorBrush(Color.FromRgb(0xD3, 0x2F, 0x2F)), 2.5);
+
+    /// <summary>The redaction mark under the pointer.</summary>
+    private PDFinium.Core.RedactionMark? RedactionMarkAt(Point p) =>
+        Document!.Session.RedactionMarks.LastOrDefault(m => m.PageIndex >= 0 && m.PageIndex < _pageTops.Length && ToView(m.PageIndex, m.Area).Contains(p));
+
+    /// <summary>Areas marked for redaction: red boxes, always shown until they are applied.</summary>
+    private void DrawRedactionMarks(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        foreach (var m in doc.Session.RedactionMarks.Where(m => visible.Contains(m.PageIndex)))
+        {
+            var selected = m == doc.SelectedRedaction;
+            context.DrawRectangle(RedactFill, selected ? RedactSelectedPen : RedactPen, ToView(m.PageIndex, m.Area));
+        }
+    }
+
     /// <summary>Follows a link: to its page here, or to its web address in the browser.</summary>
     private void Follow(DocumentViewModel doc, Comment link)
     {
@@ -1681,6 +1700,12 @@ public sealed class PageCanvas : Control
     /// <summary>The shape being drawn, from where the drag began to the pointer.</summary>
     private void DrawShapePreview(DrawingContext context, DocumentViewModel doc)
     {
+        if (doc.Tool == EditorTool.RedactArea && PageRect(_dragPage) is not null)
+        {
+            context.DrawRectangle(RedactFill, RedactPen, ToView(_dragPage, Upright(DrawnShape(_dragStart, _shapeEnd))));
+            return;
+        }
+
         if (ShapeKind(doc.Tool) is not { } kind || PageRect(_dragPage) is null)
         {
             return;
@@ -1726,6 +1751,9 @@ public sealed class PageCanvas : Control
         EditorTool.Link => CommentKind.Link,
         _ => null,
     };
+
+    private static PdfRect Upright(PdfRect r) =>
+        new(Math.Min(r.Left, r.Right), Math.Min(r.Bottom, r.Top), Math.Max(r.Left, r.Right), Math.Max(r.Bottom, r.Top));
 
     /// <summary>The drag in page space: start at (Left, Bottom), end at (Right, Top).</summary>
     private PdfRect DrawnShape(Point from, Point to)
@@ -2600,6 +2628,34 @@ public sealed class PageCanvas : Control
             return;
         }
 
+        // Redaction tools: a mark is picked (for Delete); elsewhere a drag marks more.
+        if (doc.IsRedactTool && RedactionMarkAt(p) is { } mark)
+        {
+            doc.SelectedRedaction = mark;
+            Focus();
+            e.Handled = true;
+            return;
+        }
+
+        if (doc.IsRedactTool)
+        {
+            doc.SelectedRedaction = null;
+        }
+
+        if (doc.Tool == EditorTool.RedactArea)
+        {
+            _dragPage = PageAt(p);
+            if (_dragPage >= 0)
+            {
+                _drag = Drag.DrawShape;
+                _shapeEnd = p;
+                e.Pointer.Capture(this);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (doc.IsShapeTool)
         {
             _dragPage = PageAt(p);
@@ -3099,6 +3155,13 @@ public sealed class PageCanvas : Control
                 }
 
                 break;
+            case Drag.DrawShape when doc.Tool == EditorTool.RedactArea:
+                if (Math.Abs(_shapeEnd.X - _dragStart.X) >= 4 || Math.Abs(_shapeEnd.Y - _dragStart.Y) >= 4)
+                {
+                    doc.AddRedactionMarks(_dragPage, [Upright(DrawnShape(_dragStart, _shapeEnd))]);
+                }
+
+                break;
             case Drag.DrawShape when ShapeKind(doc.Tool) is { } shapeKind:
                 var end = _shapeEnd;
                 if (Math.Abs(end.X - _dragStart.X) < 4 && Math.Abs(end.Y - _dragStart.Y) < 4)
@@ -3126,6 +3189,9 @@ public sealed class PageCanvas : Control
                     doc.Tool = EditorTool.Select;
                 }
 
+                break;
+            case Drag.SelectText when _textLines.Count > 0 && doc.Tool == EditorTool.RedactText:
+                doc.AddRedactionMarks(_dragPage, _textLines.Select(r => new PdfRect(r.Left - 1, r.Bottom - 1, r.Right + 1, r.Top + 1)));
                 break;
             case Drag.SelectText when _textLines.Count > 0:
                 var kind = doc.Tool switch
@@ -3565,6 +3631,13 @@ public sealed class PageCanvas : Control
                 doc.SelectComment(null);
             }
 
+            e.Handled = true;
+            return;
+        }
+
+        if (doc.SelectedRedaction is { } picked && e.Key is Key.Delete or Key.Back)
+        {
+            doc.RemoveRedactionMark(picked);
             e.Handled = true;
             return;
         }
