@@ -217,6 +217,16 @@
               </Border>
               <Border Classes="group">
                 <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Sign" />
+                  <StackPanel Orientation="Horizontal">
+                    <Button Classes="rb big" Command="{Binding SignCommand}" ToolTip.Tip="Sign: type, draw or pick a picture of your signature, or use one you kept. In Preview &amp; Fill, clicking a signature field does the same.">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Signature" FontSize="24" /><TextBlock Text="Sign" /></StackPanel>
+                    </Button>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group">
+                <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Find" />
                   <Button Classes="rb big" Command="{Binding Current.OpenFindCommand, FallbackValue={x:Null}}" ToolTip.Tip="Find text in the document (Ctrl+F)">
                     <StackPanel Spacing="2"><ic:FluentIcon Icon="Search" FontSize="24" /><TextBlock Text="Find" /></StackPanel>

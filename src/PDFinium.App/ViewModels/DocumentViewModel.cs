@@ -492,6 +492,9 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     /// <summary>Tells the window what a command did, for the status bar.</summary>
     public event Action<string>? Notice;
 
+    /// <summary>Signs a signature field: asks for a signature and places it in the field.</summary>
+    public Func<FormField, Task>? SignField { get; set; }
+
     // ---- Find fields --------------------------------------------------------------------------
 
     private readonly HashSet<FormField> _proposed = [];

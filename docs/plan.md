@@ -178,7 +178,7 @@ each lands:
 - [x] Title, author, subject, keywords; file attachments
 - [x] Password and permissions; shrink file size
 - [x] Flatten forms and comments; print; export pages as images
-- [ ] Signatures (typed, drawn, picture)
+- [x] Signatures (typed, drawn, picture)
 - [ ] PDF to Word (last)
 
 ## 7. Solution structure

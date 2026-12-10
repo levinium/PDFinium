@@ -1495,7 +1495,7 @@ public sealed class PageCanvas : Control
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ImageData, Bitmap> Decoded = [];
 
     /// <summary>A picture ready to draw, decoded once.</summary>
-    private static Bitmap? BitmapOf(ImageData image)
+    internal static Bitmap? BitmapOf(ImageData image)
     {
         if (Decoded.TryGetValue(image, out var cached))
         {
@@ -3076,7 +3076,7 @@ public sealed class PageCanvas : Control
 
         if (doc.IsFillMode)
         {
-            Cursor = FieldAt(p) is { ReadOnly: false, Kind: not FieldKind.Signature } f
+            Cursor = FieldAt(p) is { ReadOnly: false } f
                 ? new Cursor(f.IsTextLike ? StandardCursorType.Ibeam : StandardCursorType.Hand)
                 : Cursor.Default;
             return;
@@ -3698,6 +3698,16 @@ public sealed class PageCanvas : Control
         CloseEditor(commit: true);
         if (FieldAt(p) is not { ReadOnly: false } f)
         {
+            return;
+        }
+
+        if (f.Kind == FieldKind.Signature)
+        {
+            if (DataContext is DocumentViewModel { SignField: { } sign })
+            {
+                _ = sign(f);
+            }
+
             return;
         }
 

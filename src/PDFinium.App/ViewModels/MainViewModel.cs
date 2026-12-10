@@ -69,6 +69,8 @@ public interface IShell
 
     Task<Views.FlattenChoice?> AskFlattenAsync(int fields, int comments);
 
+    Task<Views.SignatureChoice?> AskSignatureAsync(PDFinium.Core.Signatures.SignatureStore store);
+
     Task<Views.ExportChoice?> AskExportAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
 
     /// <summary>Asks which printer and pages: the system's dialog on Windows, PDFinium's for CUPS elsewhere.</summary>
@@ -444,6 +446,7 @@ public sealed partial class MainViewModel : ObservableObject
         doc.PickFilesToAttach = _shell.PickFilesToAttachAsync;
         doc.PickAttachmentSavePath = _shell.PickAttachmentSavePathAsync;
         doc.OpenFile = _shell.OpenFile;
+        doc.SignField = field => SignAsync(doc, field);
         Documents.Add(doc);
         Current = doc;
     }
@@ -616,6 +619,40 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The last watermark and background used, to start the next from.</summary>
     private PDFinium.Core.Watermark _lastWatermark = new();
     private PDFinium.Core.PageBackground _lastBackground = new();
+
+    /// <summary>Signatures kept on this computer, in PDFinium's own folder.</summary>
+    private static PDFinium.Core.Signatures.SignatureStore Signatures => new(Path.Combine(AppPaths.Root, "Signatures"));
+
+    /// <summary>Places a signature: typed, drawn, from a picture, or one kept from before.</summary>
+    [RelayCommand]
+    private Task Sign() => Current is { } doc ? SignAsync(doc, null) : Task.CompletedTask;
+
+    private async Task SignAsync(DocumentViewModel doc, PDFinium.Core.Forms.FormField? field)
+    {
+        var store = Signatures;
+        if (await _shell.AskSignatureAsync(store) is not { } choice)
+        {
+            return;
+        }
+
+        if (choice.Keep)
+        {
+            try
+            {
+                store.Save(choice.Image);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Status = "The signature is placed but couldn't be kept for next time: " + e.Message;
+            }
+        }
+
+        doc.AddSignature(choice.Image, field);
+        if (field == null)
+        {
+            Status = "Signature placed. Drag it where it goes, and drag a corner to resize it.";
+        }
+    }
 
     /// <summary>Draws fields and comments into the pages.</summary>
     [RelayCommand]

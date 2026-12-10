@@ -1383,6 +1383,73 @@ if (exportDialog != null)
 
 WaitTask(exporting);
 Shot("22o-file-tab-output");
+
+// Sign: type a name, place it, and keep it; it comes back as a kept signature, and signs a field.
+ribbon.SelectedIndex = 1;
+Pump();
+var commentsBeforeSign = doc.Session.Comments.Count;
+var signing = model.SignCommand.ExecuteAsync(null);
+Pump(600);
+var signDialog = window.OwnedWindows.LastOrDefault();
+Check(signDialog != null, "Sign opens its dialog");
+if (signDialog != null)
+{
+    var signName = signDialog.GetVisualDescendants().OfType<TextBox>().First();
+    signName.Text = "Ada Lovelace";
+    var place = signDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault);
+    for (var i = 0; i < 30 && !place.IsEnabled; i++)
+    {
+        Pump(100);
+    }
+
+    var typedList = signDialog.GetVisualDescendants().OfType<ListBox>().First();
+    Check(place.IsEnabled, $"a typed name can be placed (tab {signDialog.GetVisualDescendants().OfType<TabControl>().First().SelectedIndex}, font {typedList.SelectedIndex})");
+    Shot("22p-sign-type", signDialog);
+    var signTabs = signDialog.GetVisualDescendants().OfType<TabControl>().First();
+    signTabs.SelectedIndex = 1;
+    Pump(300);
+    Check(!place.IsEnabled, "an empty pad can't be placed");
+    var pad = signDialog.GetVisualDescendants().OfType<PDFinium.App.Views.InkPad>().First();
+    pad.AddStroke([new(40, 120), new(80, 60), new(120, 120), new(160, 60), new(200, 110), new(260, 90)]);
+    Pump(300);
+    Check(place.IsEnabled, "a drawn signature can be placed");
+    Shot("22q-sign-draw", signDialog);
+    signTabs.SelectedIndex = 0;
+    Pump(300);
+    place.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(signing);
+Pump(400);
+var placed = doc.Session.Comments.Count == commentsBeforeSign + 1 ? doc.Session.Comments[^1] : null;
+Check(placed is { Kind: PDFinium.Core.Annotations.CommentKind.Image } && placed.Rect.Right - placed.Rect.Left <= 181, $"the signature is placed as a picture about 2.5 inches wide ({placed?.Rect})");
+var kept = Directory.GetFiles(Path.Combine(AppPaths.Root, "Signatures"), "*.png").Length;
+Check(kept == 1, $"the signature is kept on this computer ({kept})");
+Shot("22r-signed");
+
+var signField = new PDFinium.Core.Forms.FormField { Name = "signhere", Kind = PDFinium.Core.Forms.FieldKind.Signature, PageIndex = 0, Rect = new PdfRect(300, 100, 480, 140) };
+doc.Session.Fields.Add(signField);
+Pump();
+var fieldSigning = doc.SignField!(signField);
+Pump(600);
+var keptDialog = window.OwnedWindows.LastOrDefault();
+var keptButton = keptDialog?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content is Image);
+Check(keptButton != null, "the kept signature is offered");
+if (keptDialog != null)
+{
+    Shot("22s-sign-kept", keptDialog);
+    keptButton?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(fieldSigning);
+Pump(400);
+var inField = doc.Session.Comments[^1];
+Check(inField.Rect.Left >= 300 && inField.Rect.Right <= 480 && inField.Rect.Bottom >= 100 && inField.Rect.Top <= 140 && inField.Rect.Right - inField.Rect.Left > 100,
+    $"signing a field fits the signature inside it ({inField.Rect})");
+doc.Session.Comments.Remove(inField);
+doc.Session.Comments.Remove(placed!);
+doc.Session.Fields.Remove(signField);
+Pump();
 ribbon.SelectedIndex = 4;
 Pump();
 

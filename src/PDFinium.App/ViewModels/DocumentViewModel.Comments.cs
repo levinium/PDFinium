@@ -403,10 +403,35 @@ public sealed partial class DocumentViewModel
         var page = Math.Clamp(CurrentPage - 1, 0, Session.Pages.Count - 1);
         var crop = Session.Pages[page].Geometry.CropBox;
         var (pageW, pageH) = (crop.Right - crop.Left, crop.Top - crop.Bottom);
+        return PlaceImage(image, page, crop, pageW * 0.6, pageH * 0.6);
+    }
+
+    /// <summary>
+    /// Puts a signature picture on the page: inside <paramref name="field"/> when signing a
+    /// signature field, otherwise in the middle of the current page at about signing size.
+    /// </summary>
+    public Comment AddSignature(ImageData image, PDFinium.Core.Forms.FormField? field = null)
+    {
+        if (field != null)
+        {
+            var box = field.Rect;
+            var inset = Math.Min(2, Math.Min(box.Right - box.Left, box.Top - box.Bottom) / 10);
+            return PlaceImage(image, field.PageIndex, new PdfRect(box.Left + inset, box.Bottom + inset, box.Right - inset, box.Top - inset),
+                box.Right - box.Left - inset * 2, box.Top - box.Bottom - inset * 2, grow: true);
+        }
+
+        var page = Math.Clamp(CurrentPage - 1, 0, Session.Pages.Count - 1);
+        return PlaceImage(image, page, Session.Pages[page].Geometry.CropBox, 180, 54, grow: true);
+    }
+
+    /// <summary>A picture centred in <paramref name="area"/>, at 96 pixels an inch, fitted within the largest size given.</summary>
+    private Comment PlaceImage(ImageData image, int page, PdfRect area, double maxW, double maxH, bool grow = false)
+    {
         var (w, h) = (image.Width * 0.75, image.Height * 0.75);
-        var fit = Math.Min(1, Math.Min(pageW * 0.6 / w, pageH * 0.6 / h));
+        var fit = Math.Min(maxW / w, maxH / h);
+        fit = grow ? fit : Math.Min(1, fit);
         (w, h) = (w * fit, h * fit);
-        var (cx, cy) = ((crop.Left + crop.Right) / 2, (crop.Bottom + crop.Top) / 2);
+        var (cx, cy) = ((area.Left + area.Right) / 2, (area.Bottom + area.Top) / 2);
         var picture = new Comment
         {
             Kind = CommentKind.Image,
