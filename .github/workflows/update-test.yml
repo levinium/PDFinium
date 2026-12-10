@@ -1,9 +1,10 @@
 name: Update test
 
-# Installs one version of PDFinium on a fresh Windows machine and has it update itself to the
-# next, the way a user's copy does: the list of releases from a feed, the package from a release
-# download address (here a local server laid out like GitHub's), a delta from the installed
-# version, and the update applied as the app exits.
+# Installs one version of PDFinium on a fresh machine and has it update itself to the next, the
+# way a user's copy does: the list of releases from a feed, the package from a release download
+# address (here a local server laid out like GitHub's), a delta from the installed version, and
+# the update applied as the app exits. Windows installs with Setup; macOS runs the .app from the
+# portable zip; Linux runs the AppImage.
 on:
   push:
     branches: [main]
@@ -14,8 +15,15 @@ permissions:
 
 jobs:
   update:
-    name: Install, then update
-    runs-on: windows-latest
+    name: Install, then update (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64, exe: PDFinium.exe }
+          - { os: macos-latest, rid: osx-arm64, exe: PDFinium }
+          - { os: ubuntu-latest, rid: linux-x64, exe: PDFinium }
     defaults:
       run:
         shell: pwsh
@@ -32,73 +40,96 @@ jobs:
       - name: Restore vpk
         run: dotnet tool restore
 
+      # AppImages mount themselves with FUSE 2, which the runner image leaves out.
+      - name: FUSE for the AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libfuse2t64
+
       - name: Build both versions
         run: |
           $ErrorActionPreference = 'Stop'
+          $extra = @(switch ($env:RUNNER_OS) { 'macOS' { '--packTitle', 'PDFinium' } default { } })
           foreach ($v in $env:OLD, $env:NEW) {
-            dotnet publish src/PDFinium.App/PDFinium.App.csproj -c Release -r win-x64 --self-contained -o "pub/$v" -p:Version=$v -p:DebugType=none
+            dotnet publish src/PDFinium.App/PDFinium.App.csproj -c Release -r ${{ matrix.rid }} --self-contained -o "pub/$v" -p:Version=$v -p:DebugType=none
             if ($LASTEXITCODE -ne 0) { throw "publish $v failed" }
-            dotnet vpk pack --packId PDFinium --packVersion $v --packDir "pub/$v" --mainExe PDFinium.exe --channel win-x64 --runtime win-x64 -o releases
+            dotnet vpk pack --packId PDFinium --packVersion $v --packDir "pub/$v" --mainExe ${{ matrix.exe }} --channel ${{ matrix.rid }} --runtime ${{ matrix.rid }} -o releases @extra
             if ($LASTEXITCODE -ne 0) { throw "vpk pack $v failed" }
-            # Each pack writes Setup.exe for its own version; keep the old one to install from.
-            if ($v -eq $env:OLD) { Copy-Item releases/PDFinium-win-x64-Setup.exe setup-old.exe }
+            # Each pack writes its installer under the same name; keep the old version's.
+            if ($v -eq $env:OLD) {
+              New-Item -ItemType Directory -Force old | Out-Null
+              Get-ChildItem releases -File | Where-Object { $_.Name -match 'Setup\.exe$|Portable\.zip$|\.AppImage$' } | Copy-Item -Destination old
+            }
           }
           Get-ChildItem releases | ForEach-Object { "{0,12:N0}  {1}" -f $_.Length, $_.Name }
 
-      # The feed (releases.win-x64.json) at /feed/, packages at /releases/download/v{version}/.
+      # The feed (releases.<rid>.json) at /feed/, packages at /releases/download/v{version}/.
       - name: Serve the releases
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force site/feed | Out-Null
-          Copy-Item releases/releases.win-x64.json site/feed/
+          Copy-Item releases/releases.${{ matrix.rid }}.json site/feed/
           foreach ($v in $env:OLD, $env:NEW) {
             $dir = "site/releases/download/v$v"
             New-Item -ItemType Directory -Force $dir | Out-Null
             Copy-Item releases/*.nupkg $dir
           }
-          Start-Process python -ArgumentList '-m', 'http.server', '8765', '--directory', (Resolve-Path site).Path -WindowStyle Hidden
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          Start-Process $python -ArgumentList '-m', 'http.server', '8765', '--directory', (Resolve-Path site).Path
           for ($i = 0; $i -lt 30; $i++) {
-            try { Invoke-WebRequest http://localhost:8765/feed/releases.win-x64.json -UseBasicParsing | Out-Null; 'Server up'; exit 0 } catch { Start-Sleep 1 }
+            try { Invoke-WebRequest http://localhost:8765/feed/releases.${{ matrix.rid }}.json | Out-Null; 'Server up'; exit 0 } catch { Start-Sleep 1 }
           }
           throw 'The test server did not start'
 
       - name: Install the old version
         run: |
           $ErrorActionPreference = 'Stop'
-          $p = Start-Process ./setup-old.exe -ArgumentList '--silent' -PassThru
-          if (-not $p.WaitForExit(300000)) { throw 'Setup took more than 5 minutes' }
-          "Setup exit $($p.ExitCode)"
-          Start-Sleep 5
-          # Setup starts the app; close it so the update can replace its files.
-          Get-Process PDFinium -ErrorAction SilentlyContinue | Stop-Process -Force
-          $exe = "$env:LOCALAPPDATA/PDFinium/current/PDFinium.exe"
-          if (-not (Test-Path $exe)) { Get-ChildItem "$env:LOCALAPPDATA/PDFinium" -Recurse -Depth 2 | Select-Object -ExpandProperty FullName; throw 'PDFinium was not installed' }
-          if (-not (Test-Path 'HKCU:\Software\Classes\PDFinium.Document\shell\open\command')) { throw 'Install did not offer PDFinium for .pdf files' }
-          'Installed, and offered for .pdf files'
+          if ($IsWindows) {
+            $p = Start-Process (Get-ChildItem old/*Setup.exe).FullName -ArgumentList '--silent' -PassThru
+            if (-not $p.WaitForExit(300000)) { throw 'Setup took more than 5 minutes' }
+            "Setup exit $($p.ExitCode)"
+            Start-Sleep 5
+            # Setup starts the app; close it so the update can replace its files.
+            Get-Process PDFinium -ErrorAction SilentlyContinue | Stop-Process -Force
+            $exe = "$env:LOCALAPPDATA/PDFinium/current/PDFinium.exe"
+            if (-not (Test-Path 'HKCU:\Software\Classes\PDFinium.Document\shell\open\command')) { throw 'Install did not offer PDFinium for .pdf files' }
+          } elseif ($IsMacOS) {
+            $apps = Join-Path $HOME 'Applications'
+            New-Item -ItemType Directory -Force $apps | Out-Null
+            unzip -q (Get-ChildItem old/*Portable.zip).FullName -d $apps
+            $exe = (Get-ChildItem $apps -Recurse -Filter PDFinium | Where-Object FullName -match '/Contents/MacOS/' | Select-Object -First 1).FullName
+          } else {
+            $dir = Join-Path $HOME 'apps'
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Copy-Item (Get-ChildItem old/*.AppImage).FullName "$dir/PDFinium.AppImage"
+            chmod +x "$dir/PDFinium.AppImage"
+            $exe = "$dir/PDFinium.AppImage"
+          }
+          if (-not $exe -or -not (Test-Path $exe)) { throw 'PDFinium was not installed' }
+          "EXE=$exe" >> $env:GITHUB_ENV
+          "Installed at $exe"
 
       - name: Update to the new version
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = "$env:LOCALAPPDATA/PDFinium/current/PDFinium.exe"
           $report = Join-Path $env:RUNNER_TEMP 'update.txt'
-          $p = Start-Process $exe -ArgumentList '--self-check-update', 'http://localhost:8765', 'http://localhost:8765/feed/', $report -WorkingDirectory $env:RUNNER_TEMP -PassThru
+          $p = Start-Process $env:EXE -ArgumentList '--self-check-update', 'http://localhost:8765', 'http://localhost:8765/feed/', $report -WorkingDirectory $env:RUNNER_TEMP -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(300000)) { $p.Kill(); throw 'The update check took more than 5 minutes' }
           if (Test-Path $report) { Get-Content $report } else { 'No report was written' }
           if ($p.ExitCode -ne 0) { throw "The update check failed (exit $($p.ExitCode))" }
-          # The update is applied by Velopack's Update.exe after the app exits.
+          # Velopack's updater applies it after the app exits.
           for ($i = 0; $i -lt 120; $i++) {
-            if (-not (Get-Process Update -ErrorAction SilentlyContinue)) { break }
+            if (-not (Get-Process | Where-Object { $_.ProcessName -like 'Update*' })) { break }
             Start-Sleep 1
           }
-          Start-Sleep 3
-          Get-Process PDFinium -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 5
+          Get-Process | Where-Object { $_.ProcessName -like 'PDFinium*' } | Stop-Process -Force
 
       - name: Check the installed copy is the new version
         run: |
-          $exe = "$env:LOCALAPPDATA/PDFinium/current/PDFinium.exe"
           $report = Join-Path $env:RUNNER_TEMP 'after.txt'
-          $p = Start-Process $exe -ArgumentList '--self-check', $report -WorkingDirectory $env:RUNNER_TEMP -PassThru
+          $p = Start-Process $env:EXE -ArgumentList '--self-check', $report -WorkingDirectory $env:RUNNER_TEMP -PassThru
           $null = $p.Handle
           if (-not $p.WaitForExit(600000)) { $p.Kill(); throw 'The self-check took more than 10 minutes' }
           Get-Content $report
