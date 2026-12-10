@@ -21,6 +21,11 @@ public sealed record AttachmentItem(Attachment File)
                 _ => string.Create(CultureInfo.CurrentCulture, $"{File.Size / (1024.0 * 1024):0.#} MB"),
             };
             var parts = new List<string> { size };
+            if (File.Page is { } page)
+            {
+                parts.Add($"on page {page + 1}");
+            }
+
             if (File.IsAdded)
             {
                 parts.Add("added, not saved yet");
@@ -161,7 +166,10 @@ public sealed partial class DocumentViewModel
         }
     }
 
-    [RelayCommand(CanExecute = nameof(HasSelectedAttachment))]
+    /// <summary>Only the document's own files can be deleted here; a page's files stay with their pin.</summary>
+    private bool CanDeleteAttachment() => SelectedAttachment is { File.Page: null };
+
+    [RelayCommand(CanExecute = nameof(CanDeleteAttachment))]
     private void DeleteAttachment()
     {
         if (SelectedAttachment is { } item)

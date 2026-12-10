@@ -81,4 +81,42 @@ public class DocumentInfoTests
         var date = DocumentInfoIO.ParseDate(text)!.Value;
         Assert.Equal((year, month, day, hour, offset), (date.Year, date.Month, date.Day, date.Hour, date.Offset.Hours));
     }
+    [Fact]
+    public async Task Files_pinned_to_pages_are_listed_and_stay_with_their_pin()
+    {
+        // Page 1 carries a file attachment pin holding "minutes.txt".
+        var path = Path.Combine(Path.GetTempPath(), "pdfinium-pin-" + Guid.NewGuid().ToString("N") + ".pdf");
+        const string text = "Minutes of the meeting";
+        File.WriteAllBytes(path, SamplePdf.Create(
+            [0],
+            pageExtra: _ => "/Annots [6 0 R]",
+            extraObjects:
+            [
+                "<< /Type /Annot /Subtype /FileAttachment /Rect [500 700 520 720] /Contents (Signed minutes) /FS << /Type /Filespec /F (minutes.txt) /UF (minutes.txt) /EF << /F 7 0 R >> >> >>",
+                $"<< /Type /EmbeddedFile /Length {text.Length} /Params << /Size {text.Length} >> >>\nstream\n{text}\nendstream",
+            ]));
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var pinned = Assert.Single(doc.Attachments);
+                Assert.Equal(("minutes.txt", 0, "Signed minutes"), (pinned.Name, pinned.Page, pinned.Description));
+                Assert.Equal(text, Encoding.ASCII.GetString(doc.AttachmentBytes(pinned)));
+                doc.Detach(pinned); // Stays: it belongs to its pin.
+                Assert.Single(doc.Attachments);
+                doc.Attach("totals.csv", [1, 2, 3]);
+                await doc.SaveAsync();
+            }
+
+            await using (var again = await DocumentSession.OpenAsync(path))
+            {
+                Assert.Equal([("totals.csv", (int?)null), ("minutes.txt", 0)], again.Attachments.Select(a => (a.Name, a.Page)));
+                Assert.Equal(text, Encoding.ASCII.GetString(again.AttachmentBytes(again.Attachments[1])));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

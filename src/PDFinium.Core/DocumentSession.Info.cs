@@ -68,8 +68,14 @@ public sealed partial class DocumentSession
         return added;
     }
 
-    public void Detach(Attachment attachment) =>
-        SetAttachments([.. Attachments.Where(a => !ReferenceEquals(a, attachment))], "Delete attachment");
+    /// <summary>Takes a file out of the document's own list; a page's files stay with their pin.</summary>
+    public void Detach(Attachment attachment)
+    {
+        if (attachment.Page == null)
+        {
+            SetAttachments([.. Attachments.Where(a => !ReferenceEquals(a, attachment))], "Delete attachment");
+        }
+    }
 
     /// <summary>An attached file's bytes.</summary>
     /// <exception cref="InvalidDataException">The file can't be read out of the PDF.</exception>

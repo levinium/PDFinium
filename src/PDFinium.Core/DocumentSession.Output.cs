@@ -40,7 +40,7 @@ public sealed partial class DocumentSession
     });
 
     /// <summary>Writes the document as an editable Word file (.docx), fields filled in.</summary>
-    public async Task<Conversion.WordResult> SaveAsWordAsync(string path, IProgress<int>? progress = null, CancellationToken cancel = default)
+    public async Task<Conversion.WordResult> SaveAsWordAsync(string path, IReadOnlyList<int>? pages = null, IProgress<int>? progress = null, CancellationToken cancel = default)
     {
         if (CantExportReason is { } reason)
         {
@@ -54,7 +54,7 @@ public sealed partial class DocumentSession
             Conversion.WordResult result;
             await using (var file = File.Create(temp))
             {
-                result = await Conversion.WordWriter.WriteAsync(output, file, progress, cancel);
+                result = await Conversion.WordWriter.WriteAsync(output, file, pages, progress, cancel);
             }
 
             File.Move(temp, path, overwrite: true);

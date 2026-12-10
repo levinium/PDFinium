@@ -17,6 +17,15 @@ public sealed record Attachment(string Name, string Description, long Size, Date
     /// <summary>An added file's bytes.</summary>
     internal byte[]? Data { get; init; }
 
+    /// <summary>
+    /// The page (from 0) whose file attachment pin carries it; null for the document's own list.
+    /// A page's files are listed to save or open; they stay with their pin.
+    /// </summary>
+    public int? Page { get; init; }
+
+    /// <summary>A page attachment's file specification, as read.</summary>
+    internal DictionaryToken? PageSpec { get; init; }
+
     public bool IsAdded => Data != null;
 }
 
@@ -30,6 +39,26 @@ public static class AttachmentIO
         if (names != null && source.Get<DictionaryToken>(names, "EmbeddedFiles") is { } tree)
         {
             Walk(source, tree, result, 0);
+        }
+
+        // Files pinned to pages (file attachment annotations).
+        for (var page = 0; page < source.Pages.Count; page++)
+        {
+            foreach (var entry in source.Get<ArrayToken>(source.Pages[page].Dict, "Annots")?.Data ?? [])
+            {
+                if (source.Resolve(entry) is DictionaryToken annot && source.Resolve(annot.Data.GetValueOrDefault("Subtype")) is NameToken { Data: "FileAttachment" }
+                    && source.Resolve(annot.Data.GetValueOrDefault("FS")) is DictionaryToken spec && File(source, spec) != null)
+                {
+                    var found = FromSpec(source, "", spec);
+                    var contents = Navigation.OutlineReader.Text(source.Resolve(annot.Data.GetValueOrDefault("Contents")));
+                    result.Add(found with
+                    {
+                        Page = page,
+                        PageSpec = spec,
+                        Description = found.Description.Length > 0 ? found.Description : contents,
+                    });
+                }
+            }
         }
 
         return result;
@@ -95,7 +124,7 @@ public static class AttachmentIO
             return a.Data;
         }
 
-        var spec = a.Spec is PdfRef r ? source.GetObject(r.ToIndirect()) as DictionaryToken : FindDirect(source, a.Name);
+        var spec = a.PageSpec ?? (a.Spec is PdfRef r ? source.GetObject(r.ToIndirect()) as DictionaryToken : FindDirect(source, a.Name));
         if (spec == null || File(source, spec) is not { } stream)
         {
             throw new InvalidDataException($"The file \"{a.Name}\" isn't in this PDF.");
@@ -161,6 +190,7 @@ public static class AttachmentIO
     public static PdfValue? Names(PdfSource source, IReadOnlyList<Attachment> attachments, IncrementalWriter writer)
     {
         var names = source.Get<DictionaryToken>(source.Catalog, "Names") is { } old ? PdfDict.FromToken(old) : new PdfDict();
+        attachments = [.. attachments.Where(a => a.Page == null)]; // Page files stay in their pins.
         if (attachments.Count == 0)
         {
             names["EmbeddedFiles"] = null;

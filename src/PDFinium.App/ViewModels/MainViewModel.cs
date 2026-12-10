@@ -42,6 +42,8 @@ public interface IShell
 
     Task<string?> PickWordSavePathAsync(string suggestedName);
 
+    Task<IReadOnlyList<int>?> AskWordPagesAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
+
     /// <summary>PDFs whose pages go into the open document.</summary>
     Task<IReadOnlyList<string>> PickPdfsToInsertAsync();
 
@@ -750,6 +752,13 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
+        var current = Math.Clamp(doc.CurrentPage - 1, 0, Math.Max(0, doc.PageCount - 1));
+        IReadOnlyList<int>? pages = null;
+        if (doc.PageCount > 1 && (pages = await _shell.AskWordPagesAsync(doc.PageCount, current, doc.SelectedPages)) == null)
+        {
+            return;
+        }
+
         if (await _shell.PickWordSavePathAsync(Path.GetFileNameWithoutExtension(doc.Session.DisplayName) + ".docx") is not { } path)
         {
             return;
@@ -758,8 +767,9 @@ public sealed partial class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var progress = new Progress<int>(done => Status = $"Making the Word file: page {done} of {doc.PageCount}…");
-            var result = await doc.Session.SaveAsWordAsync(path, progress);
+            var total = pages?.Count ?? doc.PageCount;
+            var progress = new Progress<int>(done => Status = $"Making the Word file: page {done} of {total}…");
+            var result = await doc.Session.SaveAsWordAsync(path, pages, progress);
             Status = $"Saved \"{Path.GetFileName(path)}\".";
             var scanned = result.Paragraphs == 0 && result.Pages > 0
                 ? " This file has no text PDFinium can read (it may be scanned), so its pages went in as pictures."

@@ -73,6 +73,27 @@ public static class OutputDialogs
         return result;
     }
 
+    /// <summary>Which pages go into the Word file; asked only when there is more than one page.</summary>
+    public static async Task<IReadOnlyList<int>?> AskWordPagesAsync(Window owner, int pageCount, int currentPage, IReadOnlyList<int> picked)
+    {
+        IReadOnlyList<int>? result = null;
+        var window = Frame("To Word");
+        var (all, current, chosen) = PageRadios(pageCount, currentPage, picked);
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.DocumentText, "Choose File");
+        ok.Click += (_, _) =>
+        {
+            result = Pages(all, current, chosen, pageCount, currentPage, picked);
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        window.Content = Layout("To Word",
+            Head("Pages"), all, current, chosen,
+            Hint("Each page starts a new page in Word. The text flows, so the layout can differ from the PDF.", 0.75),
+            ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
     /// <summary>The print question for CUPS printers: which printer, how many copies, which pages.</summary>
     public static async Task<PrintRequest?> AskPrintAsync(Window owner, IReadOnlyList<string> printers, string? defaultPrinter, int pageCount, int currentPage, IReadOnlyList<int> picked)
     {

@@ -22,12 +22,19 @@ internal static class Compactor
         using var source = PdfSource.Open(bytes);
         var drawn = options.PictureDpi == null ? [] : DrawnSizes(source);
         var pictures = 0;
+
+        // How many colours an ICC profile describes (its /N): 1 grey, 3 RGB, 4 CMYK.
+        int IccComponents(PdfRef profile) =>
+            source.Resolve(new UglyToad.PdfPig.Tokens.IndirectReferenceToken(new UglyToad.PdfPig.Core.IndirectReference(profile.Number, profile.Generation)))
+                is UglyToad.PdfPig.Tokens.StreamToken { StreamDictionary: var icc } && icc.Data.TryGetValue("N", out var n) && n is UglyToad.PdfPig.Tokens.NumericToken number
+                ? number.Int
+                : 0;
         PdfValue Transform(long number, PdfValue value)
         {
             switch (value)
             {
                 case PdfStream s when Name(s.Dict, "Subtype") == "Image":
-                    if (options.PictureDpi is { } dpi && drawn.TryGetValue(number, out var size) && Picture(s, size, dpi, options.JpegQuality) is { } smaller)
+                    if (options.PictureDpi is { } dpi && drawn.TryGetValue(number, out var size) && Picture(s, size, dpi, options.JpegQuality, IccComponents) is { } smaller)
                     {
                         pictures++;
                         return smaller;
@@ -99,10 +106,11 @@ internal static class Compactor
 
     /// <summary>
     /// The picture scaled down to <paramref name="dpi"/> at the largest size it is drawn, when it is
-    /// finer than that and one PDFinium can redo (8-bit grey or RGB, JPEG or Flate, no decode
-    /// array); null otherwise or when the result isn't smaller.
+    /// finer than that and one PDFinium can redo (8-bit grey, RGB or CMYK, plain or with an ICC
+    /// profile, JPEG or Flate, no decode array); null otherwise or when the result isn't smaller.
+    /// CMYK pictures come out as RGB, which every screen and office printer uses.
     /// </summary>
-    private static PdfStream? Picture(PdfStream s, (double Width, double Height) drawn, int dpi, int quality)
+    private static PdfStream? Picture(PdfStream s, (double Width, double Height) drawn, int dpi, int quality, Func<PdfRef, int> iccComponents)
     {
         var d = s.Dict;
         if (d["ImageMask"] is PdfBool { Value: true } || d["Decode"] != null || d["DecodeParms"] != null
@@ -115,6 +123,8 @@ internal static class Compactor
         {
             PdfName { Value: "DeviceRGB" } => 3,
             PdfName { Value: "DeviceGray" } => 1,
+            PdfName { Value: "DeviceCMYK" } => 4,
+            PdfArray { Items: [PdfName { Value: "ICCBased" }, PdfRef profile] } => iccComponents(profile) is var n and (1 or 3 or 4) ? n : 0,
             _ => 0,
         };
         var filter = d["Filter"] switch
@@ -149,13 +159,15 @@ internal static class Compactor
             return null;
         }
 
-        var raw = Raw(resized, components);
+        // CMYK is decoded to RGB and stays RGB.
+        var output = components == 4 ? 3 : components;
+        var raw = Raw(resized, output);
         var lossless = PdfStreams.Compress(raw);
         byte[]? jpeg = null;
-        using (var image = SKImage.FromBitmap(components == 1 ? Gray(resized) : resized))
+        using (var image = SKImage.FromBitmap(output == 1 ? Gray(resized) : resized))
         using (var encoded = image.Encode(SKEncodedImageFormat.Jpeg, quality))
         {
-            if (encoded != null && JpegComponents(encoded.ToArray()) == components)
+            if (encoded != null && JpegComponents(encoded.ToArray()) == output)
             {
                 jpeg = encoded.ToArray();
             }
@@ -173,6 +185,11 @@ internal static class Compactor
         dict["Width"] = PdfNumber.Int(newWidth);
         dict["Height"] = PdfNumber.Int(newHeight);
         dict["Filter"] = new PdfName(useJpeg ? "DCTDecode" : "FlateDecode");
+        if (components == 4)
+        {
+            dict["ColorSpace"] = new PdfName("DeviceRGB");
+        }
+
         return new PdfStream(dict, data);
     }
 
@@ -212,6 +229,14 @@ internal static class Compactor
             if (components == 1)
             {
                 pixels[o] = pixels[o + 1] = pixels[o + 2] = raw[i];
+            }
+            else if (components == 4)
+            {
+                // CMYK to RGB the simple way: each ink takes away its share, black from all three.
+                var k = 255 - raw[i * 4 + 3];
+                pixels[o] = (byte)((255 - raw[i * 4]) * k / 255);
+                pixels[o + 1] = (byte)((255 - raw[i * 4 + 1]) * k / 255);
+                pixels[o + 2] = (byte)((255 - raw[i * 4 + 2]) * k / 255);
             }
             else
             {

@@ -20,7 +20,9 @@ public class WordTests
         var pdf = SamplePdf.Create([0, 0], content: i => i == 0
             ? "BT /F2 20 Tf 236 720 Td (Annual Report) Tj ET " +
               "BT /F1 12 Tf 72 680 Td (The first line of a paragraph that runs) Tj 0 -14 Td (on to a second line here.) Tj ET " +
-              "BT /F1 12 Tf 72 600 Td (Name) Tj ET BT /F1 12 Tf 300 600 Td (Amount) Tj ET"
+              "BT /F1 12 Tf 72 600 Td (Name) Tj ET BT /F1 12 Tf 300 600 Td (Amount) Tj ET " +
+              "BT /F1 12 Tf 72 500 Td (This has a ) Tj ET BT /F2 12 Tf 130.7 500 Td (bold) Tj ET BT /F1 12 Tf 156 500 Td ( word in it, and) Tj ET " +
+              "BT /F1 12 Tf 72 486 Td (the sentence goes on for longer.) Tj ET"
             : "BT /F1 24 Tf 72 700 Td (Second page) Tj ET",
             fontsExtra: "/F2 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>");
         var path = Path.Combine(Path.GetTempPath(), "pdfinium-word-" + Guid.NewGuid().ToString("N") + ".pdf");
@@ -43,7 +45,12 @@ public class WordTests
             var paragraphs = xml.Descendants(W + "p").ToList();
             string TextOf(XElement p) => string.Concat(p.Descendants().Select(e => e.Name == W + "t" ? e.Value : e.Name == W + "tab" && e.Parent?.Name == W + "r" ? "\t" : e.Name == W + "br" && e.Attribute(W + "type") == null ? "\n" : ""));
             var texts = paragraphs.Select(TextOf).Where(t => t.Length > 0).ToList();
-            Assert.Equal(["Annual Report", "The first line of a paragraph that runs on to a second line here.", "Name\tAmount", "Second page", "Filled value"], texts);
+            Assert.Equal(["Annual Report", "The first line of a paragraph that runs on to a second line here.", "Name\tAmount", "This has a bold word in it, and the sentence goes on for longer.", "Second page", "Filled value"], texts);
+
+            // The bold word keeps its weight inside the sentence.
+            var mixed = paragraphs.First(p => TextOf(p).StartsWith("This has"));
+            var boldRuns = mixed.Descendants(W + "r").Where(r => r.Descendants(W + "b").Any()).Select(r => string.Concat(r.Descendants(W + "t").Select(t => t.Value))).ToList();
+            Assert.Equal(["bold"], boldRuns);
 
             var title = paragraphs.First(p => TextOf(p) == "Annual Report");
             Assert.Equal("center", title.Descendants(W + "jc").Single().Attribute(W + "val")!.Value);

@@ -905,7 +905,7 @@
                 <Button Command="{Binding Current.AttachFilesCommand, FallbackValue={x:Null}}" ToolTip.Tip="Carry one or more files inside this PDF"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Attach" /><TextBlock Text="Attach" /></StackPanel></Button>
                 <Button Command="{Binding Current.SaveAttachmentCommand, FallbackValue={x:Null}}" ToolTip.Tip="Save a copy of the picked file to a folder"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowDownload" /><TextBlock Text="Save Copy" /></StackPanel></Button>
                 <Button Command="{Binding Current.OpenAttachmentCommand, FallbackValue={x:Null}}" ToolTip.Tip="Open the picked file in its own program. Files that could run programs must be saved first."><StackPanel Classes="iconText"><ic:FluentIcon Icon="Open" /><TextBlock Text="Open" /></StackPanel></Button>
-                <Button Command="{Binding Current.DeleteAttachmentCommand, FallbackValue={x:Null}}" ToolTip.Tip="Take the picked file out of this PDF"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Delete" /><TextBlock Text="Delete" /></StackPanel></Button>
+                <Button Command="{Binding Current.DeleteAttachmentCommand, FallbackValue={x:Null}}" ToolTip.Tip="Take the picked file out of this PDF. Files shown as on a page belong to a pin on that page and stay with it."><StackPanel Classes="iconText"><ic:FluentIcon Icon="Delete" /><TextBlock Text="Delete" /></StackPanel></Button>
               </UniformGrid>
             </StackPanel>
             <Panel>

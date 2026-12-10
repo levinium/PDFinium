@@ -25,15 +25,18 @@ public static class WordWriter
 
     private const string W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 
-    public static async Task<WordResult> WriteAsync(PdfiumDocument pdf, Stream output, IProgress<int>? progress = null, CancellationToken cancel = default)
+    /// <param name="pages">The pages to convert, in order (from 0); null for all.</param>
+    public static async Task<WordResult> WriteAsync(PdfiumDocument pdf, Stream output, IReadOnlyList<int>? pages = null, IProgress<int>? progress = null, CancellationToken cancel = default)
     {
         var sizes = await pdf.GetPageSizesAsync();
+        var chosen = pages?.Where(p => p >= 0 && p < sizes.Length).ToList() ?? [.. Enumerable.Range(0, sizes.Length)];
         var body = new StringBuilder();
         var media = new List<byte[]>();
         var paragraphs = 0;
-        for (var page = 0; page < sizes.Length; page++)
+        for (var n = 0; n < chosen.Count; n++)
         {
             cancel.ThrowIfCancellationRequested();
+            var page = chosen[n];
             var (width, height) = sizes[page];
             var items = PageItem.Read(page, await pdf.ReadPageObjectsAsync(page, cancel), width, height);
             var blocks = Blocks(items);
@@ -52,7 +55,7 @@ public static class WordWriter
                 var block = blocks[i];
                 var before = Math.Clamp(top - block.Top, 0, 200);
                 top = block.Bottom;
-                var pageBreak = page > 0 && i == 0;
+                var pageBreak = n > 0 && i == 0;
                 if (block.Picture is { } box && pixels != null)
                 {
                     var png = Crop(pixels, pw, ph, box, height);
@@ -73,71 +76,179 @@ public static class WordWriter
                 }
             }
 
-            if (blocks.Count == 0 && page > 0)
+            if (blocks.Count == 0 && n > 0)
             {
                 body.Append("<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>");
             }
 
-            progress?.Report(page + 1);
+            progress?.Report(n + 1);
         }
 
-        var first = sizes.Length > 0 ? sizes[0] : (612, 792);
+        var first = chosen.Count > 0 ? sizes[chosen[0]] : (612, 792);
         body.Append(string.Create(CultureInfo.InvariantCulture,
             $"<w:sectPr><w:pgSz w:w=\"{Twips(first.Width)}\" w:h=\"{Twips(first.Height)}\"{(first.Width > first.Height ? " w:orient=\"landscape\"" : "")}/>" +
             $"<w:pgMar w:top=\"1080\" w:right=\"{Twips(Math.Clamp(first.Width / 12, 36, 72))}\" w:bottom=\"1080\" w:left=\"{Twips(Math.Clamp(first.Width / 12, 36, 72))}\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr>"));
         Package(output, body.ToString(), media);
-        return new WordResult(sizes.Length, paragraphs, media.Count);
+        return new WordResult(chosen.Count, paragraphs, media.Count);
     }
 
     /// <summary>A paragraph of text, or a picture, with where it sits on the page (y up).</summary>
     private sealed record Block(double Top, double Bottom, double Left, double Right, IReadOnlyList<Piece> Pieces, PdfRect? Picture = null);
 
-    /// <summary>Words in one style; pieces side by side on one line are joined by tabs.</summary>
-    private sealed record Piece(string Text, FieldFont Family, double Size, bool Bold, bool Italic, uint Color, double Left);
+    /// <summary>
+    /// Words in one style. <see cref="Tab"/>: it sits apart from the words before it on the line
+    /// (a column), so a tab stop at <see cref="Left"/> puts it there.
+    /// </summary>
+    private sealed record Piece(string Text, FieldFont Family, double Size, bool Bold, bool Italic, uint Color, double Left, bool Tab = false);
 
-    /// <summary>The page's text and pictures in reading order: top to bottom, and left to right along a line.</summary>
+    /// <summary>One line of the page: its pieces left to right, and where it sits.</summary>
+    private sealed record Row(List<Piece> Pieces, double Baseline, double Size, double Top, double Bottom, double Left, double Right)
+    {
+        public bool HasTab => Pieces.Any(p => p.Tab);
+
+        public string Text => string.Concat(Pieces.Select(p => p.Text));
+    }
+
+    /// <summary>
+    /// The page's text and pictures in reading order. Text is rebuilt from its lines, whatever
+    /// their style: pieces on one baseline make a row (joined by a space, or by a tab when far
+    /// apart), and rows one under the other at an even step make a paragraph, so a bold or
+    /// coloured word stays inside its sentence.
+    /// </summary>
     private static List<Block> Blocks(List<PageItem> items)
     {
-        var blocks = new List<Block>();
-        foreach (var item in items)
+        var lines = items.SelectMany(i => i switch
         {
-            switch (item)
+            TextParagraph p => p.Lines,
+            TextLine l => [l],
+            _ => (IEnumerable<TextLine>)[],
+        }).Where(l => l.Text.Trim().Length > 0).ToList();
+
+        // Turned text (a stamp, a side label) can't flow with its neighbours: it stands alone.
+        var turned = lines.Where(l => l.Angle != 0).ToList();
+        lines = lines.Where(l => l.Angle == 0).OrderByDescending(l => l.Y).ThenBy(l => l.Bounds.Left).ToList();
+
+        // Rows: lines sharing a baseline, left to right.
+        var rows = new List<Row>();
+        foreach (var line in lines)
+        {
+            var piece = new Piece(line.Text, line.Family, line.Size, line.Bold, line.Italic, line.Color, line.Bounds.Left);
+            var row = rows.LastOrDefault(r => Math.Abs(r.Baseline - line.Y) < 0.3 * Math.Max(r.Size, line.Size) && line.Bounds.Left >= r.Right - 1);
+            if (row == null)
             {
-                case TextParagraph p:
-                    blocks.Add(new Block(p.Bounds.Top, p.Bounds.Bottom, p.Bounds.Left, p.Bounds.Right, [Of(p.First, p.Text, p.Bounds.Left)]));
-                    break;
-                case TextLine l when l.Text.Trim().Length > 0:
-                    blocks.Add(new Block(l.Bounds.Top, l.Bounds.Bottom, l.Bounds.Left, l.Bounds.Right, [Of(l, l.Text, l.Bounds.Left)]));
-                    break;
-                case PagePicture pic when pic.Bounds.Width > 4 && pic.Bounds.Height > 4:
-                    blocks.Add(new Block(pic.Bounds.Top, pic.Bounds.Bottom, pic.Bounds.Left, pic.Bounds.Right, [], pic.Bounds));
-                    break;
+                rows.Add(new Row([piece], line.Y, line.Size, line.Bounds.Top, line.Bounds.Bottom, line.Bounds.Left, line.Bounds.Right));
+                continue;
             }
+
+            var gap = line.Bounds.Left - row.Right;
+            var size = Math.Max(row.Size, line.Size);
+            if (gap > 2 * size)
+            {
+                piece = piece with { Tab = true };
+            }
+            else if (gap > 0.15 * size && !row.Pieces[^1].Text.EndsWith(' ') && !line.Text.StartsWith(' '))
+            {
+                // The space goes with the words before, so a bold word's run is just the word.
+                row.Pieces[^1] = row.Pieces[^1] with { Text = row.Pieces[^1].Text + " " };
+            }
+
+            row.Pieces.Add(piece);
+            rows[rows.IndexOf(row)] = row with { Top = Math.Max(row.Top, line.Bounds.Top), Bottom = Math.Min(row.Bottom, line.Bounds.Bottom), Right = line.Bounds.Right, Size = size };
+        }
+
+        rows = [.. rows.OrderByDescending(r => r.Baseline).ThenBy(r => r.Left)];
+
+        // Paragraphs: rows starting at the same place, one under the other at an even step.
+        var blocks = new List<Block>();
+        List<Row> run = [];
+        void Close()
+        {
+            if (run.Count > 0)
+            {
+                blocks.Add(Paragraph(run));
+                run = [];
+            }
+        }
+
+        foreach (var row in rows)
+        {
+            if (run.Count > 0 && !Continues(run, row))
+            {
+                Close();
+            }
+
+            run.Add(row);
+        }
+
+        Close();
+        foreach (var line in turned)
+        {
+            blocks.Add(new Block(line.Bounds.Top, line.Bounds.Bottom, line.Bounds.Left, line.Bounds.Right,
+                [new Piece(line.Text, line.Family, line.Size, line.Bold, line.Italic, line.Color, line.Bounds.Left)]));
+        }
+
+        foreach (var pic in items.OfType<PagePicture>().Where(p => p.Bounds.Width > 4 && p.Bounds.Height > 4))
+        {
+            blocks.Add(new Block(pic.Bounds.Top, pic.Bounds.Bottom, pic.Bounds.Left, pic.Bounds.Right, [], pic.Bounds));
         }
 
         blocks.Sort((a, b) => b.Top != a.Top ? b.Top.CompareTo(a.Top) : a.Left.CompareTo(b.Left));
+        return blocks;
+    }
 
-        // Single lines whose middles share a height are one line of the page, read left to right.
-        var merged = new List<Block>();
-        foreach (var block in blocks)
+    private static bool Continues(List<Row> run, Row next)
+    {
+        var first = run[0];
+        if (next.HasTab || first.HasTab || Math.Abs(next.Left - first.Left) > 0.5 * first.Size || Math.Abs(next.Size - first.Size) > 0.2 * first.Size)
         {
-            if (merged.Count > 0 && merged[^1] is { Picture: null, Pieces.Count: > 0 } last && block.Picture == null
-                && !last.Pieces[^1].Text.Contains('\n') && !block.Pieces[0].Text.Contains('\n')
-                && Math.Abs((last.Top + last.Bottom) / 2 - (block.Top + block.Bottom) / 2) < 0.4 * Math.Max(1, block.Top - block.Bottom)
-                && block.Left >= last.Right - 1)
+            return false;
+        }
+
+        var step = run[^1].Baseline - next.Baseline;
+        return step >= first.Size * 0.9 && step <= 1.8 * first.Size
+            && (run.Count == 1 || Math.Abs(step - (run[0].Baseline - run[1].Baseline)) <= 0.15 * first.Size);
+    }
+
+    /// <summary>
+    /// Rows as one paragraph: a row nearly as wide as the widest runs on into the next (a space,
+    /// or nothing after a hyphen); a shorter one ended where the writer ended it (a line break).
+    /// </summary>
+    private static Block Paragraph(List<Row> rows)
+    {
+        var widest = rows.Max(r => r.Right - r.Left);
+        var pieces = new List<Piece>();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var start = row.Pieces[0];
+            if (i > 0)
             {
-                merged[^1] = last with { Right = block.Right, Bottom = Math.Min(last.Bottom, block.Bottom), Top = Math.Max(last.Top, block.Top), Pieces = [.. last.Pieces, .. block.Pieces] };
+                var before = rows[i - 1];
+                var join = before.Right - before.Left < 0.75 * widest ? "\n" : before.Text.TrimEnd().EndsWith('-') ? "" : " ";
+                start = start with { Text = join + start.Text.TrimStart() };
+            }
+
+            pieces.Add(start);
+            pieces.AddRange(row.Pieces.Skip(1));
+        }
+
+        // Neighbours in the same style become one piece.
+        var merged = new List<Piece>();
+        foreach (var piece in pieces)
+        {
+            if (merged.Count > 0 && !piece.Tab && merged[^1] is var last && last.Family == piece.Family && last.Bold == piece.Bold && last.Italic == piece.Italic
+                && last.Color == piece.Color && Math.Abs(last.Size - piece.Size) < 0.05 * last.Size)
+            {
+                merged[^1] = last with { Text = last.Text + piece.Text };
             }
             else
             {
-                merged.Add(block);
+                merged.Add(piece);
             }
         }
 
-        return merged;
+        return new Block(rows.Max(r => r.Top), rows.Min(r => r.Bottom), rows.Min(r => r.Left), rows.Max(r => r.Right), merged);
     }
-
-    private static Piece Of(TextLine line, string text, double left) => new(text, line.Family, line.Size, line.Bold, line.Italic, line.Color, left);
 
     /// <summary>The page's own left and right margins: where its content starts and ends, within reason.</summary>
     private static (double Left, double Right) Margins(List<Block> blocks, double width) => blocks.Count == 0
@@ -148,8 +259,8 @@ public static class WordWriter
     {
         var xml = new StringBuilder("<w:p><w:pPr>");
         var middle = (block.Left + block.Right) / 2;
-        var centred = block.Pieces.Count == 1 && Math.Abs(middle - pageWidth / 2) < 0.03 * pageWidth && block.Left - left > 36;
-        var tabs = block.Pieces.Skip(1).Select(p => Twips(Math.Max(0, p.Left - left))).Where(t => t > 0).Distinct().ToList();
+        var centred = !block.Pieces.Any(p => p.Tab) && !block.Pieces.Any(p => p.Text.Contains('\n')) && Math.Abs(middle - pageWidth / 2) < 0.03 * pageWidth && block.Left - left > 36;
+        var tabs = block.Pieces.Where(p => p.Tab).Select(p => Twips(Math.Max(0, p.Left - left))).Where(t => t > 0).Distinct().Order().ToList();
         if (tabs.Count > 0)
         {
             xml.Append("<w:tabs>");
@@ -182,7 +293,7 @@ public static class WordWriter
         {
             var piece = block.Pieces[i];
             var props = RunProps(piece);
-            if (i > 0)
+            if (piece.Tab)
             {
                 xml.Append("<w:r>").Append(props).Append("<w:tab/></w:r>");
             }

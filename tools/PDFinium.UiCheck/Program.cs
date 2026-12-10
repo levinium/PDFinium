@@ -1392,6 +1392,8 @@ Check(wordButton is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, 
 var wordFile = Path.Combine(output, "converted.docx");
 doc.Session.AddPicture(2, new PDFinium.Core.Annotations.ImageData(2, 2, [200, 40, 40, 255, 40, 200, 40, 255, 40, 40, 200, 255, 240, 240, 40, 255], null), new PdfRect(72, 300, 272, 400));
 var wordResult = Wait(doc.Session.SaveAsWordAsync(wordFile));
+var wordPages = Wait(doc.Session.SaveAsWordAsync(Path.Combine(output, "converted-page-3.docx"), [2]));
+Check(wordPages.Pages == 1 && wordPages.Pictures == 1, $"one page converts on its own ({wordPages})");
 doc.Session.Undo.Undo();
 Pump();
 Check(wordResult.Pages == doc.PageCount && wordResult.Pictures == 1 && new FileInfo(wordFile).Length > 1000, $"the document converts to Word ({wordResult})");

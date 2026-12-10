@@ -371,6 +371,9 @@ public partial class MainWindow : Window, IShell
         return file?.TryGetLocalPath();
     }
 
+    public Task<IReadOnlyList<int>?> AskWordPagesAsync(int pageCount, int currentPage, IReadOnlyList<int> picked) =>
+        OutputDialogs.AskWordPagesAsync(this, pageCount, currentPage, picked);
+
     public async Task<string?> PickWordSavePathAsync(string suggestedName)
     {
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

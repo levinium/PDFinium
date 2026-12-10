@@ -10,8 +10,11 @@ public class ShrinkTests
 {
     private const int Side = 800;
 
-    /// <summary>One page with an 800-pixel photo-like picture shown one inch wide, and long plain text.</summary>
-    private static string Pdf()
+    /// <summary>
+    /// One page with an 800-pixel photo-like picture shown one inch wide, and long plain text. The
+    /// picture is stored as RGB, as CMYK, or as RGB with an ICC profile.
+    /// </summary>
+    private static string Pdf(string colours = "rgb")
     {
         var pixels = new byte[Side * Side * 3];
         var random = new Random(7);
@@ -26,17 +29,39 @@ public class ShrinkTests
             }
         }
 
+        if (colours == "cmyk")
+        {
+            // The same colours as inks: cyan, magenta and yellow take away red, green and blue.
+            var inks = new byte[Side * Side * 4];
+            for (var i = 0; i < Side * Side; i++)
+            {
+                (inks[i * 4], inks[i * 4 + 1], inks[i * 4 + 2]) = ((byte)(255 - pixels[i * 3]), (byte)(255 - pixels[i * 3 + 1]), (byte)(255 - pixels[i * 3 + 2]));
+            }
+
+            pixels = inks;
+        }
+
+        var space = colours switch { "cmyk" => "/DeviceCMYK", "icc" => "[/ICCBased 7 0 R]", _ => "/DeviceRGB" };
         var packed = PdfStreams.Compress(pixels);
-        var image = $"<< /Type /XObject /Subtype /Image /Width {Side} /Height {Side} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {packed.Length} >>\nstream\n"
+        var image = $"<< /Type /XObject /Subtype /Image /Width {Side} /Height {Side} /ColorSpace {space} /BitsPerComponent 8 /Filter /FlateDecode /Length {packed.Length} >>\nstream\n"
             + Encoding.Latin1.GetString(packed) + "\nendstream";
+        var profile = "<< /N 3 /Alternate /DeviceRGB /Length 4 >>\nstream\nnone\nendstream";
         var text = string.Concat(Enumerable.Range(0, 300).Select(i => $"BT /F1 6 Tf 72 {100 + (i % 80) * 7} Td (Line {i} of the plain text that is stored without any compression) Tj ET\n"));
         var path = Path.Combine(Path.GetTempPath(), "pdfinium-shrink-" + Guid.NewGuid().ToString("N") + ".pdf");
         File.WriteAllBytes(path, SamplePdf.Create(
             [0],
             content: _ => "q 72 0 0 72 300 600 cm /Im1 Do Q\n" + text,
             resourcesExtra: "/XObject << /Im1 6 0 R >>",
-            extraObjects: [image]));
+            extraObjects: [image, profile]));
         return path;
+    }
+
+    private static string Space(string path)
+    {
+        using var source = PdfSource.Open(File.ReadAllBytes(path));
+        var xobjects = source.Get<DictionaryToken>(source.Get<DictionaryToken>(source.Pages[0].Dict, "Resources")!, "XObject")!;
+        var space = source.Get<StreamToken>(xobjects, "Im1")!.StreamDictionary.Data["ColorSpace"];
+        return space switch { NameToken n => n.Data, ArrayToken a => ((NameToken)a.Data[0]).Data, _ => "" };
     }
 
     private static (int Width, string Filter) Picture(string path)
@@ -47,10 +72,13 @@ public class ShrinkTests
         return (((NumericToken)stream.StreamDictionary.Data["Width"]).Int, ((NameToken)stream.StreamDictionary.Data["Filter"]).Data);
     }
 
-    [Fact]
-    public async Task Pictures_are_scaled_to_the_size_they_are_shown_at()
+    [Theory]
+    [InlineData("rgb", "DeviceRGB")]
+    [InlineData("cmyk", "DeviceRGB")] // CMYK comes out as RGB.
+    [InlineData("icc", "ICCBased")] // The profile is kept.
+    public async Task Pictures_are_scaled_to_the_size_they_are_shown_at(string colours, string after)
     {
-        var path = Pdf();
+        var path = Pdf(colours);
         var copy = path + ".small.pdf";
         try
         {
@@ -61,6 +89,7 @@ public class ShrinkTests
             Assert.True(report.After < report.Before / 4, $"{report.Before} -> {report.After}");
             Assert.Equal(new FileInfo(copy).Length, report.After);
             Assert.Equal((150, "DCTDecode"), Picture(copy));
+            Assert.Equal(after, Space(copy));
             Assert.Equal(path, doc.Path);
 
             // PDFium draws the smaller picture in the same colours.
