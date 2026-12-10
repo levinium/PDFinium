@@ -301,7 +301,7 @@ public static class SignatureDialog
 
         // Kept signatures: click one to place it; the cross forgets it.
         var savedPanel = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 480 };
-        var savedSection = Stack(6, Head("Your Signatures"), savedPanel);
+        var savedSection = Stack(6, Head("Your Signatures"), new ScrollViewer { Content = savedPanel, MaxHeight = 170, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
         void Resaved()
         {
             savedPanel.Children.Clear();

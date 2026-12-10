@@ -11,9 +11,6 @@ public sealed record SavedSignature(string Path, ImageData Image);
 /// </summary>
 public sealed class SignatureStore(string folder)
 {
-    /// <summary>The most kept at once; saving another drops the oldest.</summary>
-    public const int Max = 8;
-
     public string Folder { get; } = folder;
 
     public IReadOnlyList<SavedSignature> List()
@@ -45,11 +42,6 @@ public sealed class SignatureStore(string folder)
         Directory.CreateDirectory(Folder);
         var path = System.IO.Path.Combine(Folder, $"signature-{DateTime.UtcNow:yyyyMMddHHmmssfff}.png");
         File.WriteAllBytes(path, SignatureArt.Png(image));
-        foreach (var old in new DirectoryInfo(Folder).GetFiles("signature-*.png").OrderByDescending(f => f.Name, StringComparer.Ordinal).Skip(Max))
-        {
-            old.Delete();
-        }
-
         return path;
     }
 

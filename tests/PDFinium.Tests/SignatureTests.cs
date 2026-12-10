@@ -92,13 +92,14 @@ public class SignatureTests
             store.Delete(list[0]);
             Assert.Equal(first.Width, Assert.Single(store.List()).Image.Width);
 
-            for (var i = 0; i < SignatureStore.Max + 2; i++)
+            // There is no limit: nothing is dropped to make room.
+            for (var i = 0; i < 12; i++)
             {
                 store.Save(first);
                 Thread.Sleep(2);
             }
 
-            Assert.Equal(SignatureStore.Max, store.List().Count);
+            Assert.Equal(13, store.List().Count);
         }
         finally
         {
