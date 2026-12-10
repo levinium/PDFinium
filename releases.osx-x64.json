@@ -1,0 +1,13 @@
+{
+  "Assets": [
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.0",
+      "Type": "Full",
+      "FileName": "PDFinium-0.1.0-osx-x64-full.nupkg",
+      "SHA1": "A9FCCCB9570E59933E3C53F89EFED9E8FEE880B0",
+      "SHA256": "2811154154A57C150840ADB2044EF4E9E8EF8842EF52C95EB95D5E58B7C7EE7C",
+      "Size": 75522145
+    }
+  ]
+}
