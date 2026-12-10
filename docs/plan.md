@@ -206,10 +206,11 @@ Threading rule: PDFium is not thread-safe, so all PDFium calls go through one de
 
 | Viewer | How |
 |---|---|
-| Chrome / Edge | Automated: Playwright opens the saved PDF in headed Chromium/Edge, fills fields, saves; plus pdf.js read-back in CI |
+| pdf.js (Firefox) | Automated in CI on Linux (ReaderCheckTests, tools/readcheck): forms, comments, password, flatten, redaction, stamps, info, attachments, page changes and a smaller copy are saved, then read back with pdf.js |
+| Chrome / Edge | Same engine as PDFinium (PDFium), so little extra to learn from them |
 | Acrobat Reader | Manual on Windows (or scripted if Reader is installed): fill, save, reopen |
 | macOS Preview | Manual on a Mac (no reliable automation); a checklist PDF covering every field type |
-| Structural | `qpdf --check` on every saved test file in CI |
+| Structural | `qpdf --check` on every file ReaderCheckTests saves, in CI |
 
 ## 9. Risks
 

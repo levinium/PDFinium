@@ -29,6 +29,20 @@ jobs:
       - name: Build
         run: dotnet build PDFinium.slnx -c Release
 
+      # Other readers for the read-back check (ReaderCheckTests): pdf.js and qpdf. Linux only;
+      # the check is skipped where they aren't installed.
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
+        with:
+          node-version: '22'
+
+      - name: Install pdf.js and qpdf
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qpdf
+          npm ci --prefix tools/readcheck --no-fund --no-audit
+
       - name: Test
         run: dotnet test PDFinium.slnx -c Release --no-build --verbosity normal
 

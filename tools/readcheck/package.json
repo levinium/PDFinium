@@ -1,0 +1,9 @@
+{
+  "name": "pdfinium-readcheck",
+  "private": true,
+  "description": "Reads PDFinium's saved test files back with pdf.js",
+  "type": "module",
+  "dependencies": {
+    "pdfjs-dist": "4.10.38"
+  }
+}

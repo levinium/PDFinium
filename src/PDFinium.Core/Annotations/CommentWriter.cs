@@ -300,6 +300,7 @@ public static class CommentWriter
                     .Set("Parent", reference)
                     .Set("Open", new PdfBool(false)));
                 note.Set("Popup", popup);
+                note.Set("AP", new PdfDict().Set("N", writer.Add(NoteAppearance(c))));
                 edits.Append(c.PageIndex, reference);
                 edits.Append(c.PageIndex, popup);
                 if (c.Resolved)
@@ -453,6 +454,33 @@ public static class CommentWriter
     /// How marked-up text looks, drawn in page space: highlights as colour multiplied over the
     /// text (so the words stay readable), underlines and strike-throughs as lines.
     /// </summary>
+    /// <summary>
+    /// A sticky note's icon: a speech bubble in the note's colour with three lines of "writing",
+    /// so every reader shows the same icon and flattening has something to draw.
+    /// </summary>
+    internal static PdfStream NoteAppearance(Comment c)
+    {
+        static string N(double v) => Forms.AppearanceBuilder.N(v);
+        var (w, h) = (Math.Max(8, c.Rect.Right - c.Rect.Left), Math.Max(8, c.Rect.Top - c.Rect.Bottom));
+        var rgb = string.Join(' ', new[] { (c.Color >> 16) & 0xFF, (c.Color >> 8) & 0xFF, c.Color & 0xFF }.Select(v => N(v / 255.0)));
+        var (left, right, top, bottom) = (0.5, w - 0.5, h - 0.5, h * 0.28);
+        var ops = new System.Text.StringBuilder()
+            .Append(rgb).Append(" rg 0.25 0.25 0.25 RG 1 w 1 j\n")
+            .Append($"{N(left)} {N(top)} m {N(right)} {N(top)} l {N(right)} {N(bottom)} l {N(w * 0.45)} {N(bottom)} l {N(w * 0.22)} 0.5 l {N(w * 0.28)} {N(bottom)} l {N(left)} {N(bottom)} l b\n")
+            .Append("0.25 0.25 0.25 RG 0.8 w\n");
+        for (var i = 1; i <= 3; i++)
+        {
+            var y = top - (top - bottom) * i / 4;
+            ops.Append($"{N(w * 0.2)} {N(y)} m {N(w * (i == 3 ? 0.6 : 0.8))} {N(y)} l S\n");
+        }
+
+        var dict = new PdfDict()
+            .Name("Type", "XObject")
+            .Name("Subtype", "Form")
+            .Set("BBox", PdfArray.Numbers(0, 0, w, h));
+        return new PdfStream(dict, System.Text.Encoding.ASCII.GetBytes(ops.ToString()));
+    }
+
     private static PdfStream MarkupAppearance(Comment c)
     {
         var rgb = string.Join(' ', new[] { (c.Color >> 16) & 0xFF, (c.Color >> 8) & 0xFF, c.Color & 0xFF }.Select(v => Forms.AppearanceBuilder.N(v / 255.0)));
