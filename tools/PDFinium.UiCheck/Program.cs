@@ -1324,7 +1324,7 @@ var shrinking = model.SaveSmallerCommand.ExecuteAsync(null);
 Pump(600);
 var shrinkDialog = window.OwnedWindows.LastOrDefault();
 var shrinkChoices = shrinkDialog?.GetVisualDescendants().OfType<RadioButton>().ToList() ?? [];
-Check(shrinkChoices.Count == 4 && shrinkChoices[2].IsChecked == true, "Save Smaller offers four choices, medium picked");
+Check(shrinkChoices.Count == 5 && shrinkChoices[2].IsChecked == true, "Save Smaller offers five choices (the last a size to fit under), medium picked");
 if (shrinkDialog != null)
 {
     Shot("22l-save-smaller", shrinkDialog);

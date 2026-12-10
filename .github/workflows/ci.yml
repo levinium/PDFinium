@@ -39,8 +39,12 @@ jobs:
       - name: Install pdf.js and qpdf
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq qpdf
+          # A package mirror can be mid-sync: try again before giving up.
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo apt-get install -y -qq qpdf && break
+            sleep 20
+          done
+          qpdf --version
           npm ci --prefix tools/readcheck --no-fund --no-audit
 
       - name: Test

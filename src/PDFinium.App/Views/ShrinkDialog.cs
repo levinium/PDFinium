@@ -39,12 +39,33 @@ public static class ShrinkDialog
             },
         }).ToList();
 
+        // A size to fit under: the settings are chosen for it.
+        var megabytes = new NumericUpDown { Value = 10, Minimum = 0.1m, Maximum = 10000, Increment = 1, FormatString = "0.#", Width = 130 };
+        var fit = new RadioButton
+        {
+            GroupName = "shrink",
+            Content = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new TextBlock { Text = "Fit Under a Size" },
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { megabytes, new TextBlock { Text = "MB", VerticalAlignment = VerticalAlignment.Center } } },
+                    new TextBlock { Text = "Pictures as fine as the size allows: for an email or upload limit.", FontSize = 12, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, MaxWidth = 380 },
+                },
+            },
+        };
+        megabytes.ValueChanged += (_, _) => fit.IsChecked = true;
+        radios.Add(fit);
+
         var ok = new Button { Content = Words(FluentIcons.Common.Icon.SaveCopy, "Save Copy"), MinWidth = 90, IsDefault = true, Classes = { "accent" } };
         var cancel = new Button { Content = Words(FluentIcons.Common.Icon.Dismiss, "Cancel"), MinWidth = 90, IsCancel = true };
         ok.Click += (_, _) =>
         {
             var picked = radios.FindIndex(r => r.IsChecked == true);
-            result = new ShrinkOptions(Choices[Math.Max(0, picked)].Dpi);
+            result = fit.IsChecked == true
+                ? new ShrinkOptions(null, TargetBytes: (long)((megabytes.Value ?? 10) * 1024 * 1024))
+                : new ShrinkOptions(Choices[Math.Max(0, picked)].Dpi);
             window.Close();
         };
         cancel.Click += (_, _) => window.Close();

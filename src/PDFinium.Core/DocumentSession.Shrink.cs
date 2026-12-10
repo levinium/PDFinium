@@ -2,8 +2,11 @@ using PDFinium.Core.Pdf;
 
 namespace PDFinium.Core;
 
-/// <summary>How much smaller a copy came out.</summary>
-public sealed record ShrinkReport(long Before, long After, int Pictures);
+/// <summary>
+/// How much smaller a copy came out. For a target size: whether it fits, and the picture
+/// resolution used (null when pictures were kept as they are).
+/// </summary>
+public sealed record ShrinkReport(long Before, long After, int Pictures, bool? Fits = null, int? PictureDpi = null);
 
 /// <summary>Smaller copies: the document as it is now, written compactly to another file.</summary>
 public sealed partial class DocumentSession
@@ -26,21 +29,59 @@ public sealed partial class DocumentSession
 
         var plain = await Task.Run(Build);
         var before = Path != null && File.Exists(Path) && !Undo.IsDirty ? new FileInfo(Path).Length : plain.LongLength;
-        var shrunk = await Task.Run(() => Compactor.Shrink(plain, options));
-        var bytes = shrunk.Bytes;
-        using (var source = PdfSource.Open(bytes))
+        (byte[] Bytes, int Pictures) Attempt(ShrinkOptions o)
         {
-            if (SecurityToWrite(source) is { } security)
+            var shrunk = Compactor.Shrink(plain, o);
+            using var source = PdfSource.Open(shrunk.Bytes);
+            return (SecurityToWrite(source) is { } security ? PdfRewriter.Encrypted(source, security) : shrunk.Bytes, shrunk.Pictures);
+        }
+
+        ShrinkReport report;
+        byte[] bytes;
+        if (options.TargetBytes is { } target)
+        {
+            // Finest first. Sizes fall as the steps go down, so a binary search finds the finest
+            // step that fits in a few tries; when none fits, the smallest is kept.
+            var attempts = new Dictionary<int, (byte[] Bytes, int Pictures)>();
+            async Task<(byte[] Bytes, int Pictures)> At(int step) =>
+                attempts.TryGetValue(step, out var done) ? done : attempts[step] = await Task.Run(() => Attempt(TargetSteps[step]));
+            var (low, high, best) = (0, TargetSteps.Length - 1, -1);
+            while (low <= high)
             {
-                bytes = await Task.Run(() => PdfRewriter.Encrypted(source, security));
+                var middle = (low + high) / 2;
+                if ((await At(middle)).Bytes.LongLength <= target)
+                {
+                    (best, high) = (middle, middle - 1);
+                }
+                else
+                {
+                    low = middle + 1;
+                }
             }
+
+            var chosen = best >= 0 ? best : TargetSteps.Length - 1;
+            var (picked, pictures) = await At(chosen);
+            bytes = picked;
+            report = new ShrinkReport(before, bytes.LongLength, pictures, best >= 0, TargetSteps[chosen].PictureDpi);
+        }
+        else
+        {
+            var (made, pictures) = await Task.Run(() => Attempt(options));
+            bytes = made;
+            report = new ShrinkReport(before, bytes.LongLength, pictures);
         }
 
         var temp = path + ".pdfinium-saving";
         await File.WriteAllBytesAsync(temp, bytes);
         File.Move(temp, path, overwrite: true);
-        return new ShrinkReport(before, bytes.LongLength, shrunk.Pictures);
+        return report;
     }
+
+    /// <summary>The settings tried for a target size, finest first.</summary>
+    private static readonly ShrinkOptions[] TargetSteps =
+    [
+        new(null), new(200, 80), new(150, 75), new(120, 70), new(100, 65), new(85, 60), new(72, 50), new(60, 40), new(50, 35),
+    ];
 
     /// <summary>
     /// Writes the document as it is now to <paramref name="path"/> without what it carries out of

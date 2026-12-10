@@ -4,8 +4,12 @@ using UglyToad.PdfPig.Tokens;
 
 namespace PDFinium.Core.Pdf;
 
-/// <summary>How hard to shrink: pictures drawn finer than <see cref="PictureDpi"/> are scaled down (null keeps them).</summary>
-public sealed record ShrinkOptions(int? PictureDpi, int JpegQuality = 75);
+/// <summary>
+/// How hard to shrink: pictures drawn finer than <see cref="PictureDpi"/> are scaled down (null
+/// keeps them). With <see cref="TargetBytes"/>, the resolution and quality are chosen instead: the
+/// finest that brings the file under that size.
+/// </summary>
+public sealed record ShrinkOptions(int? PictureDpi, int JpegQuality = 75, long? TargetBytes = null);
 
 /// <summary>The smaller file, and how many pictures were made smaller.</summary>
 public sealed record ShrinkResult(byte[] Bytes, int Pictures);

@@ -946,7 +946,9 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var report = await doc.Session.SaveSmallerCopyAsync(path, options);
-            Status = report.After < report.Before
+            Status = report.Fits == false
+                ? $"Saved \"{Path.GetFileName(path)}\" at {Size(report.After)}, the smallest PDFinium can make it with pictures at 50 dots per inch. It is still over {Size(options.TargetBytes ?? 0)}: the text and drawings take most of the room."
+                : report.After < report.Before
                 ? $"Saved \"{Path.GetFileName(path)}\": {Size(report.Before)} down to {Size(report.After)} ({100 - report.After * 100 / Math.Max(1, report.Before)}% smaller"
                   + (report.Pictures > 0 ? $", {report.Pictures} picture{(report.Pictures == 1 ? "" : "s")} made smaller)." : ").")
                 : $"Saved \"{Path.GetFileName(path)}\". It is no smaller ({Size(report.After)}): this file was already compact.";

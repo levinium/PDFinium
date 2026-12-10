@@ -129,4 +129,35 @@ public class ShrinkTests
             File.Delete(copy);
         }
     }
+    [Fact]
+    public async Task A_target_size_picks_the_finest_pictures_that_fit()
+    {
+        var path = Pdf();
+        var (at200, at150, fitted, tiny) = (path + ".200.pdf", path + ".150.pdf", path + ".fit.pdf", path + ".tiny.pdf");
+        try
+        {
+            await using var doc = await DocumentSession.OpenAsync(path);
+            var fine = (await doc.SaveSmallerCopyAsync(at200, new ShrinkOptions(200, 80))).After;
+            var medium = (await doc.SaveSmallerCopyAsync(at150, new ShrinkOptions(150, 75))).After;
+            Assert.True(medium < fine, $"{medium} < {fine}");
+
+            // Between the two: 200 dots per inch is too big, 150 fits.
+            var report = await doc.SaveSmallerCopyAsync(fitted, new ShrinkOptions(null, TargetBytes: (fine + medium) / 2));
+            Assert.Equal((true, 150), (report.Fits, report.PictureDpi));
+            Assert.InRange(report.After, medium - 16, medium + 16); // The same copy, give or take the file's id.
+            Assert.Equal(report.After, new FileInfo(fitted).Length);
+
+            // Too small to reach: the smallest copy is kept, and it says so.
+            var under = await doc.SaveSmallerCopyAsync(tiny, new ShrinkOptions(null, TargetBytes: 1000));
+            Assert.Equal((false, 50), (under.Fits, under.PictureDpi));
+            Assert.True(under.After < medium);
+        }
+        finally
+        {
+            foreach (var f in (string[])[path, at200, at150, fitted, tiny])
+            {
+                File.Delete(f);
+            }
+        }
+    }
 }

@@ -188,7 +188,7 @@ Tools Acrobat Pro has that PDFinium lacked, then things people ask Acrobat for a
 **D. Quick wins**
 - [x] Sanitize: a copy without earlier saved versions, thumbnails and private data, and (as chosen) properties and metadata, scripts, attached files and comments
 - [x] Find and redact: words or phrases, or patterns (SSN, email, phone, card number with its check digit), marked on every page for review
-- [ ] Shrink to a target size ("under 10 MB"): search for the picture resolution and quality that fit
+- [x] Shrink to a target size ("under 10 MB"): search for the picture resolution and quality that fit
 
 **E. Bulk work**
 - [ ] Fill from CSV or Excel: one filled PDF per row, named from a column
