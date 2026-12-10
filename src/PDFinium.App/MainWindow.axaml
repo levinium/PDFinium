@@ -658,6 +658,10 @@
                     <Button Classes="rb big" Command="{Binding Current.MarkSearchResultsCommand, FallbackValue={x:Null}}" ToolTip.Tip="Mark every place Find found (Ctrl+F to search first)">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="SearchSquare" FontSize="24" /><TextBlock Text="Search Results" /></StackPanel>
                     </Button>
+                    <Button Classes="rb big" Command="{Binding FindAndMarkCommand}" IsEnabled="{Binding HasDocument}"
+                            ToolTip.Tip="Mark every Social Security number, email address, phone number, card number or phrase you list, on every page">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentSearch" FontSize="24" /><TextBlock Text="Find and Mark" /></StackPanel>
+                    </Button>
                   </StackPanel>
                 </DockPanel>
               </Border>

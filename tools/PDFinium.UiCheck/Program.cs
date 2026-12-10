@@ -1398,6 +1398,20 @@ if (sanitizeDialog != null)
 
 WaitTask(sanitizing);
 
+// Find and Mark: patterns start ticked; Cancel marks nothing.
+var finding = model.FindAndMarkCommand.ExecuteAsync(null);
+Pump(600);
+var findDialog = window.OwnedWindows.LastOrDefault();
+var findBoxes = findDialog?.GetVisualDescendants().OfType<CheckBox>().ToList() ?? [];
+Check(findBoxes.Count == 4 && findBoxes.All(b => b.IsChecked == true), "Find and Mark starts with every pattern ticked");
+if (findDialog != null)
+{
+    Shot("22v-find-and-mark", findDialog);
+    findDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsCancel).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(finding);
+
 // To Word: the button is there, and the document converts (opened in Word separately).
 ribbon.SelectedIndex = 0;
 Pump();

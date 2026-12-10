@@ -75,6 +75,8 @@ public interface IShell
 
     Task<PDFinium.Core.Pdf.SanitizeParts?> AskSanitizeAsync();
 
+    Task<Views.FindRedactChoice?> AskFindRedactAsync();
+
     Task<Views.SignatureChoice?> AskSignatureAsync(PDFinium.Core.Signatures.SignatureStore store);
 
     Task<Views.ExportChoice?> AskExportAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
@@ -657,6 +659,37 @@ public sealed partial class MainViewModel : ObservableObject
         if (field == null)
         {
             Status = "Signature placed. Drag it where it goes, and drag a corner to resize it.";
+        }
+    }
+
+    /// <summary>Marks every place a chosen pattern or phrase appears, for review before redacting.</summary>
+    [RelayCommand]
+    private async Task FindAndMark()
+    {
+        if (Current is not { } doc || await _shell.AskFindRedactAsync() is not { } choice)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        try
+        {
+            var progress = new Progress<int>(done => Status = $"Looking for private details: page {done} of {doc.PageCount}…");
+            var marks = await doc.Session.FindToRedactAsync(choice.Patterns, choice.Phrases, progress);
+            if (marks.Count == 0)
+            {
+                Status = "Nothing new was found to mark.";
+                return;
+            }
+
+            doc.Session.SetRedactionMarks([.. doc.Session.RedactionMarks, .. marks], "Find and mark");
+            var pages = marks.Select(m => m.PageIndex).Distinct().Count();
+            doc.CurrentPage = marks.Min(m => m.PageIndex) + 1;
+            Status = $"Marked {(marks.Count == 1 ? "1 place" : $"{marks.Count} places")} on {(pages == 1 ? "1 page" : $"{pages} pages")}. Check them, then choose Apply Redactions.";
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 

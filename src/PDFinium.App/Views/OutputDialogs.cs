@@ -13,6 +13,9 @@ public sealed record FlattenChoice(bool Forms, bool Comments);
 /// <summary>Pictures of pages: format, resolution, and which pages.</summary>
 public sealed record ExportChoice(ExportOptions Options, IReadOnlyList<int> Pages);
 
+/// <summary>What Find and Mark looks for.</summary>
+public sealed record FindRedactChoice(IReadOnlyList<RedactionPattern> Patterns, IReadOnlyList<string> Phrases);
+
 /// <summary>A print job for a CUPS printer (macOS and Linux).</summary>
 public sealed record PrintRequest(nint Hdc, string? Printer, int Copies, IReadOnlyList<int> Pages);
 
@@ -69,6 +72,44 @@ public static class OutputDialogs
             Hint("Saves a copy without what the file carries out of sight. Earlier saved versions, page thumbnails and private data left by other programs always go. Also take out:", 1),
             choices[0].Box, choices[1].Box, choices[2].Box, choices[3].Box,
             Hint("Form fields, their values and links stay. This document stays as it is. To take out words or pictures on the page, use Redact first.", 0.75),
+            ButtonRow(ok, cancel));
+        await window.ShowDialog(owner);
+        return result;
+    }
+
+    /// <summary>Patterns and phrases to find and mark for redaction.</summary>
+    public static async Task<FindRedactChoice?> AskFindRedactAsync(Window owner)
+    {
+        FindRedactChoice? result = null;
+        var window = Frame("Find and Mark");
+        var choices = new (CheckBox Box, RedactionPattern Pattern)[]
+        {
+            (new CheckBox { Content = "Social Security Numbers", IsChecked = true }, RedactionPattern.SocialSecurity),
+            (new CheckBox { Content = "Email Addresses", IsChecked = true }, RedactionPattern.Email),
+            (new CheckBox { Content = "Phone Numbers", IsChecked = true }, RedactionPattern.Phone),
+            (new CheckBox { Content = "Card Numbers", IsChecked = true }, RedactionPattern.CardNumber),
+        };
+        var phrases = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 76, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "One per line, such as a name or an account number" };
+        var (ok, cancel) = Buttons(FluentIcons.Common.Icon.DocumentSearch, "Find and Mark");
+        IReadOnlyList<string> Phrases() => [.. (phrases.Text ?? "").Split('\n').Select(p => p.Trim()).Where(p => p.Length > 0)];
+        void Refresh() => ok.IsEnabled = choices.Any(c => c.Box.IsChecked == true) || Phrases().Count > 0;
+        foreach (var (box, _) in choices)
+        {
+            box.IsCheckedChanged += (_, _) => Refresh();
+        }
+
+        phrases.TextChanged += (_, _) => Refresh();
+        ok.Click += (_, _) =>
+        {
+            result = new FindRedactChoice([.. choices.Where(c => c.Box.IsChecked == true).Select(c => c.Pattern)], Phrases());
+            window.Close();
+        };
+        cancel.Click += (_, _) => window.Close();
+        window.Content = Layout("Find and Mark",
+            Hint("Marks every place these appear, on every page. Nothing is taken out until you check the marks and choose Apply Redactions.", 1),
+            choices[0].Box, choices[1].Box, choices[2].Box, choices[3].Box,
+            Head("Words or Phrases"), phrases,
+            Hint("Card numbers are marked only when their check digit is right. Words are found in any case. Text that is part of a picture, such as a scan, can't be found.", 0.75),
             ButtonRow(ok, cancel));
         await window.ShowDialog(owner);
         return result;

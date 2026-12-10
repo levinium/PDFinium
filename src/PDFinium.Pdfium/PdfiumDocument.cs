@@ -190,6 +190,68 @@ public sealed partial class PdfiumDocument : IAsyncDisposable
         }, cancel);
 
     /// <summary>
+    /// Where <paramref name="pattern"/> matches the page's text (lines joined by line breaks), as
+    /// boxes per match; <paramref name="accept"/> can turn a match down (a failed check digit).
+    /// </summary>
+    public Task<IReadOnlyList<IReadOnlyList<PdfRect>>> FindPatternAsync(int pageIndex, System.Text.RegularExpressions.Regex pattern, Func<string, bool>? accept = null, CancellationToken cancel = default) =>
+        PdfiumThread.Invoke<IReadOnlyList<IReadOnlyList<PdfRect>>>(() =>
+        {
+            Check();
+            var hits = new List<IReadOnlyList<PdfRect>>();
+            var page = Native.FPDF_LoadPage(_doc, pageIndex);
+            if (page == 0)
+            {
+                return hits;
+            }
+
+            var textPage = Native.FPDFText_LoadPage(page);
+            try
+            {
+                // The page's text, and for each letter of it the character PDFium counts it as.
+                var count = Native.FPDFText_CountChars(textPage);
+                var text = new System.Text.StringBuilder(count);
+                var at = new List<int>(count);
+                for (var i = 0; i < count; i++)
+                {
+                    var code = Native.FPDFText_GetUnicode(textPage, i);
+                    var letters = code is > 0 and <= 0x10FFFF and not (>= 0xD800 and <= 0xDFFF) ? char.ConvertFromUtf32((int)code) : " ";
+                    text.Append(letters);
+                    at.AddRange(Enumerable.Repeat(i, letters.Length));
+                }
+
+                foreach (System.Text.RegularExpressions.Match match in pattern.Matches(text.ToString()))
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    if (match.Length == 0 || (accept != null && !accept(match.Value)))
+                    {
+                        continue;
+                    }
+
+                    var start = at[match.Index];
+                    var rects = new List<PdfRect>();
+                    var n = Native.FPDFText_CountRects(textPage, start, at[match.Index + match.Length - 1] - start + 1);
+                    for (var r = 0; r < n; r++)
+                    {
+                        Native.FPDFText_GetRect(textPage, r, out var l, out var t, out var right, out var b);
+                        rects.Add(new PdfRect(l, b, right, t));
+                    }
+
+                    if (rects.Count > 0)
+                    {
+                        hits.Add(rects);
+                    }
+                }
+            }
+            finally
+            {
+                Native.FPDFText_ClosePage(textPage);
+                Native.FPDF_ClosePage(page);
+            }
+
+            return hits;
+        }, cancel);
+
+    /// <summary>
     /// Every form widget as PDFium's form engine reads it. An independent check on what PDFinium
     /// writes; call it before rendering, which removes widgets from this copy.
     /// </summary>
