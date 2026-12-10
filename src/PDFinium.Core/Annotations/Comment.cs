@@ -27,6 +27,24 @@ public enum CommentKind
 
     /// <summary>A picture (a Stamp annotation marked /Subj (Image) whose appearance is the image).</summary>
     Image,
+
+    /// <summary>An area of the page that goes somewhere when clicked (a Link annotation): a page or a web address.</summary>
+    Link,
+}
+
+/// <summary>Where a link goes: a page (and the height on it to show at the top), or a web address.</summary>
+public sealed record LinkTarget(int Page, double? Top, string? Uri)
+{
+    public static LinkTarget ToPage(int page, double? top = null) => new(page, top, null);
+
+    public static LinkTarget ToWeb(string uri) => new(-1, null, uri);
+
+    /// <summary>For a person: "Page 3", the web address, or "No page".</summary>
+    public string Text => Uri ?? (Page >= 0 ? $"Page {Page + 1}" : "No page");
+
+    /// <summary>Web and mail addresses only: a file may name a program or a script, which is never opened.</summary>
+    public static bool IsSafeUri(string? uri) =>
+        System.Uri.TryCreate(uri, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" or "mailto";
 }
 
 /// <summary>
@@ -72,6 +90,13 @@ public sealed class Comment : INotifyPropertyChanged
     public bool IsShape => Kind is CommentKind.Rectangle or CommentKind.Ellipse or CommentKind.Line or CommentKind.Arrow or CommentKind.Whiteout;
 
     public bool IsImage => Kind == CommentKind.Image;
+
+    public bool IsLink => Kind == CommentKind.Link;
+
+    private LinkTarget? _link;
+
+    /// <summary>Where a link goes.</summary>
+    public LinkTarget? Link { get => _link; set => Set(ref _link, value); }
 
     /// <summary>The picture of an image comment. It never changes; moving or resizing changes <see cref="Rect"/>.</summary>
     public ImageData? Image { get; init; }
@@ -176,7 +201,7 @@ public sealed class Comment : INotifyPropertyChanged
     /// <summary>Marked done (Acrobat's "Completed" review state). Only notes are resolved, not replies.</summary>
     public bool Resolved { get => _resolved; set => Set(ref _resolved, value); }
 
-    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends);
+    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends, Link);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -210,4 +235,4 @@ public sealed class Comment : INotifyPropertyChanged
 }
 
 /// <summary>The parts of a comment PDFinium edits, compared to decide whether it changed.</summary>
-internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends);
+internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends, LinkTarget? Link);

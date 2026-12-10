@@ -100,7 +100,15 @@ public static class CommentWriter
                 if (saved == null || values with { Resolved = false } != saved with { Resolved = false })
                 {
                     var dict = PdfDict.FromToken(record.Dict);
-                    Fill(dict, c, now);
+                    if (c.IsLink)
+                    {
+                        LinkEntries(dict, c, source);
+                    }
+                    else
+                    {
+                        Fill(dict, c, now);
+                    }
+
                     if (saved != null && saved.Text != c.Text)
                     {
                         dict["RC"] = null; // Rich text would show the old words in Acrobat.
@@ -138,6 +146,21 @@ public static class CommentWriter
                     edits.Append(c.PageIndex, writer.Add(State(c, reference, pageRef, now)));
                 }
 
+                continue;
+            }
+
+            if (c.IsLink)
+            {
+                var link = new PdfDict()
+                    .Name("Type", "Annot")
+                    .Name("Subtype", "Link")
+                    .Set("NM", new PdfTextString(Guid.NewGuid().ToString()))
+                    .Set("F", PdfNumber.Int(4))
+                    .Set("P", pageRef)
+                    .Set("Border", PdfArray.Numbers(0, 0, 0));
+                LinkEntries(link, c, source);
+                edits.Append(c.PageIndex, reference);
+                writer.Set(reference, link);
                 continue;
             }
 
@@ -293,6 +316,27 @@ public static class CommentWriter
         }
 
         return assigned;
+    }
+
+    /// <summary>A link's area and where it goes: a page as /Dest, a web address as a URI action.</summary>
+    private static void LinkEntries(PdfDict dict, Comment c, PdfSource source)
+    {
+        var r = c.Rect;
+        dict["Rect"] = PdfArray.Numbers(r.Left, r.Bottom, r.Right, r.Top);
+        dict["Dest"] = null;
+        dict["A"] = null;
+        if (c.Link?.Uri is { } uri)
+        {
+            dict["A"] = new PdfDict().Name("S", "URI").Set("URI", new PdfTextString(uri));
+        }
+        else if (c.Link is { Page: >= 0 } target && target.Page < source.Pages.Count)
+        {
+            var page = source.Pages[target.Page].Reference;
+            PdfValue pageRef = new PdfRef(page.ObjectNumber, page.Generation);
+            dict["Dest"] = target.Top is { } top
+                ? new PdfArray([pageRef, new PdfName("XYZ"), PdfNull.Instance, new PdfNumber(top), PdfNull.Instance])
+                : new PdfArray([pageRef, new PdfName("Fit")]);
+        }
     }
 
     private static void Forget(CommentRecord record, PageAnnotEdits edits)

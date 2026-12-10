@@ -599,6 +599,45 @@ DragTo(PagePoint(66, 346), PagePoint(112, 370));
 Check(doc.Session.Comments.Any(c => c.Kind == CommentKind.Whiteout), "Whiteout draws a white box");
 Shot("16-shapes");
 
+// Links: drag out an area with the Link tool, say where it goes, and a click with Select opens it.
+doc.SetToolCommand.Execute(EditorTool.Link);
+string? opened = null;
+doc.OpenUrl = url => opened = url;
+DragTo(PagePoint(150, 290), PagePoint(290, 312));
+Pump(450);
+var linkDialog = window.OwnedWindows.LastOrDefault();
+var webChoice = linkDialog?.GetVisualDescendants().OfType<RadioButton>().ElementAtOrDefault(1);
+var webBox = linkDialog?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.FindAncestorOfType<NumericUpDown>() == null);
+var addLink = linkDialog?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsDefault);
+Check(webChoice != null && webBox != null && addLink != null, "drawing a link asks where it goes");
+if (webChoice != null && webBox != null && addLink != null)
+{
+    webChoice.IsChecked = true;
+    webBox.Text = "not an address";
+    Pump();
+    Check(!addLink.IsEnabled, "a web link needs a real address");
+    webBox.Text = "example.org/help";
+    Pump();
+    var linkFrame = linkDialog!.CaptureRenderedFrame();
+#pragma warning disable CS0618
+    linkFrame?.Save(Path.Combine(output, "16b-link-dialog.png"));
+#pragma warning restore CS0618
+    addLink.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+    Pump(300);
+}
+
+var drawnLink = doc.Session.Comments.LastOrDefault(c => c.IsLink);
+Check(drawnLink is { Link.Uri: "https://example.org/help" } && Math.Abs(drawnLink.Rect.Left - 150) < 2 && doc.Tool == EditorTool.Link,
+    $"the link covers the area and opens the address, with https:// added ({drawnLink?.Link?.Uri})");
+Check(!doc.Threads.Any(t => t.Note.IsLink), "links aren't listed as comments");
+Shot("16c-links");
+doc.SetToolCommand.Execute(EditorTool.Select);
+doc.SelectComment(null);
+Click(PagePoint(220, 301));
+Check(opened == "https://example.org/help", $"clicking a link with Select opens its address ({opened})");
+doc.Session.Undo.Undo();
+Check(!doc.Session.Comments.Any(c => c.IsLink), "adding a link undoes");
+
 // Comment layering: an ellipse drawn over the box is in front; Cmd/Ctrl+Shift+[ sends it behind,
 // and then a click where their outlines cross picks the box. Shapes are picked by their outline.
 doc.SetToolCommand.Execute(EditorTool.Ellipse);

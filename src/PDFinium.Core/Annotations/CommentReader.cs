@@ -24,6 +24,7 @@ public static class CommentReader
         var records = new Dictionary<long, CommentRecord>();
         var replies = new List<(PdfRef Ref, int Page, DictionaryToken Dict, long Parent)>();
         var states = new List<(PdfRef Ref, DictionaryToken Dict, long Parent)>();
+        var pageNumbers = source.Pages.ToDictionary(p => p.Reference.ObjectNumber, p => p.Index);
 
         foreach (var page in source.Pages)
         {
@@ -38,6 +39,14 @@ public static class CommentReader
                 // Only pictures PDFinium placed are edited as images; other stamps (Acrobat's
                 // "Approved" and the like) are left as they are and drawn by PDFium.
                 if (kind == CommentKind.Image && Text(source, dict, "Subj") != "Image")
+                {
+                    continue;
+                }
+
+                // Only links to a page or a web address are edited; others (a script, another
+                // file) are left as they are.
+                LinkTarget? link = null;
+                if (kind == CommentKind.Link && (link = LinkOf(source, dict, pageNumbers)) == null)
                 {
                     continue;
                 }
@@ -67,6 +76,7 @@ public static class CommentReader
                 else if ((Flags(source, dict) & Hidden) == 0)
                 {
                     var comment = Build(source, dict, page.Index, reference.Number, null, kind);
+                    comment.Link = link;
                     var popup = dict.Data.TryGetValue("Popup", out var pt) && pt is IndirectReferenceToken pr ? new PdfRef(pr.Data.ObjectNumber, pr.Data.Generation) : null;
                     var record = new CommentRecord(reference, page.Index, dict, popup, []);
                     notes.Add((comment, record));
@@ -153,6 +163,7 @@ public static class CommentReader
         "Circle" => CommentKind.Ellipse,
         "Line" => CommentKind.Line,
         "Stamp" => CommentKind.Image,
+        "Link" => CommentKind.Link,
         _ => null,
     };
 
@@ -217,6 +228,28 @@ public static class CommentReader
             // A text box's colour is its text's, in /DA; /C would be its border.
             Color = kind == CommentKind.TextBox ? TextColor(da) : ColorOf(source.Get<ArrayToken>(dict, "C"), Comment.DefaultColorFor(kind)),
             Modified = ParseDate(Text(source, dict, "M")) ?? ParseDate(Text(source, dict, "CreationDate")) ?? DateTimeOffset.MinValue,
+        };
+    }
+
+    /// <summary>A link's target: /Dest, or a GoTo or URI action; null for anything else.</summary>
+    private static LinkTarget? LinkOf(PdfSource source, DictionaryToken dict, Dictionary<long, int> pages)
+    {
+        if (dict.Data.TryGetValue("Dest", out var dest))
+        {
+            var (page, top) = Navigation.OutlineReader.Destination(source, dest, pages);
+            return LinkTarget.ToPage(page, top);
+        }
+
+        if (source.Get<DictionaryToken>(dict, "A") is not { } action)
+        {
+            return null;
+        }
+
+        return source.Get<NameToken>(action, "S")?.Data switch
+        {
+            "GoTo" when action.Data.TryGetValue("D", out var d) => Navigation.OutlineReader.Destination(source, d, pages) is var (p, t) ? LinkTarget.ToPage(p, t) : null,
+            "URI" => LinkTarget.ToWeb(Navigation.OutlineReader.Text(source.Resolve(action.Data.GetValueOrDefault("URI")))),
+            _ => null,
         };
     }
 

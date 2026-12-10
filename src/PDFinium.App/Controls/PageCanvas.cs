@@ -664,6 +664,7 @@ public sealed class PageCanvas : Control
             context.FillRectangle(TextSelectionFill, ToView(_dragPage, line));
         }
 
+        DrawLinks(context, doc, visible);
         DrawNotes(context, doc, visible);
 
         if (!doc.IsFillMode)
@@ -1568,6 +1569,47 @@ public sealed class PageCanvas : Control
         }
     }
 
+    private static readonly IBrush LinkFill = new SolidColorBrush(Color.FromArgb(0x22, 0x1E, 0x6F, 0xD9));
+    private static readonly Pen LinkPen = new(new SolidColorBrush(Color.FromRgb(0x1E, 0x6F, 0xD9)), 1, new DashStyle([4, 3], 0));
+
+    private IEnumerable<Comment> Links() =>
+        Document!.Session.Comments.Where(c => c.IsLink && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
+
+    /// <summary>The link under the pointer.</summary>
+    private Comment? LinkAt(Point p) => Links().LastOrDefault(c => ToView(c.PageIndex, c.Rect).Contains(p));
+
+    /// <summary>Links show as blue boxes while the Link tool is on, or when one is picked; otherwise they are invisible, as on paper.</summary>
+    private void DrawLinks(DrawingContext context, DocumentViewModel doc, List<int> visible)
+    {
+        var showAll = doc.Tool == EditorTool.Link;
+        foreach (var c in Links().Where(c => visible.Contains(c.PageIndex)))
+        {
+            var selected = ReferenceEquals(doc.SelectedComment, c);
+            if (!showAll && !selected)
+            {
+                continue;
+            }
+
+            var r = ToView(c.PageIndex, c.Rect);
+            context.DrawRectangle(LinkFill, LinkPen, r);
+            if (selected)
+            {
+                context.DrawRectangle(null, MarkupSelectedPen, r.Inflate(1));
+                foreach (var h in Handles(c))
+                {
+                    context.DrawRectangle(Brushes.White, new Pen(MarkupSelectedPen.Brush, 1.2), new Rect(h.X - 4, h.Y - 4, 8, 8));
+                }
+            }
+        }
+    }
+
+    /// <summary>Follows a link: to its page here, or to its web address in the browser.</summary>
+    private void Follow(DocumentViewModel doc, Comment link)
+    {
+        doc.SelectComment(null);
+        doc.FollowLink(link);
+    }
+
     private IEnumerable<Comment> Shapes() =>
         Document!.Session.Comments.Where(c => c.IsShape && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
 
@@ -1647,6 +1689,12 @@ public sealed class PageCanvas : Control
         var drawn = DrawnShape(_dragStart, _shapeEnd);
         var line = kind is CommentKind.Line or CommentKind.Arrow;
         var rect = line ? drawn : new PdfRect(Math.Min(drawn.Left, drawn.Right), Math.Min(drawn.Bottom, drawn.Top), Math.Max(drawn.Left, drawn.Right), Math.Max(drawn.Bottom, drawn.Top));
+        if (kind == CommentKind.Link)
+        {
+            context.DrawRectangle(LinkFill, LinkPen, ToView(_dragPage, rect));
+            return;
+        }
+
         if (kind == CommentKind.Whiteout)
         {
             context.FillRectangle(Brushes.White, ToView(_dragPage, rect));
@@ -1675,6 +1723,7 @@ public sealed class PageCanvas : Control
         EditorTool.PageEllipse => CommentKind.Ellipse,
         EditorTool.PageLine => CommentKind.Line,
         EditorTool.PageArrow => CommentKind.Arrow,
+        EditorTool.Link => CommentKind.Link,
         _ => null,
     };
 
@@ -1701,7 +1750,7 @@ public sealed class PageCanvas : Control
 
     private (Comment Shape, int Handle)? ShapeHandleAt(Point p)
     {
-        if (Document?.SelectedComment is not { } c || !(c.IsShape || c.IsImage) || c.PageIndex >= _pageTops.Length)
+        if (Document?.SelectedComment is not { } c || !(c.IsShape || c.IsImage || (c.IsLink && Document.Tool == EditorTool.Link)) || c.PageIndex >= _pageTops.Length)
         {
             return null;
         }
@@ -2394,6 +2443,55 @@ public sealed class PageCanvas : Control
         return null;
     }
 
+    /// <summary>
+    /// With the Link tool: a picked link's corner resizes it, a link moves (a double-click asks
+    /// again where it goes), and a drag anywhere else draws a new one.
+    /// </summary>
+    private void PressLinkTool(DocumentViewModel doc, Point p, PointerPressedEventArgs e)
+    {
+        if (ShapeHandleAt(p) is { } grip)
+        {
+            _drag = Drag.ShapeHandle;
+            _dragPage = grip.Shape.PageIndex;
+            _movingNote = grip.Shape;
+            _shapeHandle = grip.Handle;
+            _noteStart = grip.Shape.Rect;
+            _dragGroup = doc.Session.Undo.Group("Resize link");
+            e.Pointer.Capture(this);
+            return;
+        }
+
+        if (LinkAt(p) is { } link)
+        {
+            doc.SelectComment(link);
+            if (e.ClickCount == 2)
+            {
+                _ = doc.ChangeLinkAsync(link);
+                InvalidateVisual();
+                return;
+            }
+
+            _drag = Drag.MoveNote;
+            _dragPage = link.PageIndex;
+            _movingNote = link;
+            _noteStart = link.Rect;
+            _dragGroup = doc.Session.Undo.Group("Move link");
+            e.Pointer.Capture(this);
+            InvalidateVisual();
+            return;
+        }
+
+        doc.SelectComment(null);
+        _dragPage = PageAt(p);
+        if (_dragPage >= 0)
+        {
+            _drag = Drag.DrawShape;
+            _shapeEnd = p;
+            _shapeKeepTool = true;
+            e.Pointer.Capture(this);
+        }
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -2448,7 +2546,15 @@ public sealed class PageCanvas : Control
         Focus();
         if (doc.IsFillMode)
         {
-            FillAt(p);
+            if (FieldAt(p) == null && LinkAt(p) is { } fillLink)
+            {
+                Follow(doc, fillLink);
+            }
+            else
+            {
+                FillAt(p);
+            }
+
             e.Handled = true;
             return;
         }
@@ -2483,6 +2589,13 @@ public sealed class PageCanvas : Control
         if (doc.Tool == EditorTool.AddText && TextBoxAt(p) is { } typed)
         {
             OpenBoxEditor(doc, typed, CopyForEditing(typed));
+            e.Handled = true;
+            return;
+        }
+
+        if (doc.Tool == EditorTool.Link)
+        {
+            PressLinkTool(doc, p, e);
             e.Handled = true;
             return;
         }
@@ -2691,6 +2804,12 @@ public sealed class PageCanvas : Control
             _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
             _dragGroup = doc.Session.Undo.Group(doc.Selected.Count == 1 ? "Move field" : "Move fields");
         }
+        else if (!additive && LinkAt(p) is { } clicked)
+        {
+            Follow(doc, clicked);
+            e.Handled = true;
+            return;
+        }
         else
         {
             if (!additive)
@@ -2806,7 +2925,7 @@ public sealed class PageCanvas : Control
                 var bounds = PageRect(_dragPage)!.Value;
                 var start = ToView(_dragPage, _noteStart);
                 var extent = moving.IsTextBox ? ToView(_dragPage, TextBoxLayout.Bounds(moving)).Size
-                    : moving.IsShape || moving.IsImage ? start.Size
+                    : moving.IsShape || moving.IsImage || moving.IsLink ? start.Size
                     : new Size(NoteIcon, NoteIcon);
                 var x = Math.Clamp(start.X + p.X - _dragStart.X, bounds.Left, Math.Max(bounds.Left, bounds.Right - extent.Width));
                 var y = Math.Clamp(start.Y + p.Y - _dragStart.Y, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - extent.Height));
@@ -2936,7 +3055,8 @@ public sealed class PageCanvas : Control
                     : overGrip.Handle is 0 or 2 ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner)
                 : TextBoxEdgeAt(p) != null ? new Cursor(StandardCursorType.SizeWestEast)
                 : ShapeAt(p) != null || ImageAt(p) != null ? new Cursor(StandardCursorType.SizeAll)
-                : NoteAt(p) != null || TextBoxAt(p) != null || FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll) : Cursor.Default;
+                : NoteAt(p) != null || TextBoxAt(p) != null || FieldAt(p) != null ? new Cursor(StandardCursorType.SizeAll)
+                : LinkAt(p) != null ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
         }
     }
 
@@ -2973,6 +3093,11 @@ public sealed class PageCanvas : Control
                 break;
             case Drag.Pan:
                 Cursor = ToolCursor();
+                if (doc.Tool == EditorTool.Hand && Point.Distance(e.GetPosition(this), _dragStart) < 4 && LinkAt(_dragStart) is { } handLink)
+                {
+                    Follow(doc, handLink);
+                }
+
                 break;
             case Drag.DrawShape when ShapeKind(doc.Tool) is { } shapeKind:
                 var end = _shapeEnd;
@@ -2981,6 +3106,12 @@ public sealed class PageCanvas : Control
                     // A click, not a drag: a shape of a usual size.
                     var line = shapeKind is CommentKind.Line or CommentKind.Arrow;
                     end = _dragStart + new Point(120 * Scale, line ? 0 : 70 * Scale);
+                }
+
+                if (shapeKind == CommentKind.Link)
+                {
+                    _ = doc.AddLinkAsync(_dragPage, DrawnShape(_dragStart, end));
+                    break;
                 }
 
                 if (doc.IsPageShapeTool)

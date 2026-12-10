@@ -183,7 +183,7 @@ public sealed partial class DocumentViewModel
     public ObservableCollection<CommentThread> Threads { get; } = [];
 
     /// <summary>Notes not yet resolved.</summary>
-    public int OpenCommentCount => Session.Comments.Count(c => !c.IsReply && !c.Resolved);
+    public int OpenCommentCount => Session.Comments.Count(c => !c.IsReply && !c.Resolved && !c.IsLink);
 
     public string CommentsHeader => OpenCommentCount > 0 ? $"Comments ({OpenCommentCount})" : "Comments";
 
@@ -505,7 +505,7 @@ public sealed partial class DocumentViewModel
     private void RebuildThreads()
     {
         var replies = Session.Comments.Where(c => c.InReplyTo != null).ToLookup(c => c.InReplyTo!);
-        var notes = Session.Comments.Where(c => !c.IsReply)
+        var notes = Session.Comments.Where(c => !c.IsReply && !c.IsLink)
             .OrderBy(c => c.PageIndex)
             .ThenByDescending(c => Math.Round(c.Rect.Top / 4)) // Same line: left to right.
             .ThenBy(c => c.Rect.Left);

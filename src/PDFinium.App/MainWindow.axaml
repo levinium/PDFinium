@@ -176,6 +176,11 @@
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageArrow}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowUpRight" FontSize="24" /><TextBlock Text="Arrow" /></StackPanel>
                     </ToggleButton>
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Add a link: drag over the words or area to click, then choose the page or web address it goes to. While this is on, links show as blue boxes: drag one to move it, double-click it to change where it goes."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Link, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Link}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="Link" FontSize="24" /><TextBlock Text="Link" /></StackPanel>
+                    </ToggleButton>
                   </StackPanel>
                 </DockPanel>
               </Border>

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PDFinium.Core.Annotations;
 using PDFinium.Core.Navigation;
 using PDFinium.Pdfium;
 
@@ -137,7 +138,10 @@ public sealed partial class DocumentViewModel
         var b = item.Bookmark;
         if (b.Uri is { } uri)
         {
-            openUrl?.Invoke(uri);
+            if (LinkTarget.IsSafeUri(uri))
+            {
+                openUrl?.Invoke(uri);
+            }
         }
         else if (b.PageIndex >= 0 && b.PageIndex < PageCount)
         {

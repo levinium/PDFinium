@@ -49,6 +49,9 @@ public enum EditorTool
     PageLine,
     PageArrow,
 
+    /// <summary>Drag out an area of the page that goes to a page or a web address when clicked.</summary>
+    Link,
+
     /// <summary>Drag across text to mark it up. These tools stay on until Esc or another tool.</summary>
     Highlight,
     Underline,

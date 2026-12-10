@@ -171,7 +171,7 @@ each lands:
 - [x] Page size, crop margins, scale content to a new size (comments and fields move with scaled content)
 
 **C. Document-wide**
-- [ ] Bookmarks (outline) and links
+- [x] Bookmarks (outline) and links
 - [ ] Headers, footers, page numbers, Bates numbers
 - [ ] Watermarks and backgrounds
 - [ ] Redaction that truly removes what is underneath

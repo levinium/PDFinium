@@ -38,6 +38,9 @@ public interface IShell
 
     Task<CropChoice?> AskCropAsync(string pages);
 
+    /// <summary>Asks where a link goes; <paramref name="current"/> starts it off. Null if cancelled.</summary>
+    Task<PDFinium.Core.Annotations.LinkTarget?> AskLinkAsync(PDFinium.Core.Annotations.LinkTarget? current, int pageCount, int currentPage);
+
     Task<SaveChoice> AskSaveChangesAsync(string documentName);
 
     Task<string?> AskPasswordAsync(string fileName);
@@ -399,6 +402,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         doc.Notice += message => Status = message;
         doc.AuthorSource = () => CommentAuthor;
+        doc.AskLink = (current, page) => _shell.AskLinkAsync(current, doc.PageCount, page);
+        doc.OpenUrl = _shell.OpenUrl;
         Documents.Add(doc);
         Current = doc;
     }
