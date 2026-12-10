@@ -1083,6 +1083,42 @@ Check(PageWords().SequenceEqual(["Page two", "First", "First", ""]), $"undo puts
 Click(ThumbPoint(0));
 Check(!doc.MovePagesUpCommand.CanExecute(null) && doc.MovePagesDownCommand.CanExecute(null), "Move Up can't act on the first page; Move Down can");
 
+// Bookmarks: the left panel's second list. Add names a bookmark after the words at the top of
+// the view and lets the name be typed over; a click goes to it.
+Click(window.GetVisualDescendants().OfType<ToggleButton>().First(t => t.Name == "BookmarksTab").TranslatePoint(new Point(10, 10), window)!.Value);
+Check(doc.ShowingBookmarks && !doc.HasBookmarks, "the Bookmarks tab shows the bookmarks, none yet");
+var bookmarkPanel = window.GetVisualDescendants().OfType<TreeView>().Single(t => t.Name == "BookmarkTree").FindAncestorOfType<DockPanel>()!;
+Point PanelButton(string label) => bookmarkPanel.GetVisualDescendants().OfType<Button>()
+    .First(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == label)).TranslatePoint(new Point(10, 10), window)!.Value;
+doc.GoToPage(1);
+Pump(600);
+Click(PanelButton("Add"));
+Pump(600);
+Check(doc.SelectedBookmark is { Title: "First", IsEditing: true }, $"Add names the bookmark after the words in view ({doc.SelectedBookmark?.Title})");
+window.KeyTextInput("Chapter One");
+window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+Pump();
+Check(doc.Session.Outline is [{ Title: "Chapter One", PageIndex: 1 }], $"typing renames it ({string.Join(", ", doc.Session.Outline.Select(b => b.Title))})");
+doc.GoToPage(0);
+Pump(600);
+Click(PanelButton("Add"));
+Pump(600);
+window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+Pump();
+Click(PanelButton("Move Up"));
+Check(doc.Session.Outline.Select(b => b.Title).SequenceEqual(["Page two", "Chapter One"]), $"Move Up moves it ({string.Join(", ", doc.Session.Outline.Select(b => b.Title))})");
+doc.SelectedBookmark = doc.Bookmarks[1];
+Click(PanelButton("Indent"));
+Check(doc.Session.Outline is [{ Title: "Page two", Children: [{ Title: "Chapter One" }] }], "Indent puts it under the one above");
+Pump();
+var chapter = window.GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "Chapter One" && t.IsEffectivelyVisible);
+Click(chapter.TranslatePoint(new Point(5, 5), window)!.Value);
+Pump(600);
+Check(doc.CurrentPage == 2, $"clicking a bookmark goes to its page ({doc.CurrentPage})");
+Shot("23-bookmarks");
+doc.ShowLeftPanelCommand.Execute(LeftPanel.Pages);
+Pump();
+
 // Page Size: the question fills in the page's size; A4 with scaling makes the page A4.
 Click(ThumbPoint(2));
 var sizing = model.ResizePagesCommand.ExecuteAsync(null);
@@ -1112,6 +1148,7 @@ Check(Math.Abs(a4.Width - 595.3) < 1 && Math.Abs(a4.Height - 841.9) < 1, $"Apply
 WaitTask(model.SaveCommand.ExecuteAsync(null));
 var pagesSaved = Wait(PDFinium.Core.DocumentSession.OpenAsync(pagesPath));
 Check(pagesSaved.Pages.Count == 4 && pagesSaved.Pages[1].Geometry.Rotate == 90, "the changed pages are saved");
+Check(pagesSaved.Outline is [{ Title: "Page two", PageIndex: 0, Children: [{ Title: "Chapter One", PageIndex: 1 }] }], "the bookmarks are saved");
 WaitTask(pagesSaved.DisposeAsync().AsTask());
 
 // From Word: a Word form becomes a PDF with proposed fields. Converting needs Word or LibreOffice,

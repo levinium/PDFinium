@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using PDFinium.Core.Annotations;
 using PDFinium.Core.Forms;
+using PDFinium.Core.Navigation;
 using PDFinium.Core.Pdf;
 using PDFinium.Core.Text;
 using PDFinium.Pdfium;
@@ -84,7 +85,8 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
             var source = await Task.Run(() => PdfSource.Open(bytes, password));
             var read = await Task.Run(() => FormReader.Read(source));
             var comments = await Task.Run(() => CommentReader.Read(source));
-            return new DocumentSession(path, source, read, comments, pdfium);
+            var outline = await Task.Run(() => OutlineReader.Read(source));
+            return new DocumentSession(path, source, read, comments, pdfium) { _outlineRead = outline, Outline = outline };
         }
         catch
         {
@@ -108,7 +110,14 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
         try
         {
             var bytes = FormWriter.Save(source, _read, Fields,
-                (writer, edits) => added = CommentWriter.Apply(source, _comments, Comments, writer, edits, DateTimeOffset.Now));
+                (writer, edits) =>
+                {
+                    added = CommentWriter.Apply(source, _comments, Comments, writer, edits, DateTimeOffset.Now);
+                    if (HasOutlineChanges)
+                    {
+                        edits.Catalog["Outlines"] = OutlineWriter.Write(source, Outline, writer);
+                    }
+                });
             return (bytes, added);
         }
         finally
@@ -137,6 +146,8 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
         var source = PdfSource.Open(bytes);
         var read = FormReader.Read(source);
         var comments = CommentReader.Read(source);
+        _outlineRead = Outline = OutlineReader.Read(source);
+        OutlineChanged?.Invoke(this, EventArgs.Empty);
         foreach (var old in _retired.Append(_source).Distinct())
         {
             old.Dispose();

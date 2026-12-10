@@ -30,10 +30,21 @@ public sealed partial class DocumentSession
         List<Comment> Comments,
         Dictionary<int, Task<List<PageItem>>> Items,
         Dictionary<PageItem, ItemEdit> Edits,
-        List<PageItem> Added);
+        List<PageItem> Added)
+    {
+        /// <summary>The bookmarks as they were, and as the file had them.</summary>
+        public (IReadOnlyList<Navigation.Bookmark> Now, IReadOnlyList<Navigation.Bookmark> Read) Outline { get; init; }
+    }
 
     private PagesState Capture() => new(
-        _source, _read, _comments, [.. Fields], [.. Comments], new(_items), new(_edits), [.. _added]);
+        _source, _read, _comments, [.. Fields], [.. Comments], new(_items), new(_edits), [.. _added]) { Outline = (Outline, _outlineRead) };
+
+    /// <summary>The state of a file just written: nothing edited, its bookmarks read from it.</summary>
+    private static PagesState Fresh(PdfSource source, FormReadResult read, CommentReadResult comments)
+    {
+        var outline = Navigation.OutlineReader.Read(source);
+        return new(source, read, comments, [.. read.Fields], [.. comments.Comments], [], [], []) { Outline = (outline, outline) };
+    }
 
     /// <summary>Makes <paramref name="steps"/> to the pages, as one step that undo takes back.</summary>
     public async Task ChangePagesAsync(string description, IReadOnlyList<PageStep> steps)
@@ -44,7 +55,7 @@ public sealed partial class DocumentSession
         var source = await Task.Run(() => PdfSource.Open(changed));
         var read = await Task.Run(() => FormReader.Read(source));
         var comments = await Task.Run(() => CommentReader.Read(source));
-        var after = new PagesState(source, read, comments, [.. read.Fields], [.. comments.Comments], [], [], []);
+        var after = Fresh(source, read, comments);
         _retired.AddRange(new[] { before.Source, source }.Except(_retired));
         await RestoreAsync(after);
 
@@ -68,7 +79,7 @@ public sealed partial class DocumentSession
             source = await Task.Run(() => PdfSource.Open(rebuilt));
             read = await Task.Run(() => FormReader.Read(source));
             comments = await Task.Run(() => CommentReader.Read(source));
-            after = new PagesState(source, read, comments, [.. read.Fields], [.. comments.Comments], [], [], []);
+            after = Fresh(source, read, comments);
             _retired.Add(source);
             await RestoreAsync(after);
         }
@@ -170,6 +181,7 @@ public sealed partial class DocumentSession
 
             _added.Clear();
             _added.AddRange(state.Added);
+            (Outline, _outlineRead) = state.Outline;
         }
         finally
         {
@@ -195,6 +207,7 @@ public sealed partial class DocumentSession
 
         PagesChanged?.Invoke(this, EventArgs.Empty);
         ContentChanged?.Invoke(this, EventArgs.Empty);
+        OutlineChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Makes <paramref name="list"/> hold <paramref name="items"/>, one change at a time so listeners see each.</summary>

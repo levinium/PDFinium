@@ -188,6 +188,7 @@ public sealed class PageCanvas : Control
             _subscribed.ScrollRequested -= OnScrollRequested;
             _subscribed.PropertyChanged -= OnDocumentPropertyChanged;
             _subscribed.PagesChanged -= OnPagesChanged;
+            _subscribed.ScrollToTopRequested -= OnScrollToTopRequested;
         }
 
         ForgetPages();
@@ -200,6 +201,7 @@ public sealed class PageCanvas : Control
             doc.ScrollRequested += OnScrollRequested;
             doc.PropertyChanged += OnDocumentPropertyChanged;
             doc.PagesChanged += OnPagesChanged;
+            doc.ScrollToTopRequested += OnScrollToTopRequested;
         }
 
         ApplyZoomMode();
@@ -487,10 +489,37 @@ public sealed class PageCanvas : Control
             var mid = VisibleRect.Center.Y;
             var page = Array.FindLastIndex(_pageTops, top => top <= mid);
             doc.CurrentPage = Math.Max(page, 0) + 1;
+
+            // What is at the top of the view, for a new bookmark: a height on an upright page.
+            var topEdge = VisibleRect.Y + 8;
+            var under = Array.FindLastIndex(_pageTops, top => top <= topEdge);
+            if (under >= 0 && PageRect(under) is { } r && r.Bottom > topEdge)
+            {
+                doc.ViewAt = Pages[under].Geometry.Rotate == 0
+                    ? (under, Math.Round(ToUser(under, new Rect(r.X, topEdge, 1, 1)).Top))
+                    : (under, null);
+            }
+            else
+            {
+                doc.ViewAt = (Math.Max(page, 0), null);
+            }
         }
 
         InvalidateVisual();
     }
+
+    /// <summary>Puts a height on a page (or the page's top) at the top of the view: where a bookmark points.</summary>
+    private void OnScrollToTopRequested(int page, double? top) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_scroller == null || PageRect(page) is not { } r)
+            {
+                return;
+            }
+
+            var y = top is { } t && Pages[page].Geometry.Rotate == 0 ? ToView(page, new PdfRect(0, t, 0, t)).Y - 8 : r.Y - PageMargin;
+            _scroller.Offset = new Vector(_scroller.Offset.X, Math.Max(0, y));
+        }, DispatcherPriority.Background);
 
     private void OnScrollRequested(int page, PdfRect? rect)
     {

@@ -653,9 +653,20 @@
 
       <Grid IsVisible="{Binding HasDocument}" ColumnDefinitions="Auto,*,Auto">
         <!-- Thumbnails. -->
-        <Border Grid.Column="0" Width="164" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,0,1,0"
+        <Border Grid.Column="0" MinWidth="164" Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,0,1,0"
                 IsVisible="{Binding ShowThumbnails}">
-          <Panel>
+          <DockPanel>
+            <!-- Which list: the pages, or the bookmarks. -->
+            <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,0,0,1" Padding="6,6,6,0">
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <ToggleButton Classes="sidetab" Content="Pages" Command="{Binding Current.ShowLeftPanelCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:LeftPanel.Pages}"
+                              IsChecked="{Binding !Current.ShowingBookmarks, Mode=OneWay, FallbackValue=True}" />
+                <ToggleButton x:Name="BookmarksTab" Classes="sidetab" Content="Bookmarks" Command="{Binding Current.ShowLeftPanelCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:LeftPanel.Bookmarks}"
+                              IsChecked="{Binding Current.ShowingBookmarks, Mode=OneWay, FallbackValue=False}" />
+              </StackPanel>
+            </Border>
+            <Panel>
+          <Panel Width="163" IsVisible="{Binding !Current.ShowingBookmarks, FallbackValue=True}">
           <ListBox x:Name="Thumbs" ItemsSource="{Binding Current.PageIndexes, FallbackValue={x:Null}}" Background="Transparent"
                    SelectionMode="Multiple" SelectionChanged="OnThumbnailSelected" KeyDown="OnThumbnailKeyDown">
             <ListBox.ContextMenu>
@@ -690,6 +701,60 @@
             <Rectangle x:Name="ThumbDropLine" Height="3" Width="140" Canvas.Left="12" IsVisible="False" Fill="{DynamicResource SystemAccentColor}" RadiusX="1.5" RadiusY="1.5" />
           </Canvas>
           </Panel>
+          <DockPanel Width="270" IsVisible="{Binding Current.ShowingBookmarks, FallbackValue=False}">
+            <StackPanel DockPanel.Dock="Top" Margin="10,10,4,4" Spacing="4">
+              <TextBlock Classes="section" Text="Bookmark" />
+              <UniformGrid Classes="buttons compact" Columns="2">
+                <Button Command="{Binding Current.AddBookmarkCommand, FallbackValue={x:Null}}" ToolTip.Tip="Add a bookmark to where the view is, after the picked one"><StackPanel Classes="iconText"><ic:FluentIcon Icon="BookmarkAdd" /><TextBlock Text="Add" /></StackPanel></Button>
+                <Button Command="{Binding Current.DeleteBookmarkCommand, FallbackValue={x:Null}}" ToolTip.Tip="Delete the picked bookmark and the ones under it"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Delete" /><TextBlock Text="Delete" /></StackPanel></Button>
+                <Button Command="{Binding Current.RenameBookmarkCommand, FallbackValue={x:Null}}" ToolTip.Tip="Type a new title for the picked bookmark (F2)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Rename" /><TextBlock Text="Rename" /></StackPanel></Button>
+                <Button Command="{Binding Current.SetBookmarkHereCommand, FallbackValue={x:Null}}" ToolTip.Tip="Point the picked bookmark at where the view is now"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Location" /><TextBlock Text="Point Here" /></StackPanel></Button>
+              </UniformGrid>
+              <TextBlock Classes="section" Text="Arrange" />
+              <UniformGrid Classes="buttons compact" Columns="2">
+                <Button Command="{Binding Current.MoveBookmarkUpCommand, FallbackValue={x:Null}}" ToolTip.Tip="Move the picked bookmark above the one before it"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowUp" /><TextBlock Text="Move Up" /></StackPanel></Button>
+                <Button Command="{Binding Current.MoveBookmarkDownCommand, FallbackValue={x:Null}}" ToolTip.Tip="Move the picked bookmark below the one after it"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowDown" /><TextBlock Text="Move Down" /></StackPanel></Button>
+                <Button Command="{Binding Current.IndentBookmarkCommand, FallbackValue={x:Null}}" ToolTip.Tip="Put the picked bookmark under the one above it"><StackPanel Classes="iconText"><ic:FluentIcon Icon="TextIndentIncrease" /><TextBlock Text="Indent" /></StackPanel></Button>
+                <Button Command="{Binding Current.OutdentBookmarkCommand, FallbackValue={x:Null}}" ToolTip.Tip="Take the picked bookmark out from under its parent"><StackPanel Classes="iconText"><ic:FluentIcon Icon="TextIndentDecrease" /><TextBlock Text="Outdent" /></StackPanel></Button>
+              </UniformGrid>
+            </StackPanel>
+            <Panel>
+              <TextBlock Classes="hint" Margin="12,8" VerticalAlignment="Top" IsVisible="{Binding !Current.HasBookmarks, FallbackValue=False}"
+                         Text="No bookmarks yet. Scroll to a place in the document and choose Add." />
+              <TreeView x:Name="BookmarkTree" ItemsSource="{Binding Current.Bookmarks, FallbackValue={x:Null}}" Background="Transparent"
+                        SelectedItem="{Binding Current.SelectedBookmark, Mode=TwoWay, FallbackValue={x:Null}}"
+                        KeyDown="OnBookmarkKeyDown">
+                <TreeView.Styles>
+                  <Style Selector="TreeViewItem" x:DataType="vm:BookmarkItem">
+                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                  </Style>
+                </TreeView.Styles>
+                <TreeView.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="Rename" Command="{Binding Current.RenameBookmarkCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="Rename" /></MenuItem.Icon></MenuItem>
+                    <MenuItem Header="Point Here" Command="{Binding Current.SetBookmarkHereCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="Location" /></MenuItem.Icon></MenuItem>
+                    <Separator />
+                    <MenuItem Header="Delete" Command="{Binding Current.DeleteBookmarkCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="Delete" /></MenuItem.Icon></MenuItem>
+                  </ContextMenu>
+                </TreeView.ContextMenu>
+                <TreeView.ItemTemplate>
+                  <TreeDataTemplate ItemsSource="{Binding Children}" x:DataType="vm:BookmarkItem">
+                    <Panel Tapped="OnBookmarkTapped" DoubleTapped="OnBookmarkDoubleTapped" Background="Transparent">
+                      <StackPanel IsVisible="{Binding !IsEditing}" Spacing="0" Margin="0,2">
+                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" MaxWidth="200" />
+                        <TextBlock Text="{Binding TargetText}" FontSize="11" Opacity="0.65" />
+                      </StackPanel>
+                      <TextBox IsVisible="{Binding IsEditing}" Text="{Binding Draft, Mode=TwoWay}" MinWidth="160" MaxWidth="200"
+                               KeyDown="OnBookmarkEditKeyDown" LostFocus="OnBookmarkEditLostFocus" AttachedToVisualTree="OnBookmarkEditShown"
+                               PropertyChanged="OnBookmarkEditPropertyChanged" />
+                    </Panel>
+                  </TreeDataTemplate>
+                </TreeView.ItemTemplate>
+              </TreeView>
+            </Panel>
+          </DockPanel>
+            </Panel>
+          </DockPanel>
         </Border>
 
         <!-- Pages. -->

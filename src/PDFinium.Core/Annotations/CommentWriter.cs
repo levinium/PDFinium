@@ -5,6 +5,9 @@ namespace PDFinium.Core.Annotations;
 /// <summary>Changes to pages' /Annots arrays that the form writer applies along with its own.</summary>
 public sealed class PageAnnotEdits
 {
+    /// <summary>Catalog entries to set (null removes one), such as the bookmarks' outline.</summary>
+    public Dictionary<string, PdfValue?> Catalog { get; } = [];
+
     /// <summary>Annotations (by object number) to take off their page.</summary>
     public HashSet<long> Remove { get; } = [];
 

@@ -103,6 +103,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         Changed += (_, _) => Shared.Refresh();
         InitComments();
         InitPages();
+        InitBookmarks();
         Selected.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasSingleSelection));

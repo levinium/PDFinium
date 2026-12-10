@@ -174,6 +174,11 @@ public static class FormWriter
         acro["DR"] = dr;
         var catalog = PdfDict.FromToken(source.Catalog);
         catalog["AcroForm"] = writer.Add(acro);
+        foreach (var (key, value) in edits.Catalog)
+        {
+            catalog[key] = value;
+        }
+
         writer.Set(new PdfRef(source.RootReference.ObjectNumber, source.RootReference.Generation), catalog);
         return writer.Write();
     }
