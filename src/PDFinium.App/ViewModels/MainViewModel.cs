@@ -39,6 +39,8 @@ public interface IShell
     Task<CropChoice?> AskCropAsync(string pages);
 
     /// <summary>Asks where a link goes; <paramref name="current"/> starts it off. Null if cancelled.</summary>
+    Task<Views.HeaderFooterChoice?> AskHeaderFooterAsync(PDFinium.Core.HeaderFooter start, int pageCount, int pickedCount, bool bates);
+
     Task<PDFinium.Core.Annotations.LinkTarget?> AskLinkAsync(PDFinium.Core.Annotations.LinkTarget? current, int pageCount, int currentPage);
 
     Task<SaveChoice> AskSaveChangesAsync(string documentName);
@@ -535,6 +537,42 @@ public sealed partial class MainViewModel : ObservableObject
         {
             await RunPageChangeAsync(() => doc.ResizePagesAsync(size));
         }
+    }
+
+    /// <summary>The last header and footer used, to start the next one from.</summary>
+    private PDFinium.Core.HeaderFooter _lastHeaderFooter = new() { BottomCenter = "Page {page} of {pages}" };
+
+    /// <summary>Puts words at the top and bottom of pages: page numbers, dates, Bates numbers.</summary>
+    [RelayCommand]
+    private Task AddHeaderFooter() => StampPagesAsync(bates: false);
+
+    [RelayCommand]
+    private Task AddBatesNumbers() => StampPagesAsync(bates: true);
+
+    private async Task StampPagesAsync(bool bates)
+    {
+        if (Current is not { IsChangingPages: false } doc || !doc.Session.CanSave)
+        {
+            return;
+        }
+
+        var start = bates
+            ? _lastHeaderFooter with { TopLeft = "", TopCenter = "", TopRight = "", BottomLeft = "", BottomCenter = "", BottomRight = "{bates}" }
+            : _lastHeaderFooter;
+        if (await _shell.AskHeaderFooterAsync(start, doc.PageCount, doc.SelectedPages.Count, bates) is not { } choice)
+        {
+            return;
+        }
+
+        if (!bates)
+        {
+            _lastHeaderFooter = choice.Spec;
+        }
+
+        IReadOnlyList<int> pages = choice.AllPages ? [.. Enumerable.Range(0, doc.PageCount)] : [.. doc.SelectedPages.Order()];
+        var done = doc.Session.AddHeaderFooter(choice.Spec, pages, DateTime.Now);
+        var skipped = pages.Count - done;
+        Status = (done == 1 ? "Added to 1 page." : $"Added to {done} pages.") + (skipped switch { 0 => "", 1 => " 1 page turned on its side was left out.", _ => $" {skipped} pages turned on their side were left out." });
     }
 
     /// <summary>Hides the edges of the picked pages.</summary>

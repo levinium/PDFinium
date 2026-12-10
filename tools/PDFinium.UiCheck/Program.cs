@@ -1158,6 +1158,35 @@ Shot("23-bookmarks");
 doc.ShowLeftPanelCommand.Execute(LeftPanel.Pages);
 Pump();
 
+// Header and Footer: six places for words; Insert puts a page number where the typing is.
+var addedBefore = doc.Session.Added.Count;
+var stamping = model.AddHeaderFooterCommand.ExecuteAsync(null);
+Pump(600);
+var hfDialog = window.OwnedWindows.LastOrDefault();
+var hfSlots = hfDialog?.GetVisualDescendants().OfType<TextBox>().Where(t => t.FindAncestorOfType<NumericUpDown>() == null).ToList() ?? [];
+Check(hfSlots.Count >= 6 && hfSlots[4].Text == "Page {page} of {pages}", "Header and Footer starts with a page number in the footer");
+if (hfDialog != null && hfSlots.Count >= 6)
+{
+    hfSlots[0].Focus();
+    hfSlots[0].Text = "Draft ";
+    hfSlots[0].CaretIndex = 6;
+    Pump();
+    var dateButton = hfDialog.GetVisualDescendants().OfType<Button>().First(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Date"));
+    dateButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+    Pump();
+    Check(hfSlots[0].Text == "Draft {date}", $"Insert puts the token where the typing is ({hfSlots[0].Text})");
+    var hfFrame = hfDialog.CaptureRenderedFrame();
+#pragma warning disable CS0618
+    hfFrame?.Save(Path.Combine(output, "22a-header-footer.png"));
+#pragma warning restore CS0618
+    hfDialog.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(stamping);
+Pump(600);
+Check(doc.Session.Added.Count - addedBefore == 6, $"the header and footer go on every upright page, the turned one left out ({doc.Session.Added.Count - addedBefore} added; {model.Status})");
+Shot("22b-header-footer");
+
 // Page Size: the question fills in the page's size; A4 with scaling makes the page A4.
 Click(ThumbPoint(2));
 var sizing = model.ResizePagesCommand.ExecuteAsync(null);
@@ -1187,6 +1216,7 @@ Check(Math.Abs(a4.Width - 595.3) < 1 && Math.Abs(a4.Height - 841.9) < 1, $"Apply
 WaitTask(model.SaveCommand.ExecuteAsync(null));
 var pagesSaved = Wait(PDFinium.Core.DocumentSession.OpenAsync(pagesPath));
 Check(pagesSaved.Pages.Count == 4 && pagesSaved.Pages[1].Geometry.Rotate == 90, "the changed pages are saved");
+Check(Wait(pagesSaved.TextLinesAsync(0)).Any(l => l.Text.Trim() == "Page 1 of 4"), "the page numbers are saved");
 Check(pagesSaved.Outline is [{ Title: "Page two", PageIndex: 0, Children: [{ Title: "Chapter One", PageIndex: 1 }] }], "the bookmarks are saved");
 WaitTask(pagesSaved.DisposeAsync().AsTask());
 

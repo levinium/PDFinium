@@ -248,6 +248,9 @@ public partial class MainWindow
 
     public Task<CropChoice?> AskCropAsync(string pages) => Views.PageSizeDialogs.AskCropAsync(this, pages);
 
+    public Task<Views.HeaderFooterChoice?> AskHeaderFooterAsync(Core.HeaderFooter start, int pageCount, int pickedCount, bool bates) =>
+        Views.HeaderFooterDialog.AskAsync(this, start, pageCount, pickedCount, bates);
+
     public Task<Core.Annotations.LinkTarget?> AskLinkAsync(Core.Annotations.LinkTarget? current, int pageCount, int currentPage) =>
         Views.LinkDialog.AskAsync(this, current, pageCount, currentPage);
 

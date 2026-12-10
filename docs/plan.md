@@ -172,7 +172,7 @@ each lands:
 
 **C. Document-wide**
 - [x] Bookmarks (outline) and links
-- [ ] Headers, footers, page numbers, Bates numbers
+- [x] Headers, footers, page numbers, Bates numbers
 - [ ] Watermarks and backgrounds
 - [ ] Redaction that truly removes what is underneath
 - [ ] Title, author, subject, keywords; file attachments
