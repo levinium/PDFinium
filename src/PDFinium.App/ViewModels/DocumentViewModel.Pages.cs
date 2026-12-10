@@ -27,6 +27,7 @@ public sealed partial class DocumentViewModel
             _selectedPages = [.. value.Where(p => p >= 0 && p < PageCount).Distinct().Order()];
             OnPropertyChanged();
             OnPropertyChanged(nameof(PagesSummary));
+            OnPlacesChanged();
             RefreshPageCommands();
         }
     }
@@ -66,6 +67,7 @@ public sealed partial class DocumentViewModel
             OnPropertyChanged(nameof(PageCount));
             OnPropertyChanged(nameof(PageIndexes));
             OnPropertyChanged(nameof(PagesSummary));
+            OnPlacesChanged();
             PagesChanged?.Invoke(this, EventArgs.Empty);
             RefreshPageCommands();
             Changed?.Invoke(this, EventArgs.Empty);
@@ -83,8 +85,29 @@ public sealed partial class DocumentViewModel
         if (SelectedPages.Count == 0)
         {
             OnPropertyChanged(nameof(PagesSummary));
+            OnPlacesChanged();
             RefreshPageCommands();
         }
+    }
+
+    /// <summary>Where Insert puts pages, named in the menus so it is never a guess.</summary>
+    public string InsertBeforeLabel => $"Insert Blank Page Before Page {TargetPages[0] + 1}";
+
+    public string InsertAfterLabel => $"Insert Blank Page After Page {TargetPages[^1] + 1}";
+
+    public string InsertFileLabel => $"Insert Pages From a File After Page {TargetPages[^1] + 1}…";
+
+    public string BlankPageTip => $"Add an empty page after page {TargetPages[^1] + 1}, the same size. To add one at the end, use Add Page under the thumbnails.";
+
+    public string FromFileTip => $"Put the pages of other PDFs after page {TargetPages[^1] + 1}, to combine files";
+
+    private void OnPlacesChanged()
+    {
+        OnPropertyChanged(nameof(InsertBeforeLabel));
+        OnPropertyChanged(nameof(InsertAfterLabel));
+        OnPropertyChanged(nameof(InsertFileLabel));
+        OnPropertyChanged(nameof(BlankPageTip));
+        OnPropertyChanged(nameof(FromFileTip));
     }
 
     private void RefreshPageCommands()
@@ -94,6 +117,8 @@ public sealed partial class DocumentViewModel
         DeletePagesCommand.NotifyCanExecuteChanged();
         DuplicatePagesCommand.NotifyCanExecuteChanged();
         InsertBlankPageCommand.NotifyCanExecuteChanged();
+        InsertBlankPageBeforeCommand.NotifyCanExecuteChanged();
+        AddPageAtEndCommand.NotifyCanExecuteChanged();
         MovePagesUpCommand.NotifyCanExecuteChanged();
         MovePagesDownCommand.NotifyCanExecuteChanged();
     }
@@ -160,6 +185,23 @@ public sealed partial class DocumentViewModel
         var after = TargetPages[^1];
         var g = Session.Pages[after].Geometry;
         return ChangePagesAsync("Add page", [new PageStep.Blank(after + 1, g.Width, g.Height)], [after + 1]);
+    }
+
+    /// <summary>An empty page in front of the first target page, the same size as it.</summary>
+    [RelayCommand(CanExecute = nameof(CanChangePages))]
+    private Task InsertBlankPageBefore()
+    {
+        var before = TargetPages[0];
+        var g = Session.Pages[before].Geometry;
+        return ChangePagesAsync("Add page", [new PageStep.Blank(before, g.Width, g.Height)], [before]);
+    }
+
+    /// <summary>An empty page after the last one, the same size as it, whatever is picked.</summary>
+    [RelayCommand(CanExecute = nameof(CanChangePages))]
+    private Task AddPageAtEnd()
+    {
+        var g = Session.Pages[PageCount - 1].Geometry;
+        return ChangePagesAsync("Add page", [new PageStep.Blank(PageCount, g.Width, g.Height)], [PageCount]);
     }
 
     private bool CanMovePagesUp() => CanChangePages() && TargetPages[0] > 0;

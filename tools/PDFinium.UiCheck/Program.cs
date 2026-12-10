@@ -1122,6 +1122,25 @@ Check(PageWords().SequenceEqual(["Page two", "First", "First", ""]), $"undo puts
 Click(ThumbPoint(0));
 Check(!doc.MovePagesUpCommand.CanExecute(null) && doc.MovePagesDownCommand.CanExecute(null), "Move Up can't act on the first page; Move Down can");
 
+// Add Page under the thumbnails always adds at the end; the menus name the page they insert next to.
+Check(doc.InsertBeforeLabel == "Insert Blank Page Before Page 1" && doc.InsertAfterLabel == "Insert Blank Page After Page 1",
+    $"the menu names where a blank page goes ({doc.InsertAfterLabel})");
+var addPage = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "AddPageButton");
+Check(addPage.IsEffectivelyVisible && addPage.IsEffectivelyEnabled, "Add Page shows under the thumbnails");
+Click(addPage.TranslatePoint(new Point(20, 10), window)!.Value);
+WaitPages();
+Check(doc.PageCount == 5 && PageWords()[^1] == "" && doc.SelectedPages.SequenceEqual([4]), $"Add Page adds a blank page at the end and picks it ({doc.PageCount})");
+Shot("21b-add-page");
+doc.UndoCommand.Execute(null);
+WaitPages();
+Click(ThumbPoint(1));
+doc.InsertBlankPageBeforeCommand.Execute(null);
+WaitPages();
+Check(PageWords().SequenceEqual(["Page two", "", "First", "First", ""]), $"Insert Before puts the blank page in front ({string.Join(", ", PageWords())})");
+doc.UndoCommand.Execute(null);
+WaitPages();
+Click(ThumbPoint(0));
+
 // Bookmarks: the left panel's second list. Add names a bookmark after the words at the top of
 // the view and lets the name be typed over; a click goes to it.
 Click(window.GetVisualDescendants().OfType<ToggleButton>().First(t => t.Name == "BookmarksTab").TranslatePoint(new Point(10, 10), window)!.Value);
@@ -1466,6 +1485,26 @@ if (ocrDialog != null)
 }
 
 WaitTask(recognizing);
+
+// The OCR engine itself loads and reads a page, started from a folder other than the app's
+// (dotnet run starts here in the project folder, as a double-clicked app starts elsewhere).
+var ocrFile = Path.Combine(work, "ocr.pdf");
+File.WriteAllBytes(ocrFile, SampleForm());
+var ocrSession = Wait(PDFinium.Core.DocumentSession.OpenAsync(ocrFile));
+PDFinium.Core.OcrReport? ocrReport = null;
+string? ocrError = null;
+try
+{
+    ocrReport = Wait(ocrSession.RecognizeTextAsync([1], null, CancellationToken.None));
+}
+catch (InvalidOperationException e)
+{
+    ocrError = e.Message;
+}
+
+Check(ocrReport is { Pages: 1 } && Environment.CurrentDirectory.TrimEnd(Path.DirectorySeparatorChar) != AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar),
+    $"OCR runs when the app starts outside its own folder ({ocrError ?? $"{ocrReport?.Words} words"})");
+WaitTask(ocrSession.DisposeAsync().AsTask());
 
 // Digital Signature: beside Sign; the dialog signs only once a certificate is chosen.
 var certButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Command == model.SignWithCertificateCommand);

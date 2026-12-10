@@ -563,10 +563,10 @@
                 <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Insert" />
                   <StackPanel Orientation="Horizontal">
-                    <Button Classes="rb big" Command="{Binding Current.InsertBlankPageCommand, FallbackValue={x:Null}}" ToolTip.Tip="Add an empty page after the picked pages, the same size as the last of them">
+                    <Button Classes="rb big" Command="{Binding Current.InsertBlankPageCommand, FallbackValue={x:Null}}" ToolTip.Tip="{Binding Current.BlankPageTip, FallbackValue=''}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentAdd" FontSize="24" /><TextBlock Text="Blank Page" /></StackPanel>
                     </Button>
-                    <Button Classes="rb big" Command="{Binding InsertPagesFromFileCommand, FallbackValue={x:Null}}" ToolTip.Tip="Put the pages of other PDFs after the picked pages, to combine files">
+                    <Button Classes="rb big" Command="{Binding InsertPagesFromFileCommand, FallbackValue={x:Null}}" ToolTip.Tip="{Binding Current.FromFileTip, FallbackValue=''}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentArrowLeft" FontSize="24" /><TextBlock Text="From File" /></StackPanel>
                     </Button>
                   </StackPanel>
@@ -843,7 +843,13 @@
               </StackPanel>
             </Border>
             <Panel>
-          <Panel MinWidth="163" IsVisible="{Binding Current.ShowingPages, FallbackValue=True}">
+          <DockPanel MinWidth="163" IsVisible="{Binding Current.ShowingPages, FallbackValue=True}">
+          <Button x:Name="AddPageButton" DockPanel.Dock="Bottom" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="8,6,8,8"
+                  Command="{Binding Current.AddPageAtEndCommand, FallbackValue={x:Null}}"
+                  ToolTip.Tip="Add a blank page at the end, the same size as the last page. Right-click a page to add one before or after it.">
+            <StackPanel Classes="iconText"><ic:FluentIcon Icon="Add" /><TextBlock Text="Add Page" /></StackPanel>
+          </Button>
+          <Panel>
           <ListBox x:Name="Thumbs" ItemsSource="{Binding Current.PageIndexes, FallbackValue={x:Null}}" Background="Transparent"
                    SelectionMode="Multiple" SelectionChanged="OnThumbnailSelected" KeyDown="OnThumbnailKeyDown">
             <ListBox.ContextMenu>
@@ -855,8 +861,9 @@
                 <MenuItem Header="Move Up" Command="{Binding Current.MovePagesUpCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="ArrowUp" /></MenuItem.Icon></MenuItem>
                 <MenuItem Header="Move Down" Command="{Binding Current.MovePagesDownCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="ArrowDown" /></MenuItem.Icon></MenuItem>
                 <Separator />
-                <MenuItem Header="Insert Blank Page" Command="{Binding Current.InsertBlankPageCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentAdd" /></MenuItem.Icon></MenuItem>
-                <MenuItem Header="Insert From File…" Command="{Binding InsertPagesFromFileCommand}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentArrowLeft" /></MenuItem.Icon></MenuItem>
+                <MenuItem Header="{Binding Current.InsertBeforeLabel, FallbackValue=''}" Command="{Binding Current.InsertBlankPageBeforeCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentAdd" /></MenuItem.Icon></MenuItem>
+                <MenuItem Header="{Binding Current.InsertAfterLabel, FallbackValue=''}" Command="{Binding Current.InsertBlankPageCommand, FallbackValue={x:Null}}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentAdd" /></MenuItem.Icon></MenuItem>
+                <MenuItem Header="{Binding Current.InsertFileLabel, FallbackValue=''}" Command="{Binding InsertPagesFromFileCommand}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentArrowLeft" /></MenuItem.Icon></MenuItem>
                 <MenuItem Header="Extract to a New File…" Command="{Binding ExtractPagesCommand}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentArrowRight" /></MenuItem.Icon></MenuItem>
                 <MenuItem Header="Page Size…" Command="{Binding ResizePagesCommand}"><MenuItem.Icon><ic:FluentIcon Icon="DocumentFit" /></MenuItem.Icon></MenuItem>
                 <MenuItem Header="Crop…" Command="{Binding CropPagesCommand}"><MenuItem.Icon><ic:FluentIcon Icon="Crop" /></MenuItem.Icon></MenuItem>
@@ -878,6 +885,7 @@
             <Rectangle x:Name="ThumbDropLine" Height="3" Width="140" Canvas.Left="12" IsVisible="False" Fill="{DynamicResource SystemAccentColor}" RadiusX="1.5" RadiusY="1.5" />
           </Canvas>
           </Panel>
+          </DockPanel>
           <DockPanel Width="270" IsVisible="{Binding Current.ShowingBookmarks, FallbackValue=False}">
             <StackPanel DockPanel.Dock="Top" Margin="10,10,4,4" Spacing="4">
               <TextBlock Classes="section" Text="Bookmark" />
