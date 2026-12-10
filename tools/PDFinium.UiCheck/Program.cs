@@ -1506,6 +1506,27 @@ Check(ocrReport is { Pages: 1 } && Environment.CurrentDirectory.TrimEnd(Path.Dir
     $"OCR runs when the app starts outside its own folder ({ocrError ?? $"{ocrReport?.Words} words"})");
 WaitTask(ocrSession.DisposeAsync().AsTask());
 
+// Through the command: once it ends, the status bar says what it did, not a late "page 2 of 2…".
+var beforeOcr = model.Current;
+WaitTask(model.OpenPathAsync(ocrFile));
+Pump(600);
+var ocrDoc = model.Current!;
+var runOcr = model.RecognizeTextCommand.ExecuteAsync(null);
+Pump(600);
+if (window.OwnedWindows.LastOrDefault() is { } ocrAsk)
+{
+    ocrAsk.GetVisualDescendants().OfType<Button>().First(b => b.IsDefault).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+WaitTask(runOcr);
+Pump(400);
+Check(model.Status.StartsWith("Recognized", StringComparison.Ordinal) || model.Status.StartsWith("Found no words", StringComparison.Ordinal),
+    $"after Recognize Text the status bar gives the result ({model.Status})");
+ocrDoc.Session.Undo.Undo();
+WaitTask(model.CloseAsync(ocrDoc));
+model.Current = beforeOcr;
+Pump();
+
 // Digital Signature: beside Sign; the dialog signs only once a certificate is chosen.
 var certButton = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Command == model.SignWithCertificateCommand);
 Check(certButton is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "Home > Sign has Digital Signature");

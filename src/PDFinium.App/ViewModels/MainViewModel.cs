@@ -599,7 +599,7 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
 
-            var progress = new Progress<int>(done => Status = $"Saving file {done} of {parts.Count}…");
+            using var progress = new StatusProgress(text => Status = text, done => $"Saving file {done} of {parts.Count}…");
             var files = await doc.Session.SaveSplitAsync(parts, folder, progress);
             Status = $"Saved {(files.Count == 1 ? "1 file" : $"{files.Count} files")} in \"{Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))}\".";
         }
@@ -754,7 +754,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var progress = new Progress<int>(done => Status = $"Filling copies: row {done} of {data.Rows.Count}…");
+            using var progress = new StatusProgress(text => Status = text, done => $"Filling copies: row {done} of {data.Rows.Count}…");
             var result = await doc.Session.FillCopiesAsync(data, folder, choice.NameColumn, choice.Flatten, progress);
             Status = $"Saved {(result.Files.Count == 1 ? "1 filled copy" : $"{result.Files.Count} filled copies")} in \"{Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))}\""
                 + (result.EmptyRows > 0 ? $", leaving out {(result.EmptyRows == 1 ? "1 empty row" : $"{result.EmptyRows} empty rows")}." : ".");
@@ -902,7 +902,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var progress = new Progress<int>(done => Status = $"Recognizing text: page {done} of {pages.Count}…");
+            using var progress = new StatusProgress(text => Status = text, done => $"Recognizing text: page {done} of {pages.Count}…");
             var report = await doc.Session.RecognizeTextAsync(pages, progress);
             string Count(int n, string one, string many) => n == 1 ? "1 " + one : $"{n} {many}";
             var skipped = report.SkippedWithText > 0 ? $" Left {Count(report.SkippedWithText, "page", "pages")} that already had text." : "";
@@ -935,7 +935,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var progress = new Progress<int>(done => Status = $"Looking for private details: page {done} of {doc.PageCount}…");
+            using var progress = new StatusProgress(text => Status = text, done => $"Looking for private details: page {done} of {doc.PageCount}…");
             var marks = await doc.Session.FindToRedactAsync(choice.Patterns, choice.Phrases, progress);
             if (marks.Count == 0)
             {
@@ -1110,8 +1110,9 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var total = pages?.Count ?? doc.PageCount;
-            var progress = new Progress<int>(done => Status = $"Making the Word file: page {done} of {total}…");
+            using var progress = new StatusProgress(text => Status = text, done => $"Making the Word file: page {done} of {total}…");
             var result = await doc.Session.SaveAsWordAsync(path, pages, progress);
+            progress.Dispose(); // Before the question below, which waits.
             Status = $"Saved \"{Path.GetFileName(path)}\".";
             var scanned = result.Paragraphs == 0 && result.Pages > 0
                 ? " This file has no text PDFinium can read (it may be scanned), so its pages went in as pictures."
@@ -1166,7 +1167,7 @@ public sealed partial class MainViewModel : ObservableObject
         IsBusy = true;
         try
         {
-            var progress = new Progress<int>(done => Status = $"Saving page pictures: {done} of {names.Count}…");
+            using var progress = new StatusProgress(text => Status = text, done => $"Saving page pictures: {done} of {names.Count}…");
             var files = await doc.Session.ExportPagesAsync(folder, choice.Pages, choice.Options, progress);
             Status = files.Count == 1 ? $"Saved \"{Path.GetFileName(files[0])}\" in {folder}." : $"Saved {files.Count} pictures in {folder}.";
         }
