@@ -2,6 +2,24 @@
   "Assets": [
     {
       "PackageId": "PDFinium",
+      "Version": "0.1.1",
+      "Type": "Full",
+      "FileName": "PDFinium-0.1.1-linux-x64-full.nupkg",
+      "SHA1": "90DA47676D59D8692559AF35F0AE26106270BDC1",
+      "SHA256": "059A62E2AD27F19B48C0BE377A5223FE63B236EE8F4B8B8A4A468EA2BACB22D2",
+      "Size": 83629652
+    },
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.1",
+      "Type": "Delta",
+      "FileName": "PDFinium-0.1.1-linux-x64-delta.nupkg",
+      "SHA1": "9FA23E63B5AA99771470547936140A28F2550E7B",
+      "SHA256": "7B388E3BFB2B637E7A1CF9DAC0A4EB3924C744CD8D874A20387F29EC1CAF3384",
+      "Size": 654487
+    },
+    {
+      "PackageId": "PDFinium",
       "Version": "0.1.0",
       "Type": "Full",
       "FileName": "PDFinium-0.1.0-linux-x64-full.nupkg",

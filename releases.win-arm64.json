@@ -2,6 +2,24 @@
   "Assets": [
     {
       "PackageId": "PDFinium",
+      "Version": "0.1.1",
+      "Type": "Full",
+      "FileName": "PDFinium-0.1.1-win-arm64-full.nupkg",
+      "SHA1": "74D9A7B0C6D4970DC9ABDBB87B052B4EFD8D23DB",
+      "SHA256": "80E59599C2DE12793ECF0B9AFA97FDD31F3C3FD64E2251B734FBA6E246F658AC",
+      "Size": 78580897
+    },
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.1",
+      "Type": "Delta",
+      "FileName": "PDFinium-0.1.1-win-arm64-delta.nupkg",
+      "SHA1": "62C0731837EED8A7744D61AA45A0C316B0EF1277",
+      "SHA256": "6FB852B12F6F4D57B5822808E475CBBAF254B47EA487C608817BFDC9ECB5BAEB",
+      "Size": 341397
+    },
+    {
+      "PackageId": "PDFinium",
       "Version": "0.1.0",
       "Type": "Full",
       "FileName": "PDFinium-0.1.0-win-arm64-full.nupkg",
