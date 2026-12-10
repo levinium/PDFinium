@@ -237,9 +237,10 @@ public sealed partial class DocumentViewModel
         ChangePagesAsync("Crop pages", [new PageStep.CropMargins(TargetPages, crop.Left, crop.Top, crop.Right, crop.Bottom)], TargetPages);
 
     /// <summary>Pages of other files, put after the target pages.</summary>
-    public Task InsertFilesAsync(IReadOnlyList<(byte[] Bytes, int Pages)> files)
+    /// <summary>The pages of other PDFs, after the target pages or at <paramref name="gap"/>, picked afterwards.</summary>
+    public Task InsertFilesAsync(IReadOnlyList<(byte[] Bytes, int Pages)> files, int? gap = null)
     {
-        var at = TargetPages[^1] + 1;
+        var at = gap ?? TargetPages[^1] + 1;
         var steps = new List<PageStep>();
         var next = at;
         foreach (var (bytes, pages) in files)

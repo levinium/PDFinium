@@ -233,11 +233,11 @@ public partial class MainWindow
         }
     }
 
-    public async Task<IReadOnlyList<string>> PickPdfsToInsertAsync()
+    public async Task<IReadOnlyList<string>> PickPdfsToInsertAsync(string title = "Insert pages from")
     {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Insert pages from",
+            Title = title,
             AllowMultiple = true,
             FileTypeFilter = [PdfType],
         });

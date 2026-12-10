@@ -46,6 +46,7 @@ public partial class MainWindow : Window, IShell
         InitThumbnails();
         AddHandler(DragDrop.DropEvent, OnDrop);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => ThumbDropLine.IsVisible = false);
     }
 
     private MainViewModel? Model => DataContext as MainViewModel;
@@ -274,15 +275,56 @@ public partial class MainWindow : Window, IShell
         e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>()
             .Where(p => p.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || DocumentConverter.CanConvert(p) || (ImageLoader.CanLoad(p) && Model?.Current != null)) ?? [];
 
-    private void OnDragOver(object? sender, DragEventArgs e) =>
-        e.DragEffects = DroppedPdfs(e).Any() ? DragDropEffects.Copy : DragDropEffects.None;
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        var files = DroppedPdfs(e).ToList();
+        e.DragEffects = files.Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+
+        // Over the thumbnails, PDFs go in between pages: the line shows where.
+        var lineY = 0.0;
+        var gap = files.Any(IsPdf) ? ThumbGapAt(e.GetPosition(Thumbs), out lineY) : -1;
+        ThumbDropLine.IsVisible = gap >= 0;
+        if (gap >= 0)
+        {
+            ThumbDropLine.Width = Math.Max(0, Thumbs.Bounds.Width - 24);
+            Avalonia.Controls.Canvas.SetTop(ThumbDropLine, lineY - 1.5);
+        }
+    }
 
     private async void OnDrop(object? sender, DragEventArgs e)
     {
-        foreach (var path in DroppedPdfs(e).ToList())
+        ThumbDropLine.IsVisible = false;
+        await DropFilesAsync([.. DroppedPdfs(e)], e.GetPosition(Thumbs));
+    }
+
+    /// <summary>
+    /// Files dropped on the window. PDFs dropped on the page thumbnails add their pages to this
+    /// document where they land; anything else opens, as it does on the rest of the window.
+    /// </summary>
+    internal async Task DropFilesAsync(IReadOnlyList<string> paths, Point onThumbs)
+    {
+        var gap = ThumbGapAt(onThumbs, out _);
+        var pdfs = gap >= 0 ? paths.Where(IsPdf).ToList() : [];
+        if (pdfs.Count > 0 && Model?.Current is { } doc)
+        {
+            await Model.InsertPdfsAtAsync(doc, pdfs, gap);
+        }
+
+        foreach (var path in paths.Except(pdfs))
         {
             await Model!.OpenPathAsync(path);
         }
+    }
+
+    private static bool IsPdf(string path) => path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The gap between pages at a point on the thumbnails, or -1 when it isn't over them.</summary>
+    private int ThumbGapAt(Point onThumbs, out double lineY)
+    {
+        lineY = 0;
+        return Model?.Current is { IsChangingPages: false, PageCount: > 0 } doc && Thumbs.IsEffectivelyVisible && new Rect(Thumbs.Bounds.Size).Contains(onThumbs)
+            ? GapAt(onThumbs, doc.PageCount, out lineY)
+            : -1;
     }
 
     // ---- Closing -------------------------------------------------------------------------
@@ -424,6 +466,9 @@ public partial class MainWindow : Window, IShell
     public Task<PDFinium.Core.Pdf.SanitizeParts?> AskSanitizeAsync() => OutputDialogs.AskSanitizeAsync(this);
 
     public Task<FindRedactChoice?> AskFindRedactAsync() => OutputDialogs.AskFindRedactAsync(this);
+
+    public Task<IReadOnlyList<string>?> AskCombineAsync(IReadOnlyList<string> files) =>
+        OutputDialogs.AskCombineAsync(this, files, () => PickPdfsToInsertAsync("Add files to combine"));
 
     public Task<PDFinium.Core.SplitRule?> AskSplitAsync(string pagesText, bool hasBookmarks) => OutputDialogs.AskSplitAsync(this, pagesText, hasBookmarks);
 

@@ -17,7 +17,12 @@
     <Border DockPanel.Dock="Top" Background="{DynamicResource RibbonBg}" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,0,0,1">
       <Grid RowDefinitions="Auto,Auto">
         <!-- Quick access, then the tab headers; the selected tab's commands below. -->
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Height="32">
+        <DockPanel Grid.Row="0" Height="32">
+          <!-- A downloaded update: at the end of the tab row, where it is seen without being in the way. -->
+          <Button x:Name="RestartToUpdateButton" DockPanel.Dock="Right" Classes="accent" Padding="10,3" Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
+                  IsVisible="{Binding Update.IsReady}" Command="{Binding Update.RestartCommand}">
+            <StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowSync" /><TextBlock Text="{Binding Update.ReadyVersion, StringFormat='Restart to Update to {0}'}" /></StackPanel>
+          </Button>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
             <Button Classes="rb" Padding="6" Command="{Binding SaveCommand}" ToolTip.Tip="Save (Ctrl+S)"><ic:FluentIcon Icon="Save" FontSize="16" /></Button>
             <Button Classes="rb" Padding="6" Command="{Binding Current.UndoCommand, FallbackValue={x:Null}}" IsEnabled="{Binding HasDocument}"
@@ -35,7 +40,7 @@
             <TabStripItem Content="Protect" />
             <TabStripItem Content="View" />
           </TabStrip>
-        </StackPanel>
+        </DockPanel>
         <c:RibbonBody x:Name="RibbonBody" Grid.Row="1" Height="84" ClipToBounds="True">
 
             <StackPanel Orientation="Horizontal" IsVisible="{Binding #RibbonTabs.SelectedIndex, Converter={x:Static v:Labels.Is}, ConverterParameter=0}">
@@ -48,6 +53,9 @@
                     </Button>
                     <Button Classes="rb big" Command="{Binding OpenCommand}" ToolTip.Tip="Open a PDF, or a Word document to turn into a fillable PDF (Ctrl+O)">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="FolderOpen" FontSize="24" /><TextBlock Text="Open" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding CombineFilesCommand}" ToolTip.Tip="Combine Files: join several PDFs, in the order you set, into one new document">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentMultiple" FontSize="24" /><TextBlock Text="Combine Files" /></StackPanel>
                     </Button>
                     <Button Classes="rb big" Command="{Binding ImportWordCommand}" IsEnabled="{Binding !IsBusy}"
                             ToolTip.Tip="From Word: turn a Word document into a PDF (using Microsoft Word or LibreOffice) and find its form fields">
@@ -124,6 +132,9 @@
                   <StackPanel Orientation="Horizontal">
                     <Button Classes="rb big" Command="{Binding Update.CheckCommand}" ToolTip.Tip="Look for a newer version now">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowSync" FontSize="24" /><TextBlock Text="Check for Updates" /></StackPanel>
+                    </Button>
+                    <Button Classes="rb big" Command="{Binding Update.RestartCommand}" IsVisible="{Binding Update.IsReady}" ToolTip.Tip="Close PDFinium, install the new version and open it again">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowCircleUp" FontSize="24" /><TextBlock Text="Restart to Update" /></StackPanel>
                     </Button>
                     <StackPanel VerticalAlignment="Center" Margin="6,0,10,0" Spacing="2" MaxWidth="240">
                       <TextBlock FontSize="12" Text="{Binding Update.Version, StringFormat='Version {0}'}" />
@@ -752,9 +763,6 @@
     <!-- ===== Status bar ===== -->
     <Border DockPanel.Dock="Bottom" Background="{DynamicResource RibbonBg}" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="0,1,0,0" Padding="10,3">
       <DockPanel>
-        <Button DockPanel.Dock="Right" Classes="accent" Padding="10,2" Margin="14,0,0,0" FontSize="12" IsVisible="{Binding Update.IsReady}"
-                Command="{Binding Update.RestartCommand}" ToolTip.Tip="{Binding Update.Text}">
-<StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowSync" /><TextBlock Text="Restart to Update" /></StackPanel></Button>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" IsVisible="{Binding HasDocument}">
           <TextBlock VerticalAlignment="Center" Margin="0,0,14,0" Foreground="{DynamicResource Subtle}" FontSize="12">
             <Run Text="Page" />

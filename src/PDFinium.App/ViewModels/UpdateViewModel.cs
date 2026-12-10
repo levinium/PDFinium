@@ -42,6 +42,18 @@ public sealed partial class UpdateViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsReady { get; private set; }
 
+    /// <summary>The downloaded version, for the button that installs it ("" until one is ready).</summary>
+    [ObservableProperty]
+    public partial string ReadyVersion { get; private set; } = "";
+
+    /// <summary>Exposed for the UI check: as if a download had finished.</summary>
+    internal void ShowReadyForCheck(string version)
+    {
+        Text = $"Version {version} is ready.";
+        ReadyVersion = version;
+        IsReady = true;
+    }
+
     public void Start()
     {
         try
@@ -127,6 +139,7 @@ public sealed partial class UpdateViewModel : ObservableObject
             {
                 _ready = update;
                 Text = $"Version {version} is ready.";
+                ReadyVersion = version;
                 IsReady = true;
             });
         }

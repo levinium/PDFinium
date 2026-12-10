@@ -299,7 +299,19 @@ model.Update.Start();
 ribbon.SelectedIndex = 0;
 Shot("06-file-tab");
 Check(model.Update.Text.Length > 0, $"update status is shown ({model.Update.Text})");
+
+// A downloaded update: a button at the end of the tab row, on every tab, naming the version.
+var restartButton = window.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RestartToUpdateButton");
+Check(!restartButton.IsEffectivelyVisible, "no update button until an update is ready");
+model.Update.ShowReadyForCheck("9.9.9");
 ribbon.SelectedIndex = 2;
+Pump(400);
+var restartAt = restartButton.TranslatePoint(new Point(0, 0), window)!.Value;
+Check(restartButton.IsEffectivelyVisible && restartAt.Y < ribbon.TranslatePoint(new Point(0, ribbon.Bounds.Height), window)!.Value.Y
+    && restartAt.X + restartButton.Bounds.Width > window.Bounds.Width - 40
+    && restartButton.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "Restart to Update to 9.9.9"),
+    $"a ready update shows at the right end of the tab row ({restartAt.X:0},{restartAt.Y:0})");
+Shot("06b-update-ready");
 
 // A second launch hands its files to this window (not on macOS, which does it itself).
 if (!OperatingSystem.IsMacOS())
@@ -1215,6 +1227,69 @@ Check(PageWords().SequenceEqual(["Page two", "", "First", "First", ""]), $"Inser
 doc.UndoCommand.Execute(null);
 WaitPages();
 Click(ThumbPoint(0));
+
+// PDFs dropped on the thumbnails go in where they land; dropped anywhere else, they open.
+var alpha = Path.Combine(work, "Alpha.pdf");
+var bravo = Path.Combine(work, "Bravo.pdf");
+File.WriteAllBytes(alpha, SampleForm("BT /F1 22 Tf 72 720 Td (Alpha) Tj ET"));
+File.WriteAllBytes(bravo, SampleForm("BT /F1 22 Tf 72 720 Td (Bravo) Tj ET"));
+var wordsBeforeDrop = PageWords();
+var secondThumb = thumbs.ContainerFromIndex(1)!;
+WaitTask(window.DropFilesAsync([alpha], secondThumb.TranslatePoint(new Point(secondThumb.Bounds.Width / 2, 3), thumbs)!.Value));
+WaitPages();
+var wordsAfterDrop = PageWords();
+Check(wordsAfterDrop.Length == wordsBeforeDrop.Length + 2 && wordsAfterDrop[0] == wordsBeforeDrop[0] && wordsAfterDrop[1] == "Alpha" && wordsAfterDrop[2] == "Page two",
+    $"a PDF dropped between the first two thumbnails goes in there ({string.Join(", ", wordsAfterDrop)})");
+doc.UndoCommand.Execute(null);
+WaitPages();
+Check(PageWords().SequenceEqual(wordsBeforeDrop), "undo takes the dropped pages out");
+var openBeforeDrop = model.Documents.Count;
+WaitTask(window.DropFilesAsync([bravo], new Point(-40, -40)));
+Pump(800);
+Check(model.Documents.Count == openBeforeDrop + 1 && model.Current!.Session.Path == bravo && doc.PageCount == wordsBeforeDrop.Length,
+    "a PDF dropped away from the thumbnails opens in its own tab");
+WaitTask(model.CloseAsync(model.Current!));
+model.Current = doc;
+Pump(600);
+
+// Combine Files: the files in the order set, joined into one new unsaved document.
+var combining = window.AskCombineAsync([alpha, bravo]);
+Pump(600);
+var combineDialog = window.OwnedWindows.LastOrDefault();
+var combineList = combineDialog?.GetVisualDescendants().OfType<ListBox>().FirstOrDefault(l => l.Name == "CombineList");
+Button? CombineButton(string name) => combineDialog?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == name);
+Check(combineList != null && CombineButton("CombineOk")?.IsEnabled == true && CombineButton("CombineUp")?.IsEnabled == false,
+    "Combine Files lists the picked files; Combine is on, Move Up waits for a pick");
+if (combineList != null)
+{
+    combineList.SelectedIndex = 1;
+    Pump();
+    CombineButton("CombineUp")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+    Pump();
+    Check(combineList.Items.Cast<string>().SequenceEqual([bravo, alpha]) && CombineButton("CombineUp")!.IsEnabled == false && CombineButton("CombineDown")!.IsEnabled,
+        "Move Up puts Bravo first, and Move Up turns off at the top");
+    Shot("21c-combine-files", combineDialog);
+    CombineButton("CombineOk")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+}
+
+var combineOrder = Wait(combining);
+Check(combineOrder != null && combineOrder.SequenceEqual([bravo, alpha]), "Combine returns the files in the order set");
+var alphaBytes = File.ReadAllBytes(alpha);
+WaitTask(model.CombineAsync(combineOrder ?? []));
+Pump(800);
+var combined = model.Current!;
+var combinedWords = Enumerable.Range(0, combined.PageCount).Select(i => Wait(combined.Session.TextLinesAsync(i)).FirstOrDefault()?.Text ?? "").ToArray();
+Check(combined != doc && combined.Session.Path == null && combined.Session.DisplayName == "Combined.pdf"
+    && combinedWords.SequenceEqual(["Bravo", "Page two", "Alpha", "Page two"]) && File.ReadAllBytes(alpha).SequenceEqual(alphaBytes),
+    $"the new document holds both files in that order, and the files are untouched ({string.Join(", ", combinedWords)})");
+Shot("21d-combined");
+model.Current = doc;
+Pump(600);
+thumbs.Selection.Clear();
+thumbs.ScrollIntoView(0);
+Pump(600);
+Click(ThumbPoint(0));
+Check(doc.SelectedPages.SequenceEqual([0]), $"back on the first document, one click picks one page ({string.Join(",", doc.SelectedPages)})");
 
 // Bookmarks: the left panel's second list. Add names a bookmark after the words at the top of
 // the view and lets the name be typed over; a click goes to it.

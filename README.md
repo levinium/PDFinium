@@ -79,8 +79,8 @@ If something looks wrong on your system, please [open an issue](https://github.c
 
 Installed copies keep themselves up to date. PDFinium checks when it opens, every few hours while
 it runs, and whenever you choose **Check for Updates** on the File tab. A new version downloads in
-the background, usually only the part that changed, and the File tab then offers
-**Restart to Update**. Any open documents are closed first, asking about unsaved changes. Or keep
+the background, usually only the part that changed, and a **Restart to Update** button then
+appears at the right end of the tab row. Any open documents are closed first, asking about unsaved changes. Or keep
 working: nothing changes until you choose it.
 
 The check is one request for a public file in this repository. Nothing about you, your computer
@@ -166,7 +166,9 @@ attachments and comments.
 ### Pages
 
 Drag thumbnails to reorder. Rotate, duplicate, delete, insert a blank page or the pages of another
-file, and **Add Page** at the end. Change page size, crop, or extract pages to a new file.
+file, and **Add Page** at the end. Drop PDFs onto the thumbnails to put their pages in where they
+land; dropped anywhere else, they open. **Combine Files** on the File tab joins several PDFs, in
+the order you set, into one new document. Change page size, crop, or extract pages to a new file.
 **Split** a file every few pages, at each bookmark, or wherever the words after a label change,
 such as an invoice or account number, naming each file after it.
 

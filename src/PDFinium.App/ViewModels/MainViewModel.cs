@@ -48,8 +48,11 @@ public interface IShell
 
     Task<Views.CertificateSignChoice?> AskCertificateSignAsync(IReadOnlyList<string> certificates, IReadOnlyList<string> emptyFields, int currentPage, bool hasPicture);
 
-    /// <summary>PDFs whose pages go into the open document.</summary>
-    Task<IReadOnlyList<string>> PickPdfsToInsertAsync();
+    /// <summary>PDFs whose pages go into the open document, or into a new one (several allowed).</summary>
+    Task<IReadOnlyList<string>> PickPdfsToInsertAsync(string title = "Insert pages from");
+
+    /// <summary>The order Combine Files joins PDFs in, with a way to add more; null if cancelled.</summary>
+    Task<IReadOnlyList<string>?> AskCombineAsync(IReadOnlyList<string> files);
 
     Task<string?> PickFolderAsync(string title);
 
@@ -544,15 +547,83 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        var files = new List<(byte[], int)>();
-        foreach (var path in await _shell.PickPdfsToInsertAsync())
+        var files = await ReadPdfsAsync(await _shell.PickPdfsToInsertAsync(), "Can't add these pages");
+        if (files.Count > 0)
+        {
+            await RunPageChangeAsync(() => doc.InsertFilesAsync(files));
+        }
+    }
+
+    /// <summary>
+    /// PDFs dropped on the page thumbnails: their pages go in at <paramref name="gap"/> (0 before
+    /// the first page, the page count after the last).
+    /// </summary>
+    public async Task InsertPdfsAtAsync(DocumentViewModel doc, IReadOnlyList<string> paths, int gap)
+    {
+        if (doc.IsChangingPages)
+        {
+            return;
+        }
+
+        var files = await ReadPdfsAsync(paths, "Can't add these pages");
+        if (files.Count > 0)
+        {
+            await RunPageChangeAsync(() => doc.InsertFilesAsync(files, gap));
+        }
+    }
+
+    /// <summary>Joins several PDFs, in the order the user sets, into one new unsaved document.</summary>
+    [RelayCommand]
+    private async Task CombineFiles()
+    {
+        var picked = await _shell.PickPdfsToInsertAsync("Combine files");
+        if (picked.Count > 0 && await _shell.AskCombineAsync(picked) is { } ordered)
+        {
+            await CombineAsync(ordered);
+        }
+    }
+
+    /// <summary>Opens a new unsaved document made of these PDFs' pages, in this order.</summary>
+    public async Task CombineAsync(IReadOnlyList<string> ordered)
+    {
+        var files = await ReadPdfsAsync(ordered, "Can't combine this file");
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var session = await DocumentSession.OpenAsync(files[0].Bytes, path: null);
+            session.SuggestedName = "Combined.pdf";
+            var doc = new DocumentViewModel(session);
+            Add(doc);
+            if (files.Count > 1)
+            {
+                await RunPageChangeAsync(() => doc.InsertFilesAsync(files[1..], doc.PageCount));
+            }
+
+            doc.GoToPage(0);
+            Status = $"Combined {files.Count} files into {doc.PageCount} pages. Save to keep the new document.";
+        }
+        catch (Exception e) when (e is PdfiumException or IOException or InvalidOperationException or ArgumentException or UglyToad.PdfPig.Core.PdfDocumentFormatException)
+        {
+            await _shell.ShowMessageAsync("Can't combine these files", e.Message);
+        }
+    }
+
+    /// <summary>The PDFs that can be read, with their page counts; each one that can't is reported.</summary>
+    private async Task<List<(byte[] Bytes, int Pages)>> ReadPdfsAsync(IEnumerable<string> paths, string problem)
+    {
+        var files = new List<(byte[] Bytes, int Pages)>();
+        foreach (var path in paths)
         {
             try
             {
                 var bytes = await File.ReadAllBytesAsync(path);
                 if (await PdfiumDocument.CountPagesAsync(bytes) is not { } count)
                 {
-                    await _shell.ShowMessageAsync("Can't add these pages", $"\"{Path.GetFileName(path)}\" is damaged, isn't a PDF, or needs a password.");
+                    await _shell.ShowMessageAsync(problem, $"\"{Path.GetFileName(path)}\" is damaged, isn't a PDF, or needs a password.");
                     continue;
                 }
 
@@ -560,14 +631,11 @@ public sealed partial class MainViewModel : ObservableObject
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                await _shell.ShowMessageAsync("Can't add these pages", e.Message);
+                await _shell.ShowMessageAsync(problem, e.Message);
             }
         }
 
-        if (files.Count > 0)
-        {
-            await RunPageChangeAsync(() => doc.InsertFilesAsync(files));
-        }
+        return files;
     }
 
     /// <summary>Copies the picked pages into a new file, and opens it.</summary>
