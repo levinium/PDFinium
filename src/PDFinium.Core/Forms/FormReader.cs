@@ -29,7 +29,15 @@ public sealed record FormReadResult(
     List<FormField> Fields,
     List<SourceFieldNode> Roots,
     int KeptFieldCount,
-    bool HasXfa);
+    bool HasXfa)
+{
+    /// <summary>
+    /// Widgets on the pages that no field of the form owns, such as those a copied or inserted
+    /// page brings with it. They are read as new fields; saving takes these widgets off their
+    /// pages and writes the fields into the form in their place.
+    /// </summary>
+    public IReadOnlyList<long> Orphans { get; init; } = [];
+}
 
 /// <summary>Reads a file's AcroForm into <see cref="FormField"/>s.</summary>
 public static partial class FormReader
@@ -46,12 +54,8 @@ public static partial class FormReader
         var fields = new List<FormField>();
         var roots = new List<SourceFieldNode>();
         var acroForm = source.Get<DictionaryToken>(source.Catalog, "AcroForm");
-        if (acroForm == null || source.Get<ArrayToken>(acroForm, "Fields") is not { } top)
-        {
-            return new FormReadResult(fields, roots, 0, false);
-        }
-
-        var hasXfa = acroForm.Data.ContainsKey("XFA");
+        var top = acroForm == null ? null : source.Get<ArrayToken>(acroForm, "Fields");
+        var hasXfa = acroForm?.Data.ContainsKey("XFA") == true;
         var widgetPage = new Dictionary<long, (int Page, int Order)>();
         foreach (var page in source.Pages)
         {
@@ -68,7 +72,7 @@ public static partial class FormReader
         var seen = new HashSet<long>();
         var kept = 0;
         var ordered = new List<(int Page, int Order, FormField Field)>();
-        foreach (var r in top.Data.OfType<IndirectReferenceToken>())
+        foreach (var r in top?.Data.OfType<IndirectReferenceToken>() ?? [])
         {
             var node = Walk(source, r.Data, null, new Inherited(), seen, widgetPage, ordered, ref kept);
             if (node != null)
@@ -77,9 +81,118 @@ public static partial class FormReader
             }
         }
 
+        var orphans = ReadOrphans(source, roots, widgetPage, ordered);
+
         // Tab order as the file has it: page by page, in each page's annotation order.
         fields.AddRange(ordered.OrderBy(o => o.Page).ThenBy(o => o.Order).Select(o => o.Field));
-        return new FormReadResult(fields, roots, kept, hasXfa);
+        return new FormReadResult(fields, roots, kept, hasXfa) { Orphans = orphans };
+    }
+
+    private static IEnumerable<SourceFieldNode> Nodes(IEnumerable<SourceFieldNode> nodes) => nodes.SelectMany(n => Nodes(n.Children).Prepend(n));
+
+    /// <summary>
+    /// Fields for the widgets no field owns. Widgets that were one field stay one (a radio
+    /// group's buttons); a name the form already uses gets a number on the end, so a copied
+    /// page's fields are filled in apart from the originals.
+    /// </summary>
+    private static List<long> ReadOrphans(PdfSource source, List<SourceFieldNode> roots, Dictionary<long, (int Page, int Order)> widgetPage, List<(int, int, FormField)> output)
+    {
+        var owned = Nodes(roots).SelectMany(n => n.Widgets.Select(w => w.ObjectNumber).Append(n.Reference.ObjectNumber)).ToHashSet();
+        var used = Nodes(roots).Select(n => n.FullName).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal);
+        // Each widget with the line of fields above it, top first; widgets of one name are one field.
+        var groups = new Dictionary<string, (List<DictionaryToken> Chain, List<IndirectReference> Widgets)>(StringComparer.Ordinal);
+        var order = new List<string>();
+        foreach (var page in source.Pages)
+        {
+            foreach (var a in source.Get<ArrayToken>(page.Dict, "Annots")?.Data.OfType<IndirectReferenceToken>() ?? [])
+            {
+                if (owned.Contains(a.Data.ObjectNumber) || source.GetObject(a.Data) is not DictionaryToken w
+                    || source.Get<NameToken>(w, "Subtype")?.Data != "Widget")
+                {
+                    continue;
+                }
+
+                var chain = new List<DictionaryToken> { w };
+                var guard = new HashSet<long> { a.Data.ObjectNumber };
+                var at = w;
+                while (at.Data.TryGetValue("Parent", out var up) && up is IndirectReferenceToken upRef && guard.Add(upRef.Data.ObjectNumber)
+                    && source.GetObject(upRef.Data) is DictionaryToken parent && !parent.Data.ContainsKey("Subtype"))
+                {
+                    chain.Insert(0, parent);
+                    at = parent;
+                }
+
+                var key = string.Join(".", chain.Select(d => source.Get<StringToken>(d, "T")?.Data).OfType<string>());
+                if (!groups.TryGetValue(key, out var group))
+                {
+                    groups[key] = group = (chain, []);
+                    order.Add(key);
+                }
+
+                group.Widgets.Add(a.Data);
+            }
+        }
+
+        var orphans = new List<long>();
+        foreach (var key in order)
+        {
+            var (chain, widgets) = groups[key];
+            var inherited = new Inherited();
+            foreach (var d in chain)
+            {
+                inherited = inherited with
+                {
+                    FieldType = source.Get<NameToken>(d, "FT")?.Data ?? inherited.FieldType,
+                    Flags = source.Get<NumericToken>(d, "Ff")?.Int ?? inherited.Flags,
+                    Da = source.Get<StringToken>(d, "DA")?.Data ?? inherited.Da,
+                    Q = source.Get<NumericToken>(d, "Q")?.Int ?? inherited.Q,
+                    V = d.Data.TryGetValue("V", out var v) ? source.Resolve(v) : inherited.V,
+                    Dv = d.Data.TryGetValue("DV", out var dv) ? source.Resolve(dv) : inherited.Dv,
+                    Opt = source.Get<ArrayToken>(d, "Opt") ?? inherited.Opt,
+                    Aa = source.Get<DictionaryToken>(d, "AA") ?? inherited.Aa,
+                };
+            }
+
+            var fieldRef = widgets[0];
+            var name = Unused(key.Length > 0 ? key : "Field", used);
+            var node = new SourceFieldNode { Reference = fieldRef, Dict = chain[^1], FullName = name, IsTerminal = true };
+            node.Widgets.AddRange(widgets);
+            if (MakeFields(source, node, inherited, widgetPage) is not { } made)
+            {
+                continue; // A push button or a signed signature: left on the page as it is.
+            }
+
+            used.Add(name);
+            foreach (var (_, _, f) in made)
+            {
+                f.OriginalName = null;
+            }
+
+            output.AddRange(made);
+            orphans.AddRange(widgets.Select(w => w.ObjectNumber));
+        }
+
+        return orphans;
+    }
+
+    /// <summary><paramref name="name"/>, or with the next free number on the end; never the start of a name in use, nor in use's.</summary>
+    private static string Unused(string name, HashSet<string> used)
+    {
+        bool Clashes(string n) => used.Any(u => u == n || u.StartsWith(n + ".", StringComparison.Ordinal) || n.StartsWith(u + ".", StringComparison.Ordinal));
+        if (!Clashes(name))
+        {
+            return name;
+        }
+
+        var stem = name.TrimEnd("0123456789".ToCharArray());
+        stem = stem.Length == 0 || stem.EndsWith('.') ? stem + "Field" : stem;
+        for (var i = 2; ; i++)
+        {
+            if (!Clashes(stem + i))
+            {
+                return stem + i;
+            }
+        }
     }
 
     private sealed record Inherited(string? FieldType = null, int Flags = 0, string? Da = null, int? Q = null, IToken? V = null, IToken? Dv = null, ArrayToken? Opt = null, DictionaryToken? Aa = null);

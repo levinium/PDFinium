@@ -40,7 +40,7 @@ public sealed partial class DocumentSession
     {
         var before = Capture();
         var bytes = await Task.Run(Build);
-        var changed = await PdfiumDocument.ChangePagesAsync(bytes, steps);
+        var changed = await PdfiumDocument.ChangePagesAsync(bytes, await Task.Run(() => WithWholeWidgets(bytes, steps)));
         var source = await Task.Run(() => PdfSource.Open(changed));
         var read = await Task.Run(() => FormReader.Read(source));
         var comments = await Task.Run(() => CommentReader.Read(source));
@@ -61,7 +61,8 @@ public sealed partial class DocumentSession
             _restoring = false;
         }
 
-        if (scaled)
+        // Fields a copied or inserted page brought: written into the form now, as new fields.
+        if (scaled || read.Orphans.Count > 0)
         {
             var rebuilt = await Task.Run(Build);
             source = await Task.Run(() => PdfSource.Open(rebuilt));
@@ -73,6 +74,41 @@ public sealed partial class DocumentSession
         }
         _pagesChanged = true;
         Undo.Push(new UndoStep(description, () => _ = RestoreAsync(before), () => _ = RestoreAsync(after)));
+    }
+
+    /// <summary>
+    /// Copied pages come from files whose fields' widgets carry everything themselves, since
+    /// PDFium's copy loses a widget's link to its field: the fields then arrive whole.
+    /// </summary>
+    private static List<PageStep> WithWholeWidgets(byte[] bytes, IReadOnlyList<PageStep> steps)
+    {
+        byte[]? self = null;
+        var result = new List<PageStep>();
+        foreach (var step in steps)
+        {
+            result.Add(step switch
+            {
+                PageStep.Copy c => new PageStep.Insert(c.At, self ??= Unlinked(bytes, null) ?? bytes, c.Pages),
+                PageStep.Insert i when Unlinked(i.From, i.Password) is { } whole => i with { From = whole },
+                _ => step,
+            });
+        }
+
+        return result;
+    }
+
+    /// <summary>The file with its widgets made whole, or null when it can't be read.</summary>
+    private static byte[]? Unlinked(byte[] bytes, string? password)
+    {
+        try
+        {
+            using var source = PdfSource.Open(bytes, password);
+            return FormReader.Unlinked(source);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Scales lines' ends and text boxes' lettering on the resized pages; true if any changed.</summary>

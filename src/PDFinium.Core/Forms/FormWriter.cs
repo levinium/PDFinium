@@ -91,6 +91,7 @@ public static class FormWriter
         // Widgets of replaced fields leave their pages; everything else on the page stays.
         var removed = new HashSet<long>(Terminals(read.Roots).Where(n => n.Editable).SelectMany(n => n.Widgets).Select(w => w.ObjectNumber));
         removed.UnionWith(edits.Remove);
+        removed.UnionWith(read.Orphans);
 
         // The output field tree: kept parts of the original, then the model's fields merged in by name.
         var top = new OutNode("", null);

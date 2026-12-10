@@ -1039,12 +1039,16 @@ Point ThumbPoint(int index, double down = 0.5)
 
 string[] PageWords() => [.. Enumerable.Range(0, doc.PageCount).Select(i => Wait(doc.Session.TextLinesAsync(i)).FirstOrDefault()?.Text ?? "")];
 
+doc.Session.Fields.Add(new FormField { Name = "name", Kind = FieldKind.Text, PageIndex = 0, Rect = new PdfRect(72, 600, 300, 620), Value = "Ana" });
+Pump();
 Click(ThumbPoint(0));
 Check(doc.PagesSummary == "Page 1", $"clicking a thumbnail picks its page ({doc.PagesSummary})");
 Click(RibbonButton("Duplicate").TranslatePoint(new Point(20, 20), window)!.Value);
 WaitPages();
 Check(PageWords().SequenceEqual(["First", "First", "Page two"]), $"Duplicate puts a copy straight after ({string.Join(", ", PageWords())})");
 Check(doc.PagesSummary == "Page 2", $"the copy is picked ({doc.PagesSummary})");
+Check(doc.Session.Fields.Count == 2 && doc.Session.Fields.Any(f => f is { Name: "name2", PageIndex: 1, Value: "Ana" }),
+    $"the copy's field is a field of its own ({string.Join(", ", doc.Session.Fields.Select(f => f.Name + " p" + (f.PageIndex + 1)))})");
 Click(RibbonButton("Blank Page").TranslatePoint(new Point(20, 20), window)!.Value);
 WaitPages();
 Check(PageWords().SequenceEqual(["First", "First", "", "Page two"]), $"Blank Page adds an empty page after ({string.Join(", ", PageWords())})");
