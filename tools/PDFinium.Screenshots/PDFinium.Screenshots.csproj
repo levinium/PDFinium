@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Draws the README's screenshots from the real window, headlessly, with made-up documents
+       and a made-up name. A development tool, not shipped. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" />
+    <PackageReference Include="Avalonia.Skia" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PDFinium.App\PDFinium.App.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\tests\PDFinium.Tests\DrawnForm.cs" Link="DrawnForm.cs" />
+  </ItemGroup>
+</Project>

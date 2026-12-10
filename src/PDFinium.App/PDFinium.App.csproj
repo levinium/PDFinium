@@ -36,6 +36,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="PDFinium.Tests" />
     <InternalsVisibleTo Include="PDFinium.UiCheck" />
+    <InternalsVisibleTo Include="PDFinium.Screenshots" />
   </ItemGroup>
 
 </Project>

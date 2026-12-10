@@ -8,6 +8,7 @@
     <Project Path="tests/PDFinium.Tests/PDFinium.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
+    <Project Path="tools/PDFinium.Screenshots/PDFinium.Screenshots.csproj" />
     <Project Path="tools/PDFinium.UiCheck/PDFinium.UiCheck.csproj" />
   </Folder>
 </Solution>

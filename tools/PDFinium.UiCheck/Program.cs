@@ -445,6 +445,14 @@ Check(foundFields.Any(f => f.Name == "date_of_birth" && f.Kind == FieldKind.Date
 Check(formDoc.ProposalText.Contains("radio group", StringComparison.Ordinal) && formDoc.ProposalText.Contains("check box", StringComparison.Ordinal),
     $"the banner says how many of each type ({formDoc.ProposalText})");
 Shot("10-find-fields");
+window.Width = 1200;
+Pump(600);
+var removeAll = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "RemoveProposalsButton");
+var removeRight = removeAll.TranslatePoint(new Point(removeAll.Bounds.Width, 0), window)!.Value.X;
+var pagesRight = canvas.FindAncestorOfType<ScrollViewer>()!.TranslatePoint(new Point(canvas.FindAncestorOfType<ScrollViewer>()!.Bounds.Width, 0), window)!.Value.X;
+Check(removeRight <= pagesRight + 0.5, $"a narrow window wraps the banner's words and keeps Remove All in view ({removeRight:0} of {pagesRight:0})");
+window.Width = 1600;
+Pump(600);
 formDoc.RemoveProposalsCommand.Execute(null);
 Check(formDoc.Session.Fields.Count == 0 && !formDoc.HasProposals, "Remove all takes them away");
 formDoc.UndoCommand.Execute(null);

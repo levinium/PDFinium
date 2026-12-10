@@ -1007,12 +1007,13 @@
           <!-- Fields found and waiting for review: a strip above the pages, so it never covers them. -->
           <Border Grid.Row="0" IsVisible="{Binding Current.HasProposals, FallbackValue=False}"
                   Background="{DynamicResource PanelBg}" BorderBrush="{DynamicResource SystemAccentColor}" BorderThickness="0,0,0,2" Padding="12,8">
-            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
-              <ic:FluentIcon Icon="Sparkle" FontSize="18" VerticalAlignment="Center" Foreground="{DynamicResource SystemAccentColor}" />
+            <!-- The buttons dock first, so a narrow window wraps the words instead of cutting off a button. -->
+            <DockPanel HorizontalAlignment="Center">
+              <ic:FluentIcon DockPanel.Dock="Left" Icon="Sparkle" FontSize="18" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource SystemAccentColor}" />
+              <Button x:Name="RemoveProposalsButton" DockPanel.Dock="Right" Padding="12,4" Margin="10,0,0,0" VerticalAlignment="Center" Command="{Binding Current.RemoveProposalsCommand, FallbackValue={x:Null}}"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Dismiss" /><TextBlock Text="Remove All" /></StackPanel></Button>
+              <Button DockPanel.Dock="Right" Classes="accent" Padding="12,4" Margin="10,0,0,0" VerticalAlignment="Center" Command="{Binding Current.KeepProposalsCommand, FallbackValue={x:Null}}"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Checkmark" /><TextBlock Text="Keep All" /></StackPanel></Button>
               <TextBlock x:Name="ProposalText" VerticalAlignment="Center" MaxWidth="640" TextWrapping="Wrap" Text="{Binding Current.ProposalText, FallbackValue=''}" />
-              <Button Classes="accent" Padding="12,4" Command="{Binding Current.KeepProposalsCommand, FallbackValue={x:Null}}"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Checkmark" /><TextBlock Text="Keep All" /></StackPanel></Button>
-              <Button Padding="12,4" Command="{Binding Current.RemoveProposalsCommand, FallbackValue={x:Null}}"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Dismiss" /><TextBlock Text="Remove All" /></StackPanel></Button>
-            </StackPanel>
+            </DockPanel>
           </Border>
 
           <!-- Find bar. -->
