@@ -12,6 +12,46 @@
       <TextBlock Classes="hint" IsVisible="{Binding ShowsPropertiesHint}"
                  Text="Pick a field type on the Forms tab, then click the page to place it. On the Forms tab, select a field to change it here; on the other tabs, click a field to fill it in." />
 
+      <!-- The Text tool: how the text being typed, and the next, looks. -->
+      <Border IsVisible="{Binding ShowsNewText}">
+      <StackPanel DataContext="{Binding NewText}" x:DataType="vm:NewTextSettings">
+        <TextBlock Classes="hint" Margin="0,6,0,0" Text="New Text on the Page" />
+        <TextBlock Classes="hint" Margin="0,3,0,0" Text="Click the page to type, or drag to set the width it wraps to. The words you are typing change as you pick here, and the next text starts the same way." />
+        <TextBlock Classes="section" Text="Text" />
+        <Grid ColumnDefinitions="*,8,118">
+          <StackPanel>
+            <TextBlock Classes="label" Text="Font" />
+            <ComboBox x:Name="NewTextFont" ItemsSource="{x:Static v:Labels.Fonts}" SelectedItem="{Binding Family}" HorizontalAlignment="Stretch">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="f:FieldFont">
+                  <TextBlock Text="{Binding Converter={x:Static v:Labels.Font}}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Classes="label" Text="Size" />
+            <NumericUpDown x:Name="NewTextSize" Value="{Binding FontSize}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" />
+          </StackPanel>
+        </Grid>
+        <WrapPanel Margin="0,8,0,0">
+          <CheckBox x:Name="NewTextBold" Content="Bold" IsChecked="{Binding Bold}" Margin="0,0,16,0" />
+          <CheckBox Content="Italic" IsChecked="{Binding Italic}" />
+        </WrapPanel>
+        <TextBlock Classes="label" Text="Colour" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
+          <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
+          <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
+          <Button x:Name="NewTextRed" Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
+          <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
+          <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+          <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
+          <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
+        </StackPanel>
+      </StackPanel>
+      </Border>
+
       <!-- Something on the page picked with Edit. -->
       <Border IsVisible="{Binding HasSelectedItem}">
       <StackPanel DataContext="{Binding ItemSettings}" x:DataType="vm:PageItemSettings">

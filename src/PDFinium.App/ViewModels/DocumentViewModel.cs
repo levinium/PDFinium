@@ -326,6 +326,14 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
             SelectedItem = null;
         }
 
+        if (value == EditorTool.PageText)
+        {
+            SidePanel = SidePanel.Properties; // How the new text looks is set there.
+        }
+
+        OnPropertyChanged(nameof(ShowsNewText));
+        OnPropertyChanged(nameof(ShowsPropertiesHint));
+
         OnPropertyChanged(nameof(IsPlacing));
         OnPropertyChanged(nameof(IsInkTool));
         OnPropertyChanged(nameof(IsMarkupTool));

@@ -321,6 +321,9 @@ public sealed class PageCanvas : Control
             case nameof(DocumentViewModel.IsFillMode) or nameof(DocumentViewModel.FieldsFill):
                 CloseEditor(commit: true);
                 break;
+            case nameof(DocumentViewModel.PageTextStyle):
+                RestyleDraft();
+                break;
         }
     }
 
@@ -1420,7 +1423,7 @@ public sealed class PageCanvas : Control
         // a press on one of the editor's grips resizes it and gives the focus back.
         box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            if (_lineEditor == box && !box.IsFocused && _drag != Drag.TypingWidth)
+            if (_lineEditor == box && !box.IsFocused && _drag != Drag.TypingWidth && !(draft && FocusInPanel()))
             {
                 CloseLineEditor(commit: true);
             }
@@ -1450,6 +1453,50 @@ public sealed class PageCanvas : Control
                 box.SelectAll();
             }
         }, DispatcherPriority.Input);
+    }
+
+    /// <summary>
+    /// Whether the focus went to the Properties panel (or a list or colour picker it opened): new
+    /// text keeps being typed while its look is set there, and a click on the page finishes it.
+    /// </summary>
+    private bool FocusInPanel()
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        return focused != null
+            && (focused.FindAncestorOfType<PDFinium.App.Views.PropertiesPanel>(includeSelf: true) != null
+                || TopLevel.GetTopLevel(focused) is Avalonia.Controls.Primitives.PopupRoot);
+    }
+
+    /// <summary>New text being typed takes the look picked for it, and the focus comes back to it.</summary>
+    private void RestyleDraft()
+    {
+        if (_lineEditor is not { } box || !_editingDraft || Document is not { } doc)
+        {
+            return;
+        }
+
+        var style = doc.PageTextStyle;
+        var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
+        box.FontFamily = FontFamilyFor(style.Family);
+        box.FontWeight = style.Bold ? FontWeight.Bold : FontWeight.Normal;
+        box.FontStyle = style.Italic ? FontStyle.Italic : FontStyle.Normal;
+        box.FontSize = Math.Max(4, style.Size * Scale);
+        box.Foreground = new SolidColorBrush(color);
+        box.CaretBrush = CaretBrushFor(color);
+        if (box.AcceptsReturn)
+        {
+            box.LineHeight = style.Size * DocumentSession.AddedLineSpacing * Scale;
+        }
+
+        InvalidateArrange();
+        InvalidateVisual();
+
+        // Back to typing, unless a size is being typed or a colour dragged in the panel.
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        if (focused?.FindAncestorOfType<NumericUpDown>(includeSelf: true) == null && (focused == null || TopLevel.GetTopLevel(focused) is not Avalonia.Controls.Primitives.PopupRoot))
+        {
+            Dispatcher.UIThread.Post(() => box.Focus(), DispatcherPriority.Input);
+        }
     }
 
     /// <summary>The place in an editor's words under a point of this canvas, if it is over them.</summary>

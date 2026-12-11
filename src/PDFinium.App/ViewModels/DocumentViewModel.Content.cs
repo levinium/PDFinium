@@ -29,6 +29,7 @@ public sealed partial class DocumentViewModel
 
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasSelectedItem));
+            OnPropertyChanged(nameof(ShowsNewText));
             OnPropertyChanged(nameof(ShowsPropertiesHint));
             DeleteItemCommand.NotifyCanExecuteChanged();
         }
@@ -42,8 +43,15 @@ public sealed partial class DocumentViewModel
 
     public bool HasSelectedItem => _selectedItem != null;
 
-    /// <summary>The "pick a field type" hint: only when neither a field nor a page item is picked.</summary>
-    public bool ShowsPropertiesHint => !HasSelection && !HasSelectedItem;
+    /// <summary>The "pick a field type" hint: only when nothing is picked and no text is being added.</summary>
+    public bool ShowsPropertiesHint => !HasSelection && !HasSelectedItem && !ShowsNewText;
+
+    /// <summary>With the Text tool on, the panel sets how the text being typed looks.</summary>
+    public bool ShowsNewText => Tool == EditorTool.PageText && !HasSelectedItem;
+
+    private NewTextSettings? _newText;
+
+    public NewTextSettings NewText => _newText ??= new NewTextSettings(this);
 
     [RelayCommand(CanExecute = nameof(HasSelectedItem))]
     private void DeleteItem()
@@ -67,7 +75,13 @@ public sealed partial class DocumentViewModel
     }
 
     /// <summary>How new text on the page looks: the last style used, Helvetica 12 black to start.</summary>
-    public TextStyle PageTextStyle { get; set; } = new(PDFinium.Core.Forms.FieldFont.Helvetica, 12, false, false, 0);
+    public TextStyle PageTextStyle
+    {
+        get => _pageTextStyle;
+        set => SetProperty(ref _pageTextStyle, value);
+    }
+
+    private TextStyle _pageTextStyle = new(PDFinium.Core.Forms.FieldFont.Helvetica, 12, false, false, 0);
 
     public uint PageShapeColor { get; set; }
 

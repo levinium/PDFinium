@@ -1023,6 +1023,35 @@ else
     Check(false, "dragging with the page Line adds a line");
 }
 
+// While typing new text, Properties shows how it looks, and it changes as you pick.
+doc.SetToolCommand.Execute(EditorTool.PageText);
+Pump();
+Check(doc.ShowsNewText && !doc.ShowsPropertiesHint && doc.SidePanel == SidePanel.Properties, "the Text tool shows the new text's look in Properties");
+Click(PagePoint(300, 300));
+Pump();
+window.KeyTextInput("Styled ");
+Pump();
+var newFont = window.GetVisualDescendants().OfType<ComboBox>().First(c => c.Name == "NewTextFont");
+newFont.SelectedItem = FieldFont.Times;
+Pump();
+window.GetVisualDescendants().OfType<CheckBox>().First(c => c.Name == "NewTextBold").IsChecked = true;
+Pump();
+doc.NewText.FontSize = 20;
+doc.NewText.SetColorCommand.Execute("C62828");
+Pump();
+window.KeyTextInput("words");
+Pump();
+Shot("19a-new-text-style");
+Click(PagePoint(500, 120));
+Pump(600);
+var styledText = doc.Session.Added.OfType<PDFinium.Core.Text.AddedText>().LastOrDefault();
+var styled = styledText == null ? null : doc.Session.StyleOf(styledText);
+Check(styledText != null && doc.Session.TextOf(styledText) == "Styled words" && styled is { Family: FieldFont.Times, Bold: true, Size: 20, Color: 0xC62828 },
+    $"text being typed takes the font, bold, size and colour picked meanwhile (\"{(styledText == null ? "" : doc.Session.TextOf(styledText))}\", {styled})");
+doc.UndoCommand.Execute(null);
+doc.PageTextStyle = new PDFinium.Core.Text.TextStyle(FieldFont.Helvetica, 12, false, false, 0);
+Pump();
+
 // Text drawn to a size, and made wider while still typing in it.
 // The width grip sits a little outside the right edge, level with the middle of the text.
 Point GripRightOf(double x, double middle)
