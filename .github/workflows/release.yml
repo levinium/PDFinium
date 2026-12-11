@@ -2,6 +2,7 @@ name: Packages
 
 # Installers for every platform, made with Velopack (vpk, pinned in .config/dotnet-tools.json).
 # - A push to main builds them as downloadable workflow artifacts (kept 14 days), no release.
+#   A tag's artifacts are kept 90 days: the next release makes its delta from them.
 # - A version tag (v0.2.0) also publishes a GitHub release with them; installed copies update
 #   themselves from it. Builds are unsigned for now (SmartScreen and Gatekeeper warn).
 on:
@@ -104,11 +105,34 @@ jobs:
           sed "s/VERSION/${{ steps.version.outputs.value }}/g" packaging/macos/Info.plist > Info.plist
           plutil -lint Info.plist
 
-      # The previous release, so this one can include a small update (delta) from it.
+      # The previous release, so this one can include a small update (delta) from it. Its list
+      # and full package come from the run that built them (a workflow artifact, kept 90 days for
+      # tags), so making a release doesn't count as downloads of the one before. Only when that
+      # artifact has expired are they downloaded from the release itself.
       - name: Previous release
         if: startsWith(github.ref, 'refs/tags/v')
         continue-on-error: true
-        run: dotnet vpk download github --repoUrl $env:REPO_URL --channel ${{ matrix.rid }} --pre --token ${{ github.token }} -o releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $rid = '${{ matrix.rid }}'
+          New-Item -ItemType Directory -Force releases | Out-Null
+          $feed = Invoke-RestMethod "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/updates/releases.$rid.json"
+          $last = $feed.Assets | Where-Object Type -eq 'Full' | Sort-Object { [version]($_.Version -replace '-.*$', '') } | Select-Object -Last 1
+          if (-not $last) { 'No earlier release for this platform'; exit 0 }
+          $run = gh run list -R $env:GITHUB_REPOSITORY --workflow release.yml --branch "v$($last.Version)" --status success --limit 1 --json databaseId -q '.[0].databaseId'
+          $got = $false
+          if ($run) {
+            gh run download $run -R $env:GITHUB_REPOSITORY -n "pdfinium-$($last.Version)-$rid" -D previous
+            $got = $LASTEXITCODE -eq 0 -and (Test-Path "previous/$($last.FileName)")
+          }
+          if ($got) {
+            Copy-Item "previous/releases.$rid.json", "previous/$($last.FileName)" releases
+            "Previous release $($last.Version) taken from run $run"
+          } else {
+            "The artifact for $($last.Version) is gone: downloading it from the release"
+            dotnet vpk download github --repoUrl $env:REPO_URL --channel $rid --pre --token $env:GH_TOKEN -o releases
+          }
 
       - name: Pack
         run: |
@@ -167,7 +191,8 @@ jobs:
         with:
           name: pdfinium-${{ steps.version.outputs.value }}-${{ matrix.rid }}
           path: releases/*
-          retention-days: 14
+          # A release's packages are kept longer: the next release makes its update from them.
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
 
       - name: Add to the release
         if: startsWith(github.ref, 'refs/tags/v')
