@@ -317,7 +317,7 @@
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.CheckBox}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="CheckboxChecked" FontSize="24" /><TextBlock Text="Check Box" /></StackPanel>
                     </ToggleButton>
-                    <ToggleButton Classes="rb big" ToolTip.Tip="Radio button: with a radio selected, the next one placed joins its group"
+                    <ToggleButton Classes="rb big" ToolTip.Tip="Radio button: a set of choices where only one can be picked. Place one, then use Add Button to Group in Properties for the others"
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Radio, FallbackValue=False}"
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Radio}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="RadioButton" FontSize="24" /><TextBlock Text="Radio" /></StackPanel>

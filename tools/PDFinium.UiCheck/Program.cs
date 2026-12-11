@@ -173,6 +173,60 @@ Click(PagePoint(240, 276));
 var radios = doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio).ToList();
 Check(radios.Count == 2 && radios[0].Name == radios[1].Name && radios[0].ExportValue != radios[1].ExportValue, "second radio joins the first one's group");
 
+// Properties says which group a radio is in, and Add Button to Group places the next choice.
+Pump(400);
+var addToGroup = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "AddRadioToGroupButton");
+Check(addToGroup is { IsEffectivelyVisible: true } && doc.RadioGroupSummary.Contains("One of 2 buttons"), $"a radio's properties show its group ({doc.RadioGroupSummary})");
+if (addToGroup != null)
+{
+    Click(addToGroup.TranslatePoint(new Point(10, 10), window)!.Value);
+    Pump(400);
+}
+
+var grouped = doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio).ToList();
+Check(grouped.Count == 3 && grouped.All(f => f.Name == radios[0].Name) && grouped.Select(f => f.ExportValue).Distinct().Count() == 3
+    && grouped[2].Rect.Top < grouped[1].Rect.Bottom && doc.Primary == grouped[2] && doc.RadioGroupSummary.Contains("One of 3 buttons"),
+    $"Add Button to Group puts a third choice under the last, picked ({doc.RadioGroupSummary})");
+Shot("02b-radio-group");
+
+// A lone radio button moves when dragged by its middle (its handles don't cover it).
+var third = grouped[2];
+var thirdBefore = third.Rect;
+var thirdView = canvas.FieldViewRectForCheck(third);
+DragTo(canvas.TranslatePoint(thirdView.Center, window)!.Value, canvas.TranslatePoint(thirdView.Center + new Vector(40, 0), window)!.Value);
+Check(third.Rect.Left > thirdBefore.Left + 10 && Math.Abs((third.Rect.Right - third.Rect.Left) - (thirdBefore.Right - thirdBefore.Left)) < 0.5,
+    $"dragging a radio button's middle moves it, same size ({thirdBefore.Left:0} -> {third.Rect.Left:0})");
+doc.UndoCommand.Execute(null);
+Pump();
+
+// The group's name tag picks the whole group; copied whole, it pastes as a new group.
+var tagAt = canvas.RadioGroupTagForCheck(third);
+Click(canvas.TranslatePoint(tagAt.Center, window)!.Value);
+Pump();
+Check(doc.Selected.Count == 3 && doc.Selected.All(f => f.Kind == FieldKind.Radio && f.Name == radios[0].Name), $"clicking the group's name tag selects all its buttons ({doc.Selected.Count})");
+doc.CopyCommand.Execute(null);
+doc.PasteCommand.Execute(null);
+Pump();
+var pastedGroup = doc.Selected.ToList();
+Check(pastedGroup.Count == 3 && pastedGroup.Select(f => f.Name).Distinct().Count() == 1 && pastedGroup[0].Name != radios[0].Name
+    && pastedGroup.Select(f => f.ExportValue).OrderBy(v => v).SequenceEqual(grouped.Select(f => f.ExportValue).OrderBy(v => v))
+    && pastedGroup.Max(f => f.Rect.Top) < grouped.Min(f => f.Rect.Bottom),
+    $"a whole group pastes as a new group below, same choices ({pastedGroup.FirstOrDefault()?.Name})");
+Shot("02c-radio-group-pasted");
+doc.UndoCommand.Execute(null);
+Pump();
+
+// One button copied from a bigger group adds a choice to that group.
+doc.Select(third);
+doc.CopyCommand.Execute(null);
+doc.PasteCommand.Execute(null);
+Pump();
+Check(doc.Selected is [{ } one] && one.Name == radios[0].Name && doc.Session.Fields.Count(f => f.Name == radios[0].Name) == 4, "one button pasted joins its group as another choice");
+doc.UndoCommand.Execute(null);
+doc.UndoCommand.Execute(null);
+Pump();
+Check(doc.Session.Fields.Count(f => f.Kind == FieldKind.Radio) == 2, "undo takes the added buttons out");
+
 doc.SetToolCommand.Execute(EditorTool.Dropdown);
 Click(PagePoint(160, 316));
 doc.SetToolCommand.Execute(EditorTool.Date);

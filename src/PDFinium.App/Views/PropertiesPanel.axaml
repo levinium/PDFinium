@@ -178,6 +178,24 @@
           <TextBox Text="{Binding ExportValue}" />
           <TextBlock Classes="hint" Margin="0,3,0,0" Text="What the form stores when this is ticked." />
           <CheckBox Content="On by Default" Margin="0,8,0,0" x:Name="DefaultOn" />
+
+          <!-- A radio button's group: what it is, and the way to add the other choices. -->
+          <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.Is}, ConverterParameter=Radio}">
+            <TextBlock Classes="label" Text="Radio Group" />
+            <TextBlock Classes="hint" TextWrapping="Wrap"
+                       Text="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).RadioGroupSummary, FallbackValue=''}" />
+            <Button x:Name="AddRadioToGroupButton" Margin="0,6,0,0"
+                    Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).AddRadioToGroupCommand, FallbackValue={x:Null}}"
+                    ToolTip.Tip="Place another button in this group, under the last one">
+              <StackPanel Classes="iconText"><ic:FluentIcon Icon="Add" /><TextBlock Text="Add Button to Group" /></StackPanel>
+            </Button>
+            <Button x:Name="SelectRadioGroupButton" Margin="0,6,0,0"
+                    Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).SelectRadioGroupCommand, FallbackValue={x:Null}}"
+                    ToolTip.Tip="Select every button in this group, to move, copy or delete them together. Clicking the group's name on the page does the same">
+              <StackPanel Classes="iconText"><ic:FluentIcon Icon="SelectAllOn" /><TextBlock Text="Select Whole Group" /></StackPanel>
+            </Button>
+            <TextBlock Classes="hint" Margin="0,4,0,0" TextWrapping="Wrap" Text="A whole group copied and pasted becomes a new group." />
+          </StackPanel>
         </StackPanel>
 
         <!-- Text and dates. -->

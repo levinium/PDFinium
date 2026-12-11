@@ -672,7 +672,7 @@ public sealed class PageCanvas : Control
         {
             foreach (var f in doc.Selected.Where(f => visible.Contains(f.PageIndex)))
             {
-                foreach (var h in Handles(FieldViewRect(f)))
+                foreach (var (_, h) in FieldHandles(FieldViewRect(f)))
                 {
                     context.FillRectangle(Brushes.White, h);
                     context.DrawRectangle(FieldPen, h);
@@ -2216,13 +2216,41 @@ public sealed class PageCanvas : Control
                 continue;
             }
 
-            var box = members.Select(FieldViewRect).Aggregate((a, b) => a.Union(b)).Inflate(4);
+            var (box, tag, name) = GroupTag(members, group.Key.Name);
             context.DrawRectangle(null, GroupPen, box, 3, 3);
-            var name = Text(members.Count > 1 ? $"Radio group: {group.Key.Name}" : $"Radio: {group.Key.Name}", 10, GroupLabelBrush, Typeface.Default);
-            var tag = new Rect(box.X, box.Y - name.Height - 2, name.Width + 8, name.Height + 2);
-            context.DrawRectangle(Brushes.White, null, tag, 2, 2);
+            context.DrawRectangle(Brushes.White, GroupPen, tag, 2, 2);
             context.DrawText(name, new Point(tag.X + 4, tag.Y + 1));
         }
+    }
+
+    /// <summary>A radio group's outline, and the name tag above it that selects the whole group.</summary>
+    private (Rect Box, Rect Tag, FormattedText Name) GroupTag(IReadOnlyList<FormField> members, string group)
+    {
+        var box = members.Select(FieldViewRect).Aggregate((a, b) => a.Union(b)).Inflate(4);
+        var name = Text($"Radio group: {group} ({members.Count})", 10, GroupLabelBrush, Typeface.Default);
+        var tag = new Rect(box.X, box.Y - name.Height - 4, name.Width + 8, name.Height + 2);
+        return (box, tag, name);
+    }
+
+    /// <summary>For the UI check: where a field and a radio group's name tag are drawn.</summary>
+    internal Rect FieldViewRectForCheck(FormField f) => FieldViewRect(f);
+
+    internal Rect RadioGroupTagForCheck(FormField radio) =>
+        GroupTag([.. Document!.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex)], radio.Name).Tag;
+
+    /// <summary>The radio group whose name tag is at <paramref name="p"/> (tags show while a group member is selected).</summary>
+    private FormField? RadioGroupTagAt(DocumentViewModel doc, Point p)
+    {
+        foreach (var picked in doc.Selected.Where(f => f.Kind == FieldKind.Radio).DistinctBy(f => (f.Name, f.PageIndex)))
+        {
+            var members = doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == picked.Name && f.PageIndex == picked.PageIndex).ToList();
+            if (GroupTag(members, picked.Name).Tag.Inflate(2).Contains(p))
+            {
+                return picked;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -2428,6 +2456,25 @@ public sealed class PageCanvas : Control
         }
     }
 
+    /// <summary>Too small for eight handles on its edges, such as a radio button or check box.</summary>
+    private static bool IsSmall(Rect r) => r.Width < HandleSize * 4 || r.Height < HandleSize * 4;
+
+    /// <summary>
+    /// A field's handles with their numbers (see <see cref="HandlePoints"/>). A small field gets only
+    /// its four corners, just outside it, so the field itself stays in view and can be dragged.
+    /// </summary>
+    private static IEnumerable<(int Index, Rect Handle)> FieldHandles(Rect r)
+    {
+        if (!IsSmall(r))
+        {
+            return Handles(r).Select((h, i) => (i, h));
+        }
+
+        var h = HandleSize;
+        var outside = r.Inflate(h / 2 + 1);
+        return HandlePoints(outside).Select((pt, i) => (i, new Rect(pt.X - h / 2, pt.Y - h / 2, h, h))).Where(x => x.i % 2 == 0);
+    }
+
     // Order: 0 TL, 1 T, 2 TR, 3 R, 4 BR, 5 B, 6 BL, 7 L.
     private static (double X, double Y)[] HandlePoints(Rect r) =>
     [
@@ -2460,15 +2507,19 @@ public sealed class PageCanvas : Control
     {
         foreach (var f in Document!.Selected.Reverse())
         {
-            var i = 0;
-            foreach (var h in Handles(FieldViewRect(f)))
+            // On a small field, such as a radio button, the handles would cover it all: its middle moves it.
+            var body = FieldViewRect(f);
+            if (IsSmall(body) && body.Deflate(1).Contains(p))
+            {
+                continue;
+            }
+
+            foreach (var (i, h) in FieldHandles(body))
             {
                 if (h.Inflate(2).Contains(p))
                 {
                     return (f, i);
                 }
-
-                i++;
             }
         }
 
@@ -2825,7 +2876,16 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (!doc.FieldsFill && HandleAt(p) is { } handle)
+        if (!doc.FieldsFill && RadioGroupTagAt(doc, p) is { } tagged)
+        {
+            // The group's name tag: the whole group, picked and ready to drag.
+            doc.SelectRadioGroup(tagged);
+            _drag = Drag.Move;
+            _dragPage = tagged.PageIndex;
+            _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
+            _dragGroup = doc.Session.Undo.Group("Move fields");
+        }
+        else if (!doc.FieldsFill && HandleAt(p) is { } handle)
         {
             _drag = Drag.Resize;
             _handle = handle.Handle;
@@ -3112,6 +3172,10 @@ public sealed class PageCanvas : Control
         else if (doc.Tool != EditorTool.Select)
         {
             Cursor = ToolCursor();
+        }
+        else if (RadioGroupTagAt(doc, p) != null)
+        {
+            Cursor = new Cursor(StandardCursorType.Hand);
         }
         else if (HandleAt(p) is { } h)
         {

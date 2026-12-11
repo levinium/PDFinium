@@ -107,7 +107,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
             Changed?.Invoke(this, EventArgs.Empty);
         };
         Shared = new SharedSettings(this);
-        Changed += (_, _) => Shared.Refresh();
+        Changed += (_, _) =>
+        {
+            Shared.Refresh();
+            OnPropertyChanged(nameof(RadioGroupSummary));
+        };
         InitComments();
         InitPages();
         InitBookmarks();
@@ -124,6 +128,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
             OnPropertyChanged(nameof(HasMultipleSelected));
             OnPropertyChanged(nameof(SelectionSummary));
             OnPropertyChanged(nameof(ShowsPropertiesHint));
+            OnPropertyChanged(nameof(RadioGroupSummary));
             foreach (var c in SelectionCommands)
             {
                 c.NotifyCanExecuteChanged();
@@ -384,6 +389,60 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         Session.Fields.Add(field);
         Select(field);
         return field;
+    }
+
+    /// <summary>The selected radio button's group: its name and how many buttons are in it.</summary>
+    public string RadioGroupSummary
+    {
+        get
+        {
+            if (Primary is not { Kind: FieldKind.Radio } radio)
+            {
+                return "";
+            }
+
+            var count = Session.Fields.Count(f => f.Kind == FieldKind.Radio && f.Name == radio.Name);
+            return count == 1
+                ? $"The only button in the group \"{radio.Name}\" so far. Add the other choices to it: only one of them can be picked."
+                : $"One of {count} buttons in the group \"{radio.Name}\". Only one of them can be picked. Buttons with the same name are one group.";
+        }
+    }
+
+    /// <summary>Every button in the selected radio button's group, selected, to move, copy or delete together.</summary>
+    [RelayCommand]
+    private void SelectRadioGroup()
+    {
+        if (Primary is { Kind: FieldKind.Radio } radio)
+        {
+            SelectRadioGroup(radio);
+        }
+    }
+
+    /// <summary>Selects every button in <paramref name="radio"/>'s group on its page, with it as the primary one.</summary>
+    public void SelectRadioGroup(FormField radio)
+    {
+        SelectMany(Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex && f != radio).Append(radio), false);
+    }
+
+    /// <summary>
+    /// Adds another button to the selected radio button's group, under the group's last button
+    /// (beside it when there is no room below), and selects it.
+    /// </summary>
+    [RelayCommand]
+    private void AddRadioToGroup()
+    {
+        if (Primary is not { Kind: FieldKind.Radio } radio)
+        {
+            return;
+        }
+
+        var last = Session.Fields.Last(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex);
+        var r = last.Rect;
+        var step = r.Height * 1.8;
+        var below = new PdfRect(r.Left, r.Bottom - step, r.Right, r.Top - step);
+        var rect = below.Bottom >= 18 ? below : new PdfRect(r.Left + r.Width * 4, r.Bottom, r.Right + r.Width * 4, r.Top);
+        Select(radio);
+        AddField(FieldKind.Radio, radio.PageIndex, rect);
     }
 
     private string UniqueName(string stem)
@@ -802,19 +861,12 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     public void CopySelectionInPlace()
     {
         var copies = new List<FormField>();
-        foreach (var s in Selected.ToList())
+        var sources = Selected.ToList();
+        var groups = NewRadioGroups(sources);
+        foreach (var s in sources)
         {
             var copy = s.Clone();
-            if (copy.Kind != FieldKind.Radio)
-            {
-                copy.Name = NextName(s.Name);
-            }
-            else
-            {
-                copy.ExportValue = UniqueExport(copy.Name);
-            }
-
-            copy.Value = copy.Kind == FieldKind.Radio ? "" : copy.Value;
+            NameCopy(copy, s, groups);
             Session.Fields.Add(copy);
             copies.Add(copy);
         }
@@ -835,6 +887,16 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     private void PasteFields(List<FormField> sources, string description)
     {
         var copies = new List<FormField>();
+        var groups = NewRadioGroups(sources);
+
+        // A whole group moves down by its own height, so its copy doesn't land on top of it.
+        var drop = sources.Select(s => s.Rect.Top - s.Rect.Bottom).DefaultIfEmpty(0).Max();
+        foreach (var (name, _) in groups)
+        {
+            var members = sources.Where(s => s.Kind == FieldKind.Radio && s.Name == name).ToList();
+            drop = Math.Max(drop, members.Max(m => m.Rect.Top) - members.Min(m => m.Rect.Bottom));
+        }
+
         using (Session.Undo.Group(description))
         {
             foreach (var s in sources)
@@ -842,24 +904,62 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
                 var copy = s.Clone();
                 var page = Math.Clamp(copy.PageIndex, 0, PageCount - 1);
                 copy.PageIndex = page;
-                var height = s.Rect.Top - s.Rect.Bottom;
-                copy.Rect = s.Rect with { Bottom = s.Rect.Bottom - height - 6, Top = s.Rect.Top - height - 6 };
-                if (copy.Kind != FieldKind.Radio)
-                {
-                    copy.Name = NextName(s.Name);
-                }
-                else
-                {
-                    copy.ExportValue = UniqueExport(copy.Name);
-                }
-
-                copy.Value = copy.Kind == FieldKind.Radio ? "" : copy.Value;
+                copy.Rect = s.Rect with { Bottom = s.Rect.Bottom - drop - 6, Top = s.Rect.Top - drop - 6 };
+                NameCopy(copy, s, groups);
                 Session.Fields.Add(copy);
                 copies.Add(copy);
             }
         }
 
         SelectMany(copies, false);
+    }
+
+    /// <summary>
+    /// Radio groups copied whole become new groups (old name → new name). A group copied in part
+    /// adds choices to that group instead, and one that's no longer there (cut) keeps its name.
+    /// </summary>
+    private Dictionary<string, string> NewRadioGroups(IReadOnlyList<FormField> sources)
+    {
+        var groups = new Dictionary<string, string>(StringComparer.Ordinal);
+        var taken = Session.Fields.Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var name in sources.Where(s => s.Kind == FieldKind.Radio).Select(s => s.Name).Distinct())
+        {
+            var inDocument = Session.Fields.Count(f => f.Kind == FieldKind.Radio && f.Name == name);
+            if (inDocument > 0 && sources.Count(s => s.Kind == FieldKind.Radio && s.Name == name) >= inDocument)
+            {
+                var stem = name.TrimEnd("0123456789".ToCharArray());
+                stem = stem.Length == 0 ? "Group" : stem;
+                var i = 1;
+                while (taken.Contains(stem + i))
+                {
+                    i++;
+                }
+
+                groups[name] = stem + i;
+                taken.Add(stem + i);
+            }
+        }
+
+        return groups;
+    }
+
+    /// <summary>A copy's name: a new name for most fields; for a radio, its new group or a new choice in the old one.</summary>
+    private void NameCopy(FormField copy, FormField source, Dictionary<string, string> groups)
+    {
+        if (copy.Kind != FieldKind.Radio)
+        {
+            copy.Name = NextName(source.Name);
+        }
+        else if (groups.TryGetValue(source.Name, out var group))
+        {
+            copy.Name = group;
+        }
+        else
+        {
+            copy.ExportValue = UniqueExport(copy.Name);
+        }
+
+        copy.Value = copy.Kind == FieldKind.Radio ? "" : copy.Value;
     }
 
     /// <summary>Name1 → Name2, Name → Name2, skipping names already used.</summary>
