@@ -3058,7 +3058,16 @@ public sealed class PageCanvas : Control
             _dragPage = handle.Field.PageIndex;
             doc.Select(handle.Field);
             _dragOriginals = new() { [handle.Field] = handle.Field.Rect };
-            _dragGroup = doc.Session.Undo.Group("Resize field");
+            if (handle.Field.Kind == FieldKind.Radio)
+            {
+                // A radio group's buttons are all one size: resizing one resizes the rest.
+                foreach (var other in doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == handle.Field.Name && f != handle.Field))
+                {
+                    _dragOriginals[other] = other.Rect;
+                }
+            }
+
+            _dragGroup = doc.Session.Undo.Group(handle.Field.Kind == FieldKind.Radio ? "Resize radio buttons" : "Resize field");
         }
         else if (!doc.FieldsFill && FieldAt(p) is { } field)
         {
@@ -3654,12 +3663,38 @@ public sealed class PageCanvas : Control
         if (r.Width < min) r = r.WithWidth(min);
         if (r.Height < min) r = r.WithHeight(min);
         var page = PageRect(field.PageIndex)!.Value;
+        if (field.Kind == FieldKind.Radio)
+        {
+            ResizeRadioGroup(field, o, r, page);
+            return;
+        }
+
         r = r.Intersect(page);
         if (r.Width > 1 && r.Height > 1)
         {
             field.Rect = ToUser(field.PageIndex, r);
         }
     }
+
+    /// <summary>
+    /// A radio button stays square, the side opposite the handle in place, and the rest of its
+    /// group take the same size around their own centres, so the group stays lined up.
+    /// </summary>
+    private void ResizeRadioGroup(FormField field, Rect o, Rect r, Rect page)
+    {
+        var side = Math.Min(_handle is 1 or 5 ? r.Height : _handle is 3 or 7 ? r.Width : Math.Max(r.Width, r.Height), Math.Min(page.Width, page.Height));
+        var x = _handle is 0 or 6 or 7 ? o.Right - side : o.Left;
+        var y = _handle is 0 or 1 or 2 ? o.Bottom - side : o.Top;
+        field.Rect = ToUser(field.PageIndex, KeepOn(new Rect(x, y, side, side), page));
+        foreach (var (other, original) in _dragOriginals.Where(kv => kv.Key != field && kv.Key.PageIndex < _pageTops.Length))
+        {
+            var centre = ToView(other.PageIndex, original).Center;
+            other.Rect = ToUser(other.PageIndex, KeepOn(new Rect(centre.X - side / 2, centre.Y - side / 2, side, side), PageRect(other.PageIndex)!.Value));
+        }
+    }
+
+    private static Rect KeepOn(Rect r, Rect page) =>
+        new(Math.Clamp(r.X, page.Left, Math.Max(page.Left, page.Right - r.Width)), Math.Clamp(r.Y, page.Top, Math.Max(page.Top, page.Bottom - r.Height)), r.Width, r.Height);
 
     /// <summary>
     /// The smallest shift (in view pixels) that lines one of the given x / y positions up with an

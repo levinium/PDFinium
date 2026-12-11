@@ -199,6 +199,35 @@ Check(third.Rect.Left > thirdBefore.Left + 10 && Math.Abs((third.Rect.Right - th
 doc.UndoCommand.Execute(null);
 Pump();
 
+// Radio buttons are round in a square box, and a group's buttons are all one size: dragging one
+// button's corner sizes every button in the group, around their own centres.
+Check(grouped.All(f => Math.Abs(f.Rect.Width - f.Rect.Height) < 0.01 && Math.Abs(f.Rect.Width - grouped[0].Rect.Width) < 0.01), "a group's radio buttons are square and one size");
+var centresBefore = grouped.Select(f => (X: (f.Rect.Left + f.Rect.Right) / 2, Y: (f.Rect.Bottom + f.Rect.Top) / 2)).ToList();
+thirdView = canvas.FieldViewRectForCheck(third);
+var cornerGrip = canvas.TranslatePoint(thirdView.BottomRight + new Vector(5, 5), window)!.Value;
+DragTo(cornerGrip, cornerGrip + new Point(30, 8));
+Pump();
+var sizes = grouped.Select(f => (W: f.Rect.Width, H: f.Rect.Height)).ToList();
+Check(sizes.All(s => Math.Abs(s.W - s.H) < 0.01 && Math.Abs(s.W - sizes[0].W) < 0.01 && s.W > 30)
+      && grouped.Take(2).Select((f, i) => Math.Abs((f.Rect.Left + f.Rect.Right) / 2 - centresBefore[i].X) < 0.5).All(b => b),
+    $"resizing one radio button resizes its group, kept square ({string.Join(", ", sizes.Select(s => $"{s.W:0.#}x{s.H:0.#}"))})");
+Shot("02d-radio-group-resized");
+doc.UndoCommand.Execute(null);
+Pump();
+Check(Math.Abs(third.Rect.Width - 14) < 0.01 && Math.Abs(grouped[0].Rect.Width - 14) < 0.01, "one undo puts the whole group back to its size");
+
+// Dragging out a box with the Radio tool makes a square button at its corner, not a box.
+doc.Select(null);
+doc.SetToolCommand.Execute(EditorTool.Radio);
+DragTo(PagePoint(300, 330), PagePoint(420, 354));
+Pump();
+var drawnRadio = doc.Session.Fields[^1];
+Check(drawnRadio is { Kind: FieldKind.Radio } && Math.Abs(drawnRadio.Rect.Width - 24) < 0.5 && Math.Abs(drawnRadio.Rect.Height - 24) < 0.5 && Math.Abs(drawnRadio.Rect.Left - 300) < 0.5,
+    $"a radio dragged out as a box is a square at its corner ({drawnRadio.Rect.Width:0.#}x{drawnRadio.Rect.Height:0.#})");
+doc.UndoCommand.Execute(null);
+doc.Select(third);
+Pump();
+
 // The group's name tag picks the whole group; copied whole, it pastes as a new group.
 var tagAt = canvas.RadioGroupTagForCheck(third);
 Click(canvas.TranslatePoint(tagAt.Center, window)!.Value);

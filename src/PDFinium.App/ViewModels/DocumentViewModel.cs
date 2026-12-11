@@ -399,6 +399,16 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     /// </summary>
     public FormField AddField(FieldKind kind, int pageIndex, PdfRect rect, bool multiline = false)
     {
+        if (kind == FieldKind.Radio)
+        {
+            // A radio button is a circle in a square, at its top-left corner: the size of the
+            // buttons already in its group, or as big as the box drawn is narrow (within reason).
+            var side = Primary is { Kind: FieldKind.Radio } joined
+                ? RadioSide(joined)
+                : Math.Clamp(Math.Min(rect.Width, rect.Height), 8, 48);
+            rect = new PdfRect(rect.Left, rect.Top - side, rect.Left + side, rect.Top);
+        }
+
         var field = new FormField { Kind = kind, PageIndex = pageIndex, Rect = rect, Multiline = multiline && kind == FieldKind.Text };
         if (kind == FieldKind.Radio && Primary is { Kind: FieldKind.Radio } group)
         {
@@ -429,6 +439,13 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         Session.Fields.Add(field);
         Select(field);
         return field;
+    }
+
+    /// <summary>The size of a radio group's buttons: the first one's, as a square.</summary>
+    private double RadioSide(FormField radio)
+    {
+        var first = Session.Fields.First(f => f.Kind == FieldKind.Radio && f.Name == radio.Name).Rect;
+        return Math.Min(first.Width, first.Height);
     }
 
     /// <summary>The selected radio button's group: its name and how many buttons are in it.</summary>
