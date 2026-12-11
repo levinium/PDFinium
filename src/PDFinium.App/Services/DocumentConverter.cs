@@ -99,10 +99,16 @@ public static class DocumentConverter
         // Office automation needs a single-threaded apartment.
         var thread = new Thread(() =>
         {
+            // Word turns calls away while it is busy; wait for it rather than failing at once.
+            using var retry = ComRetryFilter.Register(TimeSpan.FromSeconds(60));
             try
             {
                 ExportWithWord(input, output);
                 done.SetResult();
+            }
+            catch (System.Runtime.InteropServices.COMException e) when (e.HResult is unchecked((int)0x80010001) or unchecked((int)0x8001010A))
+            {
+                done.SetException(new ConversionException("Microsoft Word stayed busy and didn't take the document. If Word is showing a message or a dialog, close it, then try again.", inner: e));
             }
             catch (Exception e)
             {
