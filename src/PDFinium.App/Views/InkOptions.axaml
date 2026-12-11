@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PDFinium.App.ViewModels"
+             xmlns:ic="using:FluentIcons.Avalonia"
+             x:Class="PDFinium.App.Views.InkOptions"
+             x:DataType="vm:InkSettings"
+             DataContext="{x:Static vm:InkSettings.Current}">
+  <!-- The pen Draw uses: kind, colour (swatches, the page's own with the eyedropper, or any), and size. -->
+  <StackPanel Spacing="4" VerticalAlignment="Center" Margin="4,0">
+    <StackPanel Orientation="Horizontal" Spacing="2">
+      <ToggleButton x:Name="InkPenButton" AutomationProperties.Name="Pen" Classes="rb" Padding="6,2" IsChecked="{Binding IsPen, Mode=OneWay}"
+                    Command="{Binding UsePenCommand}" CommandParameter="{x:Static vm:InkPen.Pen}" ToolTip.Tip="Pen: a solid line">
+        <StackPanel Classes="iconText"><ic:FluentIcon Icon="Pen" /><TextBlock Text="Pen" /></StackPanel>
+      </ToggleButton>
+      <ToggleButton x:Name="InkPencilButton" AutomationProperties.Name="Pencil" Classes="rb" Padding="6,2" IsChecked="{Binding IsPencil, Mode=OneWay}"
+                    Command="{Binding UsePenCommand}" CommandParameter="{x:Static vm:InkPen.Pencil}" ToolTip.Tip="Pencil: a thin, soft grey line">
+        <StackPanel Classes="iconText"><ic:FluentIcon Icon="Edit" /><TextBlock Text="Pencil" /></StackPanel>
+      </ToggleButton>
+      <ToggleButton x:Name="InkHighlighterButton" AutomationProperties.Name="Highlighter" Classes="rb" Padding="6,2" IsChecked="{Binding IsHighlighter, Mode=OneWay}"
+                    Command="{Binding UsePenCommand}" CommandParameter="{x:Static vm:InkPen.Highlighter}" ToolTip.Tip="Highlighter: a wide see-through line that darkens what is under it">
+        <StackPanel Classes="iconText"><ic:FluentIcon Icon="Highlight" /><TextBlock Text="Highlighter" /></StackPanel>
+      </ToggleButton>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" Spacing="5">
+      <Border Width="22" Height="22" CornerRadius="11" Background="{Binding Brush}" BorderBrush="{DynamicResource RibbonLine}" BorderThickness="2"
+              ToolTip.Tip="The colour it draws in" />
+      <Button Classes="swatch" Background="#1A1A1A" Command="{Binding SetColorCommand}" CommandParameter="1A1A1A" ToolTip.Tip="Black" AutomationProperties.Name="Black" />
+      <Button Classes="swatch" Background="#1F3A93" Command="{Binding SetColorCommand}" CommandParameter="1F3A93" ToolTip.Tip="Blue" AutomationProperties.Name="Blue" />
+      <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" AutomationProperties.Name="Red" />
+      <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" AutomationProperties.Name="Green" />
+      <Button Classes="swatch" Background="#FFE14D" Command="{Binding SetColorCommand}" CommandParameter="FFE14D" ToolTip.Tip="Yellow" AutomationProperties.Name="Yellow" />
+      <Button x:Name="InkEyedropperButton" AutomationProperties.Name="Take a colour from the page" Classes="rb" Padding="3"
+              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).Current.PickColorFromPageCommand, FallbackValue={x:Null}}"
+              CommandParameter="{Binding SetColorCommand}"
+              ToolTip.Tip="Take a colour from the page: click this, then click the page">
+        <ic:FluentIcon Icon="Eyedropper" FontSize="16" />
+      </Button>
+      <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
+      <ComboBox x:Name="InkSize" Width="72" ItemsSource="{x:Static vm:InkSettings.Sizes}" SelectedItem="{Binding Width}" ToolTip.Tip="Size, in points" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

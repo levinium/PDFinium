@@ -62,7 +62,7 @@ public sealed partial class PageItemSettings : ObservableObject
 
     public static IReadOnlyList<double> TextSizes { get; } = [6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
 
-    public static IReadOnlyList<double> LineWidths { get; } = [0.5, 1, 1.5, 2, 3, 4, 6, 8];
+    public static IReadOnlyList<double> LineWidths { get; } = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24];
 
     public FieldFont Family
     {

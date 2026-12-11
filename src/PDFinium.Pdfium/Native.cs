@@ -228,6 +228,19 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.I4)]
     public static partial int FPDFPageObj_SetStrokeWidth(nint pageObject, float width);
 
+    /// <summary>0 butt, 1 round, 2 square.</summary>
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_SetLineCap(nint pageObject, int lineCap);
+
+    /// <summary>0 miter, 1 round, 2 bevel.</summary>
+    [LibraryImport(Lib)]
+    [return: MarshalAs(UnmanagedType.I4)]
+    public static partial int FPDFPageObj_SetLineJoin(nint pageObject, int lineJoin);
+
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial void FPDFPageObj_SetBlendMode(nint pageObject, string blendMode);
+
     [LibraryImport(Lib)]
     public static partial nint FPDFPageObj_NewImageObj(nint document);
 

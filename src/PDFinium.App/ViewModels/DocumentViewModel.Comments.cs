@@ -46,6 +46,7 @@ public sealed partial class CommentThread : ObservableObject
         CommentKind.Arrow => "Arrow",
         CommentKind.Whiteout => "Whiteout",
         CommentKind.Image => "Picture",
+        CommentKind.Ink => "Drawing",
         _ => "",
     };
 
@@ -65,7 +66,7 @@ public sealed partial class CommentThread : ObservableObject
     public bool ShowsKind => IsTextBox || Note.IsShape || Note.IsImage;
 
     /// <summary>Outline thicknesses offered for a shape.</summary>
-    public static IReadOnlyList<double> LineWidths { get; } = [1, 2, 3, 4, 6, 8];
+    public static IReadOnlyList<double> LineWidths { get; } = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24];
 
     /// <summary>Sizes offered for a text box.</summary>
     public static IReadOnlyList<double> FontSizes { get; } = [8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48];
@@ -392,6 +393,41 @@ public sealed partial class DocumentViewModel
         Session.Comments.Add(shape);
         SelectComment(shape);
         return shape;
+    }
+
+    /// <summary>
+    /// A freehand stroke with the pen in <see cref="InkSettings"/>: an ink comment with the Draw
+    /// tool on the Comment tab, or drawn into the page itself with the one on the Home tab. The
+    /// tool stays on for the next stroke.
+    /// </summary>
+    public void AddInk(int pageIndex, IReadOnlyList<(double X, double Y)> points)
+    {
+        if (points.Count == 0)
+        {
+            return;
+        }
+
+        var pen = InkSettings.Current;
+        IReadOnlyList<IReadOnlyList<(double X, double Y)>> strokes = [points];
+        if (Tool == EditorTool.PageInk)
+        {
+            Session.AddInk(pageIndex, strokes, pen.Color, pen.Width, pen.Opacity);
+            return;
+        }
+
+        var frame = Ink.Bounds(strokes, pen.Width);
+        Session.Comments.Add(new Comment
+        {
+            Kind = CommentKind.Ink,
+            PageIndex = pageIndex,
+            InkStrokes = strokes,
+            InkFrame = frame,
+            Rect = frame,
+            LineWidth = pen.Width,
+            Color = pen.Color,
+            Opacity = pen.Opacity,
+            Author = AuthorSource(),
+        });
     }
 
     /// <summary>

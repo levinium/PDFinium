@@ -16,6 +16,41 @@ public class AddContentTests
     }
 
     [Fact]
+    public async Task Ink_drawn_into_the_page_becomes_smooth_round_ended_paths()
+    {
+        var path = Pdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                doc.AddInk(0, [[(100, 300), (150, 340), (200, 300), (250, 340)]], 0x1F3A93, 3, 1);
+                doc.AddInk(0, [[(100, 200), (300, 200)]], 0xFFE14D, 12, 0.35);
+                await doc.SaveAsync();
+            }
+
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var graphics = (await doc.PageItemsAsync(0)).OfType<PageGraphic>().ToList();
+                var pen = Assert.Single(graphics, g => g.Stroke == 0x1F3A93);
+                Assert.InRange(pen.Bounds.Left, 94, 100.5); // with its thickness
+                Assert.InRange(pen.Bounds.Right, 249.5, 256);
+                Assert.Single(graphics, g => g.Stroke == 0xFFE14D);
+
+                // The highlighter is see-through: the page under its middle is a light yellow, not solid.
+                var pixels = new byte[612 * 792 * 4];
+                await doc.Pdfium.RenderAsync(0, 612, 792, pixels, 612 * 4, TestContext.Current.CancellationToken);
+                var at = ((792 - 200) * 612 + 200) * 4;
+                Assert.True(pixels[at] > 0x60 && pixels[at + 2] > 0xF0, $"highlighter colour {pixels[at + 2]:X2}{pixels[at + 1]:X2}{pixels[at]:X2}");
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Added_text_pictures_and_shapes_become_page_content()
     {
         var path = Pdf();

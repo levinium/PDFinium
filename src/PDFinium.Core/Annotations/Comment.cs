@@ -30,6 +30,9 @@ public enum CommentKind
 
     /// <summary>An area of the page that goes somewhere when clicked (a Link annotation): a page or a web address.</summary>
     Link,
+
+    /// <summary>Freehand strokes drawn with a pen, pencil or highlighter (an Ink annotation).</summary>
+    Ink,
 }
 
 /// <summary>Where a link goes: a page (and the height on it to show at the top), or a web address.</summary>
@@ -86,8 +89,24 @@ public sealed class Comment : INotifyPropertyChanged
 
     public bool IsTextBox => Kind == CommentKind.TextBox;
 
-    /// <summary>Rectangle, ellipse, line, arrow or whiteout.</summary>
-    public bool IsShape => Kind is CommentKind.Rectangle or CommentKind.Ellipse or CommentKind.Line or CommentKind.Arrow or CommentKind.Whiteout;
+    /// <summary>Rectangle, ellipse, line, arrow, whiteout or freehand ink.</summary>
+    public bool IsShape => Kind is CommentKind.Rectangle or CommentKind.Ellipse or CommentKind.Line or CommentKind.Arrow or CommentKind.Whiteout or CommentKind.Ink;
+
+    public bool IsInk => Kind == CommentKind.Ink;
+
+    /// <summary>Ink: the strokes as drawn, each a list of points, in <see cref="InkFrame"/>. They never change.</summary>
+    public IReadOnlyList<IReadOnlyList<(double X, double Y)>> InkStrokes { get; init; } = [];
+
+    /// <summary>Ink: the box the strokes were drawn in. Moving or resizing changes <see cref="Rect"/>, and the strokes follow.</summary>
+    public PdfRect InkFrame { get; init; }
+
+    /// <summary>Ink: the strokes where the comment is now.</summary>
+    public IReadOnlyList<IReadOnlyList<(double X, double Y)>> InkPaths() => Ink.Map(InkStrokes, InkFrame, Rect);
+
+    private double _opacity = 1;
+
+    /// <summary>How solid ink is drawn, from 0.05 to 1 (a highlighter is see-through).</summary>
+    public double Opacity { get => _opacity; set => Set(ref _opacity, Math.Clamp(value, 0.05, 1)); }
 
     public bool IsImage => Kind == CommentKind.Image;
 
@@ -159,6 +178,7 @@ public sealed class Comment : INotifyPropertyChanged
         CommentKind.TextBox => 0x000000,
         CommentKind.Rectangle or CommentKind.Ellipse or CommentKind.Line or CommentKind.Arrow => 0xC62828,
         CommentKind.Whiteout => 0xFFFFFF,
+        CommentKind.Ink => 0x1F3A93,
         _ => DefaultColor,
     };
 
@@ -201,7 +221,7 @@ public sealed class Comment : INotifyPropertyChanged
     /// <summary>Marked done (Acrobat's "Completed" review state). Only notes are resolved, not replies.</summary>
     public bool Resolved { get => _resolved; set => Set(ref _resolved, value); }
 
-    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends, Link);
+    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends, Link, Opacity);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -235,4 +255,4 @@ public sealed class Comment : INotifyPropertyChanged
 }
 
 /// <summary>The parts of a comment PDFinium edits, compared to decide whether it changed.</summary>
-internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends, LinkTarget? Link);
+internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends, LinkTarget? Link, double Opacity);

@@ -164,6 +164,7 @@ public static class CommentReader
         "Line" => CommentKind.Line,
         "Stamp" => CommentKind.Image,
         "Link" => CommentKind.Link,
+        "Ink" => CommentKind.Ink,
         _ => null,
     };
 
@@ -214,6 +215,9 @@ public static class CommentReader
         return new Comment
         {
             Image = kind == CommentKind.Image ? ReadImage(source, dict) : null,
+            InkStrokes = kind == CommentKind.Ink ? InkList(source, dict) : [],
+            InkFrame = rect,
+            Opacity = kind == CommentKind.Ink && source.Get<NumericToken>(dict, "CA") is { } ca ? ca.Double : 1,
             LineWidth = LineWidthOf(source, dict),
             Ends = ends,
             FontSize = size > 0 ? size : TextBoxLayout.DefaultSize,
@@ -313,6 +317,33 @@ public static class CommentReader
         }
 
         return new ImageData(width, height, rgba, null);
+    }
+
+    /// <summary>An ink annotation's strokes: /InkList, an array of x, y, x, y... arrays.</summary>
+    private static List<IReadOnlyList<(double X, double Y)>> InkList(PdfSource source, DictionaryToken dict)
+    {
+        var strokes = new List<IReadOnlyList<(double X, double Y)>>();
+        foreach (var token in source.Get<ArrayToken>(dict, "InkList")?.Data ?? [])
+        {
+            if (source.Resolve(token) is not ArrayToken stroke)
+            {
+                continue;
+            }
+
+            var n = stroke.Data.Select(t => (source.Resolve(t) as NumericToken)?.Double ?? 0).ToArray();
+            var points = new List<(double X, double Y)>();
+            for (var i = 0; i + 1 < n.Length; i += 2)
+            {
+                points.Add((n[i], n[i + 1]));
+            }
+
+            if (points.Count > 0)
+            {
+                strokes.Add(points);
+            }
+        }
+
+        return strokes;
     }
 
     /// <summary>A shape's outline thickness: /BS /W, else the third number of /Border, else 1.</summary>

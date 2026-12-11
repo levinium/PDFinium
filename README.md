@@ -138,11 +138,16 @@ a corner to resize, change colours and sizes in the panel on the right, or delet
 **Picture**, **Rectangle**, **Line** and the rest on the Home tab add new content that becomes part
 of the page, as if it had always been there.
 
+**Draw** lets you write or sketch freehand with a pen, a pencil or a highlighter, each keeping its
+own colour and size. On the Home tab the ink goes into the page; on the Comment tab each stroke is a
+comment you can move, recolour or delete. Any colour box has an eyedropper that takes a colour
+straight from the page.
+
 ![Typing into a paragraph of the page](docs/screenshots/edit-text.png)
 
 ### Comments that other apps understand
 
-Sticky notes, highlights, underlines, strikethroughs, text boxes, shapes, arrows and pictures.
+Sticky notes, highlights, underlines, strikethroughs, text boxes, shapes, arrows, pictures and freehand drawing.
 Reply to a note, mark it resolved, and put your own name on new ones. They are standard PDF
 comments, so Acrobat, Edge, Chrome and Preview show them, and their comments show up here.
 

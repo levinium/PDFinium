@@ -143,6 +143,12 @@ public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, ui
 
     /// <summary>How solid it is drawn, from 0 (not at all) to 1.</summary>
     public double Opacity { get; init; } = 1;
+
+    /// <summary>Round line ends and corners, as a pen draws.</summary>
+    public bool Round { get; init; }
+
+    /// <summary>Darkens what is under it instead of covering it, as a highlighter does.</summary>
+    public bool Multiply { get; init; }
 }
 
 /// <summary>
@@ -775,6 +781,17 @@ public sealed partial class PdfiumDocument
             {
                 SetDash(path, shape.Dash);
             }
+
+            if (shape.Round)
+            {
+                Native.FPDFPageObj_SetLineCap(path, 1);
+                Native.FPDFPageObj_SetLineJoin(path, 1);
+            }
+        }
+
+        if (shape.Multiply)
+        {
+            Native.FPDFPageObj_SetBlendMode(path, "Multiply");
         }
 
         return path;

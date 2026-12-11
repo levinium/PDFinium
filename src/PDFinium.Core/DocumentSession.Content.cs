@@ -304,6 +304,19 @@ public sealed partial class DocumentSession
         return item;
     }
 
+    /// <summary>Freehand strokes drawn into the page itself, as a pen, pencil or highlighter draws.</summary>
+    public AddedShape AddInk(int page, IReadOnlyList<IReadOnlyList<(double X, double Y)>> strokes, uint color, double width, double opacity)
+    {
+        var item = new AddedShape(page, Ink.Bounds(strokes, width), CommentKind.Ink, default, null, color, width)
+        {
+            Added = Guid.NewGuid(),
+            Strokes = strokes,
+            Opacity = opacity,
+        };
+        AddItem(item, new ItemEdit(), "Draw");
+        return item;
+    }
+
     /// <summary>Gives a line or added text new words (a line's own words again take the edit away).</summary>
     public void EditText(PageItem item, string text) =>
         Edit(item, e => e with { Text = item is TextLine ? text.ReplaceLineEndings(" ").TrimEnd() : text.TrimEnd() }, "Edit text");
@@ -562,6 +575,25 @@ public sealed partial class DocumentSession
         var stroke = edit.Stroke ?? shape.Stroke;
         var width = edit.StrokeWidth ?? shape.StrokeWidth;
         var dash = LineDashes.Pattern(edit.Dash ?? LineDash.Solid, width);
+        if (shape.Kind == CommentKind.Ink)
+        {
+            // Each stroke smoothed into curves; moved and resized with the placement.
+            return [.. shape.Strokes.Select(points =>
+            {
+                var path = Ink.Smooth(points);
+                var segments = new List<PathSegment> { Seg(SegmentKind.Move, path.Start.X, path.Start.Y) };
+                foreach (var (c1, c2, end) in path.Curves)
+                {
+                    var (p1x, p1y) = P(c1.X, c1.Y);
+                    var (p2x, p2y) = P(c2.X, c2.Y);
+                    var (px, py) = P(end.X, end.Y);
+                    segments.Add(new PathSegment(SegmentKind.Curve, px, py, p1x, p1y, p2x, p2y));
+                }
+
+                return new NewPath(segments, null, stroke, width) { Round = true, Opacity = shape.Opacity, Multiply = shape.Opacity < 0.6 };
+            })];
+        }
+
         if (shape.IsLine)
         {
             var e = edit.Ends ?? shape.Ends;

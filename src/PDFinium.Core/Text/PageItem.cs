@@ -74,6 +74,12 @@ public sealed record AddedShape(int PageIndex, PdfRect Bounds, Annotations.Comme
     : PageGraphic(PageIndex, [], Bounds, Fill, Stroke, StrokeWidth)
 {
     public bool IsLine => Kind is Annotations.CommentKind.Line or Annotations.CommentKind.Arrow;
+
+    /// <summary>Freehand ink: the strokes as drawn, in <see cref="PageItem.Bounds"/>.</summary>
+    public IReadOnlyList<IReadOnlyList<(double X, double Y)>> Strokes { get; init; } = [];
+
+    /// <summary>Freehand ink: how solid it is (a highlighter is see-through and darkens what is under it).</summary>
+    public double Opacity { get; init; } = 1;
 }
 
 /// <summary>How text is drawn: font, size, weight, slant and colour.</summary>

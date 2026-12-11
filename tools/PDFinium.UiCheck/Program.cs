@@ -204,6 +204,15 @@ var tagAt = canvas.RadioGroupTagForCheck(third);
 Click(canvas.TranslatePoint(tagAt.Center, window)!.Value);
 Pump();
 Check(doc.Selected.Count == 3 && doc.Selected.All(f => f.Kind == FieldKind.Radio && f.Name == radios[0].Name), $"clicking the group's name tag selects all its buttons ({doc.Selected.Count})");
+
+// The move grip beside the tag, as text has: dragging it moves every button in the group.
+var groupBefore = doc.Selected.ToDictionary(f => f, f => f.Rect.Left);
+var gripAt = canvas.TranslatePoint(new Point(tagAt.Left - 10, tagAt.Center.Y), window)!.Value;
+DragTo(gripAt, gripAt + new Point(30, 0));
+Check(groupBefore.All(kv => kv.Key.Rect.Left > kv.Value + 10) && groupBefore.Keys.Select(f => Math.Round(f.Rect.Left - groupBefore[f], 1)).Distinct().Count() == 1,
+    "dragging the group's move grip moves all its buttons together");
+doc.UndoCommand.Execute(null);
+Pump();
 doc.CopyCommand.Execute(null);
 doc.PasteCommand.Execute(null);
 Pump();
@@ -1899,6 +1908,92 @@ var savedMarks = Wait(PDFinium.Pdfium.PdfiumDocument.FindArtifactsAsync(File.Rea
 Check(savedMarks.Count(a => a.Subtype == "Watermark") == 4 && savedMarks.Count(a => a.Type == "Background") == 4, $"the watermarks and backgrounds are saved, marked as such ({savedMarks.Count})");
 Check(Wait(pagesSaved.TextLinesAsync(0)).Any(l => l.Text.Trim() == "DRAFT"), "the watermark's words are saved");
 WaitTask(pagesSaved.DisposeAsync().AsTask());
+
+// Draw: freehand ink as comments on the Comment tab, or into the page on the Home tab, with a
+// pen, pencil or highlighter that each keep their own colour and size.
+var inkPath = Path.Combine(work, "Ink.pdf");
+File.WriteAllBytes(inkPath, SampleForm("BT /F1 22 Tf 72 720 Td (Ink) Tj ET"));
+WaitTask(model.OpenPathAsync(inkPath));
+var inkDoc = model.Current!;
+Pump(800);
+Point InkPoint(double x, double y)
+{
+    var scale = inkDoc.Zoom * 96 / 72;
+    var scroller = canvas.FindAncestorOfType<ScrollViewer>()!;
+    var left = Math.Max(16, (canvas.Bounds.Width - 612 * scale) / 2);
+    return scroller.TranslatePoint(new Point(left + x * scale, 16 + y * scale - scroller.Offset.Y), window)!.Value;
+}
+
+void Stroke(params (double X, double Y)[] points)
+{
+    var first = InkPoint(points[0].X, points[0].Y);
+    window.MouseMove(first);
+    window.MouseDown(first, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+    foreach (var (x, y) in points.Skip(1))
+    {
+        window.MouseMove(InkPoint(x, y), RawInputModifiers.LeftMouseButton);
+        Pump(20);
+    }
+
+    window.MouseUp(InkPoint(points[^1].X, points[^1].Y), MouseButton.Left);
+    Pump(200);
+}
+
+Point Named(string name) => window.GetVisualDescendants().OfType<Control>().First(b => b.Name == name && b.IsEffectivelyVisible).TranslatePoint(new Point(8, 8), window)!.Value;
+var pens = InkSettings.Current;
+ribbon.SelectedIndex = 3; // Comment.
+Pump();
+Click(Named("CommentDrawButton"));
+Check(inkDoc.Tool == EditorTool.Ink && window.GetVisualDescendants().OfType<Control>().Any(c => c.Name == "InkPenButton" && c.IsEffectivelyVisible),
+    "Comment > Draw turns drawing on and shows the Pen choices");
+Stroke((100, 200), (130, 220), (160, 200), (190, 220), (220, 200));
+var penStroke = inkDoc.Session.Comments.LastOrDefault();
+Check(penStroke is { Kind: CommentKind.Ink, LineWidth: 1.5, Color: 0x1F3A93 } && penStroke.InkStrokes[0].Count >= 3 && inkDoc.Tool == EditorTool.Ink,
+    $"a drag draws a pen stroke as an ink comment, and Draw stays on ({penStroke?.Kind}, {penStroke?.InkStrokes.FirstOrDefault()?.Count} points)");
+Click(Named("InkHighlighterButton"));
+Check(pens is { IsHighlighter: true, Width: 12, Color: 0xFFE14D } && Math.Abs(pens.Opacity - 0.35) < 0.01, "the highlighter is wide, yellow and see-through");
+Stroke((90, 270), (200, 272), (320, 270));
+Check(inkDoc.Session.Comments.Last() is { Kind: CommentKind.Ink, Opacity: < 0.5, LineWidth: 12 }, "a highlighter stroke is see-through");
+Click(Named("InkPenButton"));
+pens.SetColorCommand.Execute("C62828");
+Click(Named("InkHighlighterButton"));
+Click(Named("InkPenButton"));
+Check(pens is { IsPen: true, Color: 0xC62828, Width: 1.5 }, "each pen keeps its own colour");
+pens.SetColorCommand.Execute("1F3A93");
+Shot("23-draw-comments");
+
+// The eyedropper takes a colour from the page.
+Click(Named("InkEyedropperButton"));
+Check(inkDoc.ColorPickTarget != null, "the eyedropper waits for a click on the page");
+window.MouseMove(InkPoint(420, 380));
+Pump(200);
+Shot("23a-eyedropper");
+Click(InkPoint(420, 380));
+Check(pens.Color == 0xFFFFFF && inkDoc.ColorPickTarget == null, $"clicking the page takes its colour ({pens.Color:X6})");
+pens.SetColorCommand.Execute("1F3A93");
+
+// Home > Draw draws into the page itself.
+ribbon.SelectedIndex = 1;
+Pump();
+Click(Named("PageDrawButton"));
+Stroke((100, 400), (140, 430), (180, 400), (220, 430));
+Pump(800);
+Check(inkDoc.Tool == EditorTool.PageInk && inkDoc.Session.Added.Any(a => a is PDFinium.Core.Text.AddedShape { Kind: CommentKind.Ink }), "Home > Draw draws into the page");
+Shot("23b-draw-page");
+canvas.Focus();
+window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+Pump();
+Check(inkDoc.Tool == EditorTool.Select, "Esc puts the pen down");
+
+WaitTask(model.SaveCommand.ExecuteAsync(null));
+Pump(600);
+var inkSaved = Wait(PDFinium.Core.DocumentSession.OpenAsync(inkPath));
+var savedInk = inkSaved.Comments.Where(c => c.Kind == CommentKind.Ink).ToList();
+var savedPageInk = Wait(inkSaved.PageItemsAsync(0)).OfType<PDFinium.Core.Text.PageGraphic>().Where(g => g.Stroke == 0x1F3A93).ToList();
+Check(savedInk.Count == 2 && savedPageInk.Count == 1, $"the ink comments and the ink in the page are saved ({savedInk.Count}, {savedPageInk.Count})");
+WaitTask(inkSaved.DisposeAsync().AsTask());
+WaitTask(model.CloseAsync(inkDoc));
+Pump(400);
 
 // From Word: a Word form becomes a PDF with proposed fields. Converting needs Word or LibreOffice,
 // so that part runs only where one is installed (not on CI runners).

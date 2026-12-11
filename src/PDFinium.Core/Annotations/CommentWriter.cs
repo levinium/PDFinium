@@ -207,7 +207,7 @@ public static class CommentWriter
             {
                 var shape = new PdfDict()
                     .Name("Type", "Annot")
-                    .Name("Subtype", c.Kind switch { CommentKind.Ellipse => "Circle", CommentKind.Line or CommentKind.Arrow => "Line", _ => "Square" })
+                    .Name("Subtype", c.Kind switch { CommentKind.Ellipse => "Circle", CommentKind.Line or CommentKind.Arrow => "Line", CommentKind.Ink => "Ink", _ => "Square" })
                     .Set("NM", new PdfTextString(Guid.NewGuid().ToString()))
                     .Set("CreationDate", new PdfTextString(CommentReader.FormatDate(c.Modified)))
                     .Set("F", PdfNumber.Int(4))
@@ -380,6 +380,12 @@ public static class CommentWriter
             dict["LE"] = new PdfArray([new PdfName("None"), new PdfName(c.Kind == CommentKind.Arrow ? "OpenArrow" : "None")]);
         }
 
+        if (c.IsInk)
+        {
+            dict["InkList"] = new PdfArray([.. c.InkPaths().Select(s => (PdfValue)PdfArray.Numbers([.. s.SelectMany(p => new[] { p.X, p.Y })]))]);
+            dict["CA"] = c.Opacity < 1 ? new PdfNumber(c.Opacity) : null;
+        }
+
         dict["AP"] = new PdfDict().Set("N", writer.Add(ShapeAppearance(c)));
     }
 
@@ -396,6 +402,21 @@ public static class CommentWriter
         {
             case CommentKind.Whiteout:
                 ops.Append($"1 g {N(r.Left)} {N(r.Bottom)} {N(r.Right - r.Left)} {N(r.Top - r.Bottom)} re f").Append('\n');
+                break;
+            case CommentKind.Ink:
+                ops.Append($"/GS0 gs {N(w)} w 1 J 1 j {rgb} RG").Append('\n');
+                foreach (var stroke in c.InkPaths())
+                {
+                    var path = Ink.Smooth(stroke);
+                    ops.Append($"{N(path.Start.X)} {N(path.Start.Y)} m");
+                    foreach (var (c1, c2, end) in path.Curves)
+                    {
+                        ops.Append($" {N(c1.X)} {N(c1.Y)} {N(c2.X)} {N(c2.Y)} {N(end.X)} {N(end.Y)} c");
+                    }
+
+                    ops.Append(" S").Append('\n');
+                }
+
                 break;
             case CommentKind.Rectangle:
                 ops.Append($"{N(w)} w {rgb} RG {N(r.Left + w / 2)} {N(r.Bottom + w / 2)} {N(r.Right - r.Left - w)} {N(r.Top - r.Bottom - w)} re S").Append('\n');
@@ -426,6 +447,18 @@ public static class CommentWriter
             .Name("Type", "XObject")
             .Name("Subtype", "Form")
             .Set("BBox", PdfArray.Numbers(bbox.Left, bbox.Bottom, bbox.Right, bbox.Top));
+        if (c.IsInk)
+        {
+            // See-through ink (a highlighter) darkens what is under it, as a real one does.
+            var state = new PdfDict().Name("Type", "ExtGState").Set("CA", new PdfNumber(c.Opacity));
+            if (c.Opacity < 0.6)
+            {
+                state.Name("BM", "Multiply");
+            }
+
+            dict.Set("Resources", new PdfDict().Set("ExtGState", new PdfDict().Set("GS0", state)));
+        }
+
         return new PdfStream(dict, System.Text.Encoding.ASCII.GetBytes(ops.ToString()));
     }
 

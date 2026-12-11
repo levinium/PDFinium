@@ -252,6 +252,53 @@ public class CommentTests
     }
 
     [Fact]
+    public async Task Ink_survives_saving_moving_and_a_see_through_highlighter()
+    {
+        var path = TempPdf();
+        try
+        {
+            IReadOnlyList<IReadOnlyList<(double X, double Y)>> strokes = [[(100, 500), (120, 520), (140, 505)], [(150, 500)]];
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var frame = Ink.Bounds(strokes, 2);
+                doc.Comments.Add(new Comment { Kind = CommentKind.Ink, InkStrokes = strokes, InkFrame = frame, Rect = frame, LineWidth = 2, Color = 0x1F3A93 });
+                IReadOnlyList<IReadOnlyList<(double X, double Y)>> marker = [[(100, 400), (300, 400)]];
+                var markerFrame = Ink.Bounds(marker, 12);
+                doc.Comments.Add(new Comment { Kind = CommentKind.Ink, InkStrokes = marker, InkFrame = markerFrame, Rect = markerFrame, LineWidth = 12, Color = 0xFFE14D, Opacity = 0.35 });
+                await doc.SaveAsync();
+            }
+
+            var annots = PageAnnots(path, 0);
+            Assert.Equal(["Ink", "Ink"], annots.Select(d => ((NameToken)d.Data["Subtype"]).Data));
+            Assert.All(annots, d => Assert.True(d.Data.ContainsKey("AP") && d.Data.ContainsKey("InkList")));
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var pen = doc.Comments[0];
+                Assert.Equal(CommentKind.Ink, pen.Kind);
+                Assert.Equal(2, pen.LineWidth);
+                Assert.Equal([(100.0, 500.0), (120.0, 520.0), (140.0, 505.0)], pen.InkPaths()[0].Select(p => (Math.Round(p.X, 2), Math.Round(p.Y, 2))));
+                Assert.Single(pen.InkPaths()[1]);
+                Assert.Equal(0.35, doc.Comments[1].Opacity, 2);
+
+                // Moving the comment moves its strokes.
+                pen.Rect = pen.Rect with { Left = pen.Rect.Left + 50, Right = pen.Rect.Right + 50 };
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                Assert.Equal(150, doc.Comments[0].InkPaths()[0][0].X, 1);
+                Assert.Equal(1, doc.Comments[0].Opacity);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Pictures_survive_saving_and_moving()
     {
         var path = TempPdf();

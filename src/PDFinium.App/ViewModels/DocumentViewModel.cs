@@ -39,6 +39,9 @@ public enum EditorTool
     Arrow,
     Whiteout,
 
+    /// <summary>Draw freehand as an ink comment, with the pen set in <see cref="InkSettings"/>. Stays on until Esc.</summary>
+    Ink,
+
     /// <summary>
     /// Adds to the page itself (not comments): click to type text, drag to draw. After adding,
     /// the Edit tool is on with the new content picked.
@@ -48,6 +51,9 @@ public enum EditorTool
     PageEllipse,
     PageLine,
     PageArrow,
+
+    /// <summary>Draw freehand into the page itself. Stays on until Esc.</summary>
+    PageInk,
 
     /// <summary>Drag out an area of the page that goes to a page or a web address when clicked.</summary>
     Link,
@@ -177,7 +183,32 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     public SharedSettings Shared { get; }
 
     /// <summary>A click on the page places a field or a note (not Select, Hand or the text tools).</summary>
-    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand or EditorTool.EditContent or EditorTool.PageText) && !IsMarkupTool;
+    public bool IsPlacing => Tool is not (EditorTool.Select or EditorTool.Hand or EditorTool.EditContent or EditorTool.PageText) && !IsMarkupTool && !IsInkTool;
+
+    /// <summary>Drawing freehand: as a comment (Comment tab) or into the page (Home tab).</summary>
+    public bool IsInkTool => Tool is EditorTool.Ink or EditorTool.PageInk;
+
+    /// <summary>
+    /// Waiting for a click on the page to take its colour (the eyedropper beside a set of
+    /// colours): the colour goes to this command as six hex digits. Esc cancels.
+    /// </summary>
+    [ObservableProperty]
+    public partial System.Windows.Input.ICommand? ColorPickTarget { get; set; }
+
+    [RelayCommand]
+    private void PickColorFromPage(System.Windows.Input.ICommand? target) => ColorPickTarget = target;
+
+    /// <summary>The colour picked from the page goes where the eyedropper was asked from.</summary>
+    public void TakePickedColor(uint rgb)
+    {
+        var target = ColorPickTarget;
+        ColorPickTarget = null;
+        var hex = (rgb & 0xFFFFFF).ToString("X6", System.Globalization.CultureInfo.InvariantCulture);
+        if (target?.CanExecute(hex) == true)
+        {
+            target.Execute(hex);
+        }
+    }
 
     /// <summary>A drag across text marks it up.</summary>
     public bool IsMarkupTool => Tool is EditorTool.Highlight or EditorTool.Underline or EditorTool.StrikeOut or EditorTool.RedactText;
@@ -296,6 +327,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         }
 
         OnPropertyChanged(nameof(IsPlacing));
+        OnPropertyChanged(nameof(IsInkTool));
         OnPropertyChanged(nameof(IsMarkupTool));
         OnPropertyChanged(nameof(IsShapeTool));
         OnPropertyChanged(nameof(IsRedactTool));

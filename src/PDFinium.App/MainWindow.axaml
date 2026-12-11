@@ -221,12 +221,23 @@
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageArrow}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowUpRight" FontSize="24" /><TextBlock Text="Arrow" /></StackPanel>
                     </ToggleButton>
+                    <ToggleButton x:Name="PageDrawButton" Classes="rb big" ToolTip.Tip="Draw into the page itself with a pen, pencil or highlighter: drag to draw. Stays on until Esc."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=PageInk, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageInk}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="InkingTool" FontSize="24" /><TextBlock Text="Draw" /></StackPanel>
+                    </ToggleButton>
                     <ToggleButton Classes="rb big" ToolTip.Tip="Add a link: drag over the words or area to click, then choose the page or web address it goes to. While this is on, links show as blue boxes: drag one to move it, double-click it to change where it goes."
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Link, FallbackValue=False}"
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Link}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="Link" FontSize="24" /><TextBlock Text="Link" /></StackPanel>
                     </ToggleButton>
                   </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group" IsVisible="{Binding Current.IsInkTool, FallbackValue=False}">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Pen" />
+                  <v:InkOptions />
                 </DockPanel>
               </Border>
               <Border Classes="group">
@@ -481,6 +492,11 @@
                 <DockPanel>
                   <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Draw" />
                   <StackPanel Orientation="Horizontal">
+                    <ToggleButton x:Name="CommentDrawButton" Classes="rb big" ToolTip.Tip="Draw with a pen, pencil or highlighter: drag to draw. Each stroke is a comment you can move, recolour or delete. Stays on until Esc."
+                                  IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Ink, FallbackValue=False}"
+                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Ink}">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="InkingTool" FontSize="24" /><TextBlock Text="Draw" /></StackPanel>
+                    </ToggleButton>
                     <ToggleButton Classes="rb big" ToolTip.Tip="Rectangle: drag on the page to draw one. Hold Shift to draw another."
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Rectangle, FallbackValue=False}"
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Rectangle}">
@@ -510,6 +526,12 @@
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="Image" FontSize="24" /><TextBlock Text="Picture" /></StackPanel>
                     </Button>
                   </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border Classes="group" IsVisible="{Binding Current.IsInkTool, FallbackValue=False}">
+                <DockPanel>
+                  <TextBlock Classes="groupLabel" DockPanel.Dock="Bottom" Text="Pen" />
+                  <v:InkOptions />
                 </DockPanel>
               </Border>
               <Border Classes="group">

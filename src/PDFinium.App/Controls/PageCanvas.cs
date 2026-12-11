@@ -82,7 +82,13 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle, Item, TypingWidth }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle, Item, TypingWidth, Ink }
+
+    // Drawing freehand: the points the pointer has passed through so far, in view space.
+    private readonly List<Point> _inkPoints = [];
+
+    // Where the pointer is while the eyedropper waits for a click, for the hint beside it.
+    private Point? _pickHint;
     private Drag _drag;
     private Point _dragStart;
     private int _dragPage;
@@ -133,6 +139,7 @@ public sealed class PageCanvas : Control
 
     private Cursor ToolCursor() => Document switch
     {
+        { ColorPickTarget: not null } or { IsInkTool: true } => new Cursor(StandardCursorType.Cross),
         { IsMarkupTool: true } or { Tool: EditorTool.AddText } => new Cursor(StandardCursorType.Ibeam),
         { IsPlacing: true } or { Tool: EditorTool.RedactArea } => new Cursor(StandardCursorType.Cross),
         { Tool: EditorTool.Hand } => new Cursor(StandardCursorType.Hand),
@@ -658,6 +665,24 @@ public sealed class PageCanvas : Control
         if (_drag == Drag.DrawShape)
         {
             DrawShapePreview(context, doc);
+        }
+
+        if (_drag == Drag.Ink && _inkPoints.Count > 0)
+        {
+            var pen = InkSettings.Current;
+            DrawInk(context, [[.. _inkPoints]], pen.Width * Scale, pen.Color, pen.Opacity);
+        }
+
+        if (doc.ColorPickTarget != null && _pickHint is { } hint)
+        {
+            var words = Text("Click to take this colour (Esc to cancel)", 11, Brushes.White, Typeface.Default);
+            var tag = new Rect(hint.X + 16, hint.Y + 16, words.Width + 12, words.Height + 6);
+            context.DrawRectangle(new SolidColorBrush(Color.FromArgb(220, 40, 40, 40)), null, tag, 4, 4);
+            context.DrawText(words, new Point(tag.X + 6, tag.Y + 3));
+            if (ColorAt(hint) is { } under)
+            {
+                context.DrawRectangle(BrushOf(under), new Pen(new SolidColorBrush(Color.FromRgb(40, 40, 40)), 1.5), new Rect(hint.X + 16 - 24, hint.Y + 16, 20, 20), 3, 3);
+            }
         }
         foreach (var line in _textLines)
         {
@@ -1673,13 +1698,67 @@ public sealed class PageCanvas : Control
         }
     }
 
+    /// <summary>
+    /// Freehand strokes in view space, smoothed as they are saved, with round ends. See-through
+    /// ink is drawn as one layer, so where a stroke crosses itself it doesn't get darker.
+    /// </summary>
+    private static void DrawInk(DrawingContext context, IReadOnlyList<IReadOnlyList<Point>> strokes, double width, uint color, double opacity)
+    {
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            foreach (var stroke in strokes)
+            {
+                var path = Ink.Smooth([.. stroke.Select(pt => (pt.X, pt.Y))]);
+                g.BeginFigure(new Point(path.Start.X, path.Start.Y), false);
+                foreach (var (c1, c2, end) in path.Curves)
+                {
+                    g.CubicBezierTo(new Point(c1.X, c1.Y), new Point(c2.X, c2.Y), new Point(end.X, end.Y));
+                }
+
+                g.EndFigure(false);
+            }
+        }
+
+        var pen = new Pen(BrushOf(color), Math.Max(0.5, width), lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        using (context.PushOpacity(opacity))
+        {
+            context.DrawGeometry(null, pen, geometry);
+        }
+    }
+
+    /// <summary>The colour of the page as drawn at a point, or null off the pages (or before a page is drawn).</summary>
+    private uint? ColorAt(Point p)
+    {
+        var page = PageAt(p);
+        if (page < 0 || PageRect(page) is not { } r || !_bitmaps.TryGetValue(page, out var drawn) || drawn.Bitmap is not WriteableBitmap bitmap)
+        {
+            return null;
+        }
+
+        var size = bitmap.PixelSize;
+        var x = Math.Clamp((int)((p.X - r.X) / r.Width * size.Width), 0, size.Width - 1);
+        var y = Math.Clamp((int)((p.Y - r.Y) / r.Height * size.Height), 0, size.Height - 1);
+        using var frame = bitmap.Lock();
+        var bgra = new byte[4];
+        System.Runtime.InteropServices.Marshal.Copy(frame.Address + y * frame.RowBytes + x * 4, bgra, 0, 4);
+        return (uint)(bgra[2] << 16 | bgra[1] << 8 | bgra[0]);
+    }
+
     private void DrawShapes(DrawingContext context, DocumentViewModel doc, List<int> visible, Comment? only = null)
     {
         foreach (var c in Only(only, Shapes()).Where(c => visible.Contains(c.PageIndex)))
         {
             using (context.PushOpacity(c.Resolved && c.Kind != CommentKind.Whiteout ? 0.5 : 1))
             {
-                DrawShape(context, c.Kind, c.PageIndex, c.Rect, c.Ends, c.LineWidth, c.Color);
+                if (c.IsInk)
+                {
+                    DrawInk(context, [.. c.InkPaths().Select(s => (IReadOnlyList<Point>)[.. s.Select(pt => ViewPoint(c.PageIndex, pt.X, pt.Y))])], c.LineWidth * Scale, c.Color, c.Opacity);
+                }
+                else
+                {
+                    DrawShape(context, c.Kind, c.PageIndex, c.Rect, c.Ends, c.LineWidth, c.Color);
+                }
             }
 
             if (ReferenceEquals(doc.SelectedComment, c))
@@ -2220,6 +2299,10 @@ public sealed class PageCanvas : Control
             context.DrawRectangle(null, GroupPen, box, 3, 3);
             context.DrawRectangle(Brushes.White, GroupPen, tag, 2, 2);
             context.DrawText(name, new Point(tag.X + 4, tag.Y + 1));
+            if (!doc.IsProposed(members[0]))
+            {
+                DrawMoveGrip(context, MoveGripAt(box), new Pen(GroupLabelBrush, 1.2));
+            }
         }
     }
 
@@ -2238,13 +2321,17 @@ public sealed class PageCanvas : Control
     internal Rect RadioGroupTagForCheck(FormField radio) =>
         GroupTag([.. Document!.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex)], radio.Name).Tag;
 
-    /// <summary>The radio group whose name tag is at <paramref name="p"/> (tags show while a group member is selected).</summary>
+    /// <summary>
+    /// The radio group whose name tag, or move grip beside it, is at <paramref name="p"/> (they
+    /// show while a group member is selected).
+    /// </summary>
     private FormField? RadioGroupTagAt(DocumentViewModel doc, Point p)
     {
         foreach (var picked in doc.Selected.Where(f => f.Kind == FieldKind.Radio).DistinctBy(f => (f.Name, f.PageIndex)))
         {
             var members = doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == picked.Name && f.PageIndex == picked.PageIndex).ToList();
-            if (GroupTag(members, picked.Name).Tag.Inflate(2).Contains(p))
+            var (box, tag, _) = GroupTag(members, picked.Name);
+            if (tag.Inflate(2).Contains(p) || OnGrip(p, MoveGripAt(box), MoveGrip))
             {
                 return picked;
             }
@@ -2599,6 +2686,21 @@ public sealed class PageCanvas : Control
         }
 
         var p = e.GetPosition(this);
+        if (doc.ColorPickTarget != null)
+        {
+            // The eyedropper: the colour under the pointer goes where it was asked for.
+            if (ColorAt(p) is { } picked)
+            {
+                doc.TakePickedColor(picked);
+            }
+
+            _pickHint = null;
+            UpdateCursor(p);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
         if (TypingGripAt(p) is { } side && TypingArea() is { } typing)
         {
             // A side of the text being typed: drag it to change the width, then keep typing.
@@ -2654,6 +2756,23 @@ public sealed class PageCanvas : Control
         _dragStart = p;
         _dragMoved = false;
         _guides.Clear();
+
+        if (doc.IsInkTool)
+        {
+            // Draw: every point the pointer passes, until it lets go.
+            _dragPage = PageAt(p);
+            if (_dragPage >= 0)
+            {
+                _drag = Drag.Ink;
+                _inkPoints.Clear();
+                _inkPoints.Add(p);
+                e.Pointer.Capture(this);
+                InvalidateVisual();
+            }
+
+            e.Handled = true;
+            return;
+        }
 
         if (doc.Tool == EditorTool.EditContent)
         {
@@ -2968,6 +3087,24 @@ public sealed class PageCanvas : Control
         if (_drag == Drag.None)
         {
             UpdateCursor(p);
+            if (doc.ColorPickTarget != null)
+            {
+                _pickHint = p;
+                InvalidateVisual();
+            }
+
+            return;
+        }
+
+        if (_drag == Drag.Ink)
+        {
+            if (PageRect(_dragPage) is { } inkPage && Point.Distance(_inkPoints[^1], p) >= 1)
+            {
+                _inkPoints.Add(Clamp(p, inkPage));
+                InvalidateVisual();
+            }
+
+            e.Handled = true;
             return;
         }
 
@@ -3140,6 +3277,12 @@ public sealed class PageCanvas : Control
     private void UpdateCursor(Point p)
     {
         var doc = Document!;
+        if (doc.ColorPickTarget != null || doc.IsInkTool)
+        {
+            Cursor = ToolCursor();
+            return;
+        }
+
         if (TypingGripAt(p) is { } typingGrip)
         {
             Cursor = new Cursor(typingGrip == 0 ? StandardCursorType.SizeAll : StandardCursorType.SizeWestEast);
@@ -3175,7 +3318,7 @@ public sealed class PageCanvas : Control
         }
         else if (RadioGroupTagAt(doc, p) != null)
         {
-            Cursor = new Cursor(StandardCursorType.Hand);
+            Cursor = new Cursor(StandardCursorType.SizeAll);
         }
         else if (HandleAt(p) is { } h)
         {
@@ -3204,6 +3347,17 @@ public sealed class PageCanvas : Control
         // Finish the gesture before letting go of the pointer: losing capture resets the drag state.
         var drag = _drag;
         _drag = Drag.None;
+        if (drag == Drag.Ink)
+        {
+            // In page space, thinned to about one point in two pixels: smooth curves join them.
+            var points = Ink.Thin([.. _inkPoints.Select(v => UserPoint(_dragPage, v))], 1.5 / Scale);
+            _inkPoints.Clear();
+            e.Pointer.Capture(null);
+            doc.AddInk(_dragPage, points);
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         if (_copyFrom is { } toggled)
         {
             // Ctrl/Cmd+click without a drag adds the field to the selection or takes it out.
@@ -3691,6 +3845,16 @@ public sealed class PageCanvas : Control
                     return;
             }
 
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Escape && doc.ColorPickTarget != null)
+        {
+            doc.ColorPickTarget = null;
+            _pickHint = null;
+            Cursor = ToolCursor();
+            InvalidateVisual();
             e.Handled = true;
             return;
         }
