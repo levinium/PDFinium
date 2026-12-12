@@ -95,6 +95,10 @@ WaitTask(model.OpenPathAsync(sample));
 Pump(1200);
 var doc = model.Current!;
 Check(doc != null, "document opened");
+Check(PDFinium.App.Services.ReleaseFeedSource.ApiUrl("https://raw.githubusercontent.com/levinium/PDFinium/updates/", "win-x64")
+        == "https://api.github.com/repos/levinium/PDFinium/contents/releases.win-x64.json?ref=updates"
+    && PDFinium.App.Services.ReleaseFeedSource.ApiUrl("http://localhost:8080/", "win-x64") == null,
+    "the update list is read through GitHub's API, which is never stale; other feeds are left alone");
 Check(doc!.PageCount == 2, "two pages");
 Shot("02-opened");
 
