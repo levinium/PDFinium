@@ -189,8 +189,9 @@ if (addToGroup != null)
 
 var grouped = doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio).ToList();
 Check(grouped.Count == 3 && grouped.All(f => f.Name == radios[0].Name) && grouped.Select(f => f.ExportValue).Distinct().Count() == 3
-    && grouped[2].Rect.Top < grouped[1].Rect.Bottom && doc.Primary == grouped[2] && doc.RadioGroupSummary.Contains("One of 3 buttons"),
-    $"Add Button to Group puts a third choice under the last, picked ({doc.RadioGroupSummary})");
+    && Math.Abs(grouped[2].Rect.Left - grouped[1].Rect.Left - (grouped[1].Rect.Left - grouped[0].Rect.Left)) < 0.5 && Math.Abs(grouped[2].Rect.Top - grouped[1].Rect.Top) < 0.5
+    && doc.Primary == grouped[2] && doc.RadioGroupSummary.Contains("One of 3 buttons"),
+    $"Add Button to Group puts a third choice on along the row, picked ({doc.RadioGroupSummary})");
 Shot("02b-radio-group");
 
 // A lone radio button moves when dragged by its middle (its handles don't cover it).
@@ -278,6 +279,24 @@ doc.UndoCommand.Execute(null);
 doc.UndoCommand.Execute(null);
 Pump();
 Check(grouped.All(f => f.GroupBox == null) && buttonsBefore.All(kv => kv.Key.Rect == kv.Value), "undo takes the group box back");
+
+// The + under the group box adds a button after the last, spaced as the last two are.
+doc.Select(third);
+Pump(700);
+int GroupCount() => doc.Session.Fields.Count(f => f.Kind == FieldKind.Radio && f.Name == third.Name);
+var countBefore = GroupCount();
+Click(canvas.TranslatePoint(canvas.RadioGroupAddForCheck(third), window)!.Value);
+Pump();
+var added = doc.Session.Fields[^1];
+var lastStep = (X: third.Rect.Left - grouped[1].Rect.Left, Y: third.Rect.Top - grouped[1].Rect.Top);
+Check(added is { Kind: FieldKind.Radio } && added.Name == third.Name && GroupCount() == countBefore + 1 && doc.Primary == added
+      && Math.Abs(added.Rect.Left - third.Rect.Left - lastStep.X) < 0.5 && Math.Abs(added.Rect.Top - third.Rect.Top - lastStep.Y) < 0.5
+      && canvas.RadioGroupBoxForCheck(third).Contains(canvas.FieldViewRectForCheck(added)),
+    $"the group box's + adds a button after the last ({GroupCount()} buttons, step {lastStep:0.#})");
+Shot("02g-radio-group-add");
+doc.UndoCommand.Execute(null);
+Pump();
+Check(GroupCount() == countBefore && !doc.Session.Fields.Contains(added), "one undo takes the added button away");
 doc.SelectRadioGroup(third);
 Pump();
 

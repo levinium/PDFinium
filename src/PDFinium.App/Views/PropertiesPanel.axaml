@@ -236,7 +236,7 @@
                     ToolTip.Tip="Select every button in this group, to move, copy or delete them together. Clicking the group's name on the page does the same">
               <StackPanel Classes="iconText"><ic:FluentIcon Icon="SelectAllOn" /><TextBlock Text="Select Whole Group" /></StackPanel>
             </Button>
-            <TextBlock Classes="hint" Margin="0,4,0,0" TextWrapping="Wrap" Text="The dashed box round the group: drag its corners to size it, or drag inside it to move the whole group. A button's own corners size every button. A whole group copied and pasted becomes a new group." />
+            <TextBlock Classes="hint" Margin="0,4,0,0" TextWrapping="Wrap" Text="The dashed box round the group: drag its corners to size it, drag inside it to move the whole group, or click the + under it to add a button. A button's own corners size every button. A whole group copied and pasted becomes a new group." />
           </StackPanel>
         </StackPanel>
 

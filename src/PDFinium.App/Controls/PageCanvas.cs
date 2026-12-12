@@ -2370,6 +2370,8 @@ public sealed class PageCanvas : Control
                 {
                     DrawGrip(context, corner, handlePen);
                 }
+
+                DrawAddGrip(context, AddGripAt(box), GroupLabelBrush);
             }
         }
     }
@@ -2401,6 +2403,40 @@ public sealed class PageCanvas : Control
 
     // Order: 0 TL, 1 TR, 2 BR, 3 BL.
     private static Point[] BoxCorners(Rect r) => [r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft];
+
+    private const double AddGripSize = 16;
+
+    /// <summary>Where a group box's + sits: the middle of its bottom edge.</summary>
+    private static Point AddGripAt(Rect box) => new(box.Center.X, box.Bottom);
+
+    /// <summary>A filled circle with a white +: click it to add a button to the group.</summary>
+    private static void DrawAddGrip(DrawingContext context, Point at, IBrush brush)
+    {
+        var half = AddGripSize / 2;
+        context.DrawEllipse(brush, new Pen(Brushes.White, 1.5), at, half, half);
+        var plus = new Pen(Brushes.White, 2);
+        context.DrawLine(plus, new Point(at.X - 4, at.Y), new Point(at.X + 4, at.Y));
+        context.DrawLine(plus, new Point(at.X, at.Y - 4), new Point(at.X, at.Y + 4));
+    }
+
+    /// <summary>The shown group whose + is under the point.</summary>
+    private FormField? GroupAddAt(DocumentViewModel doc, Point p)
+    {
+        if (SelectionFrame(doc) != null)
+        {
+            return null;
+        }
+
+        var reach = AddGripSize / 2 + 1;
+        return ShownGroups(doc).Where(f => f.PageIndex < _pageTops.Length).FirstOrDefault(f =>
+        {
+            var at = AddGripAt(GroupBoxView(GroupMembers(doc, f)));
+            return Math.Abs(p.X - at.X) <= reach && Math.Abs(p.Y - at.Y) <= reach;
+        });
+    }
+
+    /// <summary>For the UI check: where a radio group's + is drawn.</summary>
+    internal Point RadioGroupAddForCheck(FormField radio) => AddGripAt(GroupBoxView(GroupMembers(Document!, radio)));
 
     /// <summary>The groups whose box shows: a button picked, and not just found by Find Fields.</summary>
     private static IEnumerable<FormField> ShownGroups(DocumentViewModel doc) =>
@@ -3219,6 +3255,18 @@ public sealed class PageCanvas : Control
             _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
             _dragGroup = doc.Session.Undo.Group("Move fields");
         }
+        else if (!doc.FieldsFill && GroupAddAt(doc, p) is { } adding)
+        {
+            // The group box's +: one more button, placed after the last, and the box grows to hold it.
+            using (doc.Session.Undo.Group("Add radio button"))
+            {
+                FitGroupBoxes(doc, [doc.AddRadioButton(adding)]);
+            }
+
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
         else if (!doc.FieldsFill && HandleAt(p) is { } handle)
         {
             _drag = Drag.Resize;
@@ -3567,6 +3615,10 @@ public sealed class PageCanvas : Control
         else if (RadioGroupTagAt(doc, p) != null || OnSelectionGrip(doc, p))
         {
             Cursor = new Cursor(StandardCursorType.SizeAll);
+        }
+        else if (GroupAddAt(doc, p) != null)
+        {
+            Cursor = new Cursor(StandardCursorType.Hand);
         }
         else if (HandleAt(p) is { } h)
         {

@@ -501,25 +501,43 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         SelectMany(Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex && f != radio).Append(radio), false);
     }
 
-    /// <summary>
-    /// Adds another button to the selected radio button's group, under the group's last button
-    /// (beside it when there is no room below), and selects it.
-    /// </summary>
+    /// <summary>Adds another button to the selected radio button's group (see <see cref="AddRadioButton"/>).</summary>
     [RelayCommand]
     private void AddRadioToGroup()
     {
-        if (Primary is not { Kind: FieldKind.Radio } radio)
+        if (Primary is { Kind: FieldKind.Radio } radio)
         {
-            return;
+            AddRadioButton(radio);
+        }
+    }
+
+    /// <summary>
+    /// Adds another button to <paramref name="radio"/>'s group and selects it. It goes on from
+    /// the last button the way the last two are spaced (a row stays a row), else under the last
+    /// button, else beside it: the first of those that fits on the page clear of the others.
+    /// </summary>
+    public FormField AddRadioButton(FormField radio)
+    {
+        var g = Session.Pages[radio.PageIndex].Geometry;
+        var buttons = Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex)
+            .Select(f => ViewOf(g, f.Rect)).ToList();
+        var last = buttons[^1];
+        var steps = new List<(double X, double Y)>();
+        if (buttons.Count > 1)
+        {
+            steps.Add((last.X - buttons[^2].X, last.Y - buttons[^2].Y));
         }
 
-        var last = Session.Fields.Last(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex);
-        var r = last.Rect;
-        var step = r.Height * 1.8;
-        var below = new PdfRect(r.Left, r.Bottom - step, r.Right, r.Top - step);
-        var rect = below.Bottom >= 18 ? below : new PdfRect(r.Left + r.Width * 4, r.Bottom, r.Right + r.Width * 4, r.Top);
-        Select(radio);
-        AddField(FieldKind.Radio, radio.PageIndex, rect);
+        steps.Add((0, last.Height * 1.8));
+        steps.Add((last.Width * 4, 0));
+        var spot = steps.Select(s => last.Offset(s.X, s.Y))
+            .FirstOrDefault(r => r.X >= 0 && r.Y >= 0 && r.Right <= g.Width && r.Bottom <= g.Height && !buttons.Any(b => b.Intersects(r)),
+                last.Offset(Math.Min(last.Width, g.Width - last.Right), Math.Min(last.Height, g.Height - last.Bottom)));
+        using (Session.Undo.Group("Add radio button"))
+        {
+            Select(radio);
+            return AddField(FieldKind.Radio, radio.PageIndex, UserOf(g, spot));
+        }
     }
 
     private string UniqueName(string stem)
