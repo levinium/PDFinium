@@ -1535,7 +1535,10 @@ WaitTask(backing);
 Pump(800);
 Check(model.Status == "Added a background to 4 pages.", $"the background goes on every page ({model.Status})");
 // The thumbnails draw the pages again: the first one's corner is the background's colour now.
-// Drawing is in the background, so wait for it (at most 10 seconds, for slow machines).
+// Only thumbnails in view are drawn, so show the first; drawing is in the background, so wait
+// for it (at most 10 seconds, for slow machines).
+var thumbList = window.GetVisualDescendants().OfType<ListBox>().First(l => l.Name == "Thumbs");
+thumbList.ScrollIntoView(0);
 var thumbCorner = 0xFFFFFFu;
 for (var tries = 0; tries < 50 && thumbCorner == 0xFFFFFF; tries++)
 {
