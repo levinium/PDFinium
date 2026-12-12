@@ -242,6 +242,26 @@ Check(groupBefore.All(kv => kv.Key.Rect.Left > kv.Value + 10) && groupBefore.Key
     "dragging the group's move grip moves all its buttons together");
 doc.UndoCommand.Execute(null);
 Pump();
+
+// Any fields picked together get the same outline and move grip.
+doc.Select(agree);
+doc.Select(radios[0], add: true);
+Pump();
+var pickedBefore = doc.Selected.ToDictionary(f => f, f => f.Rect);
+var selectionGrip = canvas.SelectionGripForCheck();
+Check(selectionGrip != null, "fields picked together show a move grip");
+if (selectionGrip is { } sg)
+{
+    var gripPoint = canvas.TranslatePoint(sg, window)!.Value;
+    DragTo(gripPoint, gripPoint + new Point(0, 30));
+    Shot("02e-selection-grip");
+}
+
+Check(pickedBefore.Count == 2 && pickedBefore.All(kv => kv.Key.Rect.Top < kv.Value.Top - 10 && Math.Abs(kv.Key.Rect.Left - kv.Value.Left) < 0.5),
+    "dragging that grip moves the fields together");
+doc.UndoCommand.Execute(null);
+doc.SelectRadioGroup(radios[0]);
+Pump();
 doc.CopyCommand.Execute(null);
 doc.PasteCommand.Execute(null);
 Pump();

@@ -622,6 +622,11 @@ public sealed class PageCanvas : Control
         if (!doc.FieldsFill)
         {
             DrawRadioGroups(context, doc, visible);
+            if (SelectionFrame(doc) is { } frame)
+            {
+                context.DrawRectangle(null, GroupPen, frame, 3, 3);
+                DrawMoveGrip(context, MoveGripAt(frame), new Pen(GroupLabelBrush, 1.2));
+            }
         }
 
         if (doc.ShowTabOrder && !doc.FieldsFill)
@@ -2346,7 +2351,8 @@ public sealed class PageCanvas : Control
             context.DrawRectangle(null, GroupPen, box, 3, 3);
             context.DrawRectangle(Brushes.White, GroupPen, tag, 2, 2);
             context.DrawText(name, new Point(tag.X + 4, tag.Y + 1));
-            if (!doc.IsProposed(members[0]))
+            // Picked with other fields, the selection's own grip moves them: one grip, not two.
+            if (!doc.IsProposed(members[0]) && SelectionFrame(doc) == null)
             {
                 DrawMoveGrip(context, MoveGripAt(box), new Pen(GroupLabelBrush, 1.2));
             }
@@ -2369,6 +2375,28 @@ public sealed class PageCanvas : Control
         GroupTag([.. Document!.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex)], radio.Name).Tag;
 
     /// <summary>
+    /// The outline round several fields picked together on one page, with a move grip at its
+    /// corner as text and radio groups have; null for one field, or one radio group (its own
+    /// outline shows).
+    /// </summary>
+    private Rect? SelectionFrame(DocumentViewModel doc)
+    {
+        var picked = doc.Selected;
+        if (picked.Count < 2 || picked.Any(f => f.PageIndex != picked[0].PageIndex || f.PageIndex >= _pageTops.Length || doc.IsProposed(f))
+            || picked.All(f => f.Kind == FieldKind.Radio && f.Name == picked[0].Name))
+        {
+            return null;
+        }
+
+        return picked.Select(FieldViewRect).Aggregate((a, b) => a.Union(b)).Inflate(6);
+    }
+
+    /// <summary>For the UI check: where the move grip of the fields picked together is drawn.</summary>
+    internal Point? SelectionGripForCheck() => Document is { } doc && SelectionFrame(doc) is { } frame ? MoveGripAt(frame) : null;
+
+    private bool OnSelectionGrip(DocumentViewModel doc, Point p) => SelectionFrame(doc) is { } frame && OnGrip(p, MoveGripAt(frame), MoveGrip);
+
+    /// <summary>
     /// The radio group whose name tag, or move grip beside it, is at <paramref name="p"/> (they
     /// show while a group member is selected).
     /// </summary>
@@ -2378,7 +2406,7 @@ public sealed class PageCanvas : Control
         {
             var members = doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == picked.Name && f.PageIndex == picked.PageIndex).ToList();
             var (box, tag, _) = GroupTag(members, picked.Name);
-            if (tag.Inflate(2).Contains(p) || OnGrip(p, MoveGripAt(box), MoveGrip))
+            if (tag.Inflate(2).Contains(p) || (SelectionFrame(doc) == null && OnGrip(p, MoveGripAt(box), MoveGrip)))
             {
                 return picked;
             }
@@ -3042,7 +3070,15 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        if (!doc.FieldsFill && RadioGroupTagAt(doc, p) is { } tagged)
+        if (!doc.FieldsFill && OnSelectionGrip(doc, p))
+        {
+            // The grip of several fields picked together: they move as one.
+            _drag = Drag.Move;
+            _dragPage = doc.Primary!.PageIndex;
+            _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
+            _dragGroup = doc.Session.Undo.Group("Move fields");
+        }
+        else if (!doc.FieldsFill && RadioGroupTagAt(doc, p) is { } tagged)
         {
             // The group's name tag: the whole group, picked and ready to drag.
             doc.SelectRadioGroup(tagged);
@@ -3372,7 +3408,7 @@ public sealed class PageCanvas : Control
         {
             Cursor = ToolCursor();
         }
-        else if (RadioGroupTagAt(doc, p) != null)
+        else if (RadioGroupTagAt(doc, p) != null || OnSelectionGrip(doc, p))
         {
             Cursor = new Cursor(StandardCursorType.SizeAll);
         }
