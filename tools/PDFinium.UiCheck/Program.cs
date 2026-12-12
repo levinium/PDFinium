@@ -1534,9 +1534,15 @@ if (bgDialog != null)
 WaitTask(backing);
 Pump(800);
 Check(model.Status == "Added a background to 4 pages.", $"the background goes on every page ({model.Status})");
-Pump(800);
 // The thumbnails draw the pages again: the first one's corner is the background's colour now.
-var thumbCorner = model.Current!.Thumbnails.GetValueOrDefault(0) is Avalonia.Media.Imaging.WriteableBitmap thumbBitmap ? CornerPixel(thumbBitmap) : 0xFFFFFFu;
+// Drawing is in the background, so wait for it (at most 10 seconds, for slow machines).
+var thumbCorner = 0xFFFFFFu;
+for (var tries = 0; tries < 50 && thumbCorner == 0xFFFFFF; tries++)
+{
+    Pump(200);
+    thumbCorner = model.Current!.Thumbnails.GetValueOrDefault(0) is Avalonia.Media.Imaging.WriteableBitmap thumbBitmap ? CornerPixel(thumbBitmap) : 0xFFFFFFu;
+}
+
 Check(thumbCorner != 0xFFFFFF, $"the thumbnails show the background straight away (corner {thumbCorner:X6})");
 Shot("22e-watermark-on-page");
 

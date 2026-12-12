@@ -140,13 +140,13 @@ public static class SignatureDialog
         IBrush InkBrush() => new SolidColorBrush(Color.FromUInt32(0xFF000000 | Ink()));
 
         // Type.
-        var name = new TextBox { PlaceholderText = "Your name", Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
-        var fonts = new ListBox { Height = 196, Width = 476 };
+        var name = new TextBox { PlaceholderText = "Your name", Width = 476, HorizontalAlignment = HorizontalAlignment.Left };
+        var fonts = new ListBox { Height = 196, Width = 476, HorizontalAlignment = HorizontalAlignment.Left };
         var fontNames = SignatureArt.Fonts();
         var typedImages = new ImageData?[fontNames.Count];
 
         // Draw.
-        var pad = new InkPad { Width = 476, Height = 170 };
+        var pad = new InkPad { Width = 476, Height = 170, HorizontalAlignment = HorizontalAlignment.Left };
         var clear = new Button { Content = Words(Icon.Eraser, "Clear") };
         clear.Click += (_, _) => pad.Clear();
 
@@ -211,9 +211,11 @@ public static class SignatureDialog
         {
             var selected = Math.Max(0, fonts.SelectedIndex);
             var items = new List<Control>();
+            // Before a name is typed, each style shows its own name written in it.
+            var words = string.IsNullOrWhiteSpace(name.Text) ? null : name.Text;
             for (var i = 0; i < fontNames.Count; i++)
             {
-                typedImages[i] = SignatureArt.Typed(name.Text ?? "", fontNames[i], Ink());
+                typedImages[i] = SignatureArt.Typed(words ?? fontNames[i], fontNames[i], Ink());
                 items.Add(typedImages[i] is { } image
                     ? new Image { Source = Controls.PageCanvas.BitmapOf(image), Height = 40, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 2) }
                     : new TextBlock { Text = fontNames[i], Opacity = 0.6, Margin = new Thickness(4, 10) });
@@ -301,7 +303,7 @@ public static class SignatureDialog
 
         // Kept signatures: click one to place it; the cross forgets it.
         var savedPanel = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 480 };
-        var savedSection = Stack(6, Head("Your Signatures"), new ScrollViewer { Content = savedPanel, MaxHeight = 170, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
+        var savedSection = Stack(6, Head("Your Signatures"), Hint("Click one to place it, or make a new one below."), new ScrollViewer { Content = savedPanel, MaxHeight = 170, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
         void Resaved()
         {
             savedPanel.Children.Clear();
