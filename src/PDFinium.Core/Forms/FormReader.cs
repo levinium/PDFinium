@@ -347,6 +347,10 @@ public static partial class FormReader
                 var state = (at.V as NameToken)?.Data ?? source.Get<NameToken>(w, "AS")?.Data;
                 field.Value = state == on ? on : "";
                 field.DefaultValue = (at.Dv as NameToken)?.Data == on ? on : "";
+                if (kind == FieldKind.Radio)
+                {
+                    field.GroupBox = source.Rect(source.Get<ArrayToken>(w, FormWriter.GroupBoxKey));
+                }
             }
             else
             {

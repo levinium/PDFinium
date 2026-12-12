@@ -110,6 +110,15 @@ public sealed class FormField : INotifyPropertyChanged
     /// <summary>Choices for dropdowns and list boxes, in display order.</summary>
     public ObservableCollection<string> Options { get => _options; set => Set(ref _options, value); }
 
+    /// <summary>
+    /// A radio button's group box on its page, as the user sized it (null: it just wraps the
+    /// buttons). Every button of the group on one page has the same box. PDF has no place for it,
+    /// so PDFinium keeps it in each widget under a key other apps ignore.
+    /// </summary>
+    public PdfRect? GroupBox { get => _groupBox; set => Set(ref _groupBox, value); }
+
+    private PdfRect? _groupBox;
+
     /// <summary>True when a check box or radio button is on.</summary>
     public bool IsOn => Kind is FieldKind.CheckBox or FieldKind.Radio && Value == ExportValue && Value.Length > 0;
 
@@ -136,6 +145,7 @@ public sealed class FormField : INotifyPropertyChanged
         _exportValue = _exportValue,
         _dateFormat = _dateFormat,
         _showBorder = _showBorder,
+        _groupBox = _groupBox,
         _options = new ObservableCollection<string>(_options),
     };
 

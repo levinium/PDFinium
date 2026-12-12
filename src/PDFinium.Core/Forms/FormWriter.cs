@@ -379,6 +379,9 @@ public static class FormWriter
         $"/{FontMetrics.ResourceName(field.Font)} {AppearanceBuilder.N(field.FontSize)} Tf 0 g";
 
     /// <summary>Adds the widget annotation entries (rectangle, page, look, appearances) to a dictionary.</summary>
+    /// <summary>A radio button's group box (see <see cref="FormField.GroupBox"/>); other apps ignore it.</summary>
+    internal const string GroupBoxKey = "PDFiniumGroupBox";
+
     private static void WidgetInto(PdfDict dict, FormField field, Context cx, PdfRef? parent)
     {
         var source = cx.Source;
@@ -395,6 +398,10 @@ public static class FormWriter
         dict["Rect"] = PdfArray.Numbers(r.Left, r.Bottom, r.Right, r.Top);
         dict["P"] = new PdfRef(page.Reference.ObjectNumber, page.Reference.Generation);
         dict["F"] = PdfNumber.Int(4); // Print.
+        if (field is { Kind: FieldKind.Radio, GroupBox: { } box })
+        {
+            dict[GroupBoxKey] = PdfArray.Numbers(box.Left, box.Bottom, box.Right, box.Top);
+        }
 
         var mk = new PdfDict();
         if (field.ShowBorder)

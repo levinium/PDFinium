@@ -972,6 +972,10 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         {
             var members = sources.Where(s => s.Kind == FieldKind.Radio && s.Name == name).ToList();
             drop = Math.Max(drop, members.Max(m => m.Rect.Top) - members.Min(m => m.Rect.Bottom));
+            if (members.Select(m => m.GroupBox).FirstOrDefault(b => b != null) is { } box)
+            {
+                drop = Math.Max(drop, box.Height);
+            }
         }
 
         using (Session.Undo.Group(description))
@@ -982,6 +986,11 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
                 var page = Math.Clamp(copy.PageIndex, 0, PageCount - 1);
                 copy.PageIndex = page;
                 copy.Rect = s.Rect with { Bottom = s.Rect.Bottom - drop - 6, Top = s.Rect.Top - drop - 6 };
+                if (copy.GroupBox is { } box && groups.ContainsKey(s.Name))
+                {
+                    // A new group: its box comes along. A button added to its own group keeps that group's box.
+                    copy.GroupBox = box with { Bottom = box.Bottom - drop - 6, Top = box.Top - drop - 6 };
+                }
                 NameCopy(copy, s, groups);
                 Session.Fields.Add(copy);
                 copies.Add(copy);

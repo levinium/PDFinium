@@ -247,6 +247,40 @@ Check(groupBefore.All(kv => kv.Key.Rect.Left > kv.Value + 10) && groupBefore.Key
 doc.UndoCommand.Execute(null);
 Pump();
 
+// The group's box: its corners size the box alone; a click inside it, between the buttons, picks
+// the whole group; a click on a button then picks just that button.
+doc.Select(third);
+Pump();
+var buttonsBefore = grouped.ToDictionary(f => f, f => f.Rect);
+var boxBefore = canvas.RadioGroupBoxForCheck(third);
+var boxCorner = canvas.TranslatePoint(boxBefore.BottomRight, window)!.Value;
+DragTo(boxCorner, boxCorner + new Point(60, 40));
+Pump();
+var boxAfter = canvas.RadioGroupBoxForCheck(third);
+Check(boxAfter.Width > boxBefore.Width + 50 && boxAfter.Height > boxBefore.Height + 30 && buttonsBefore.All(kv => kv.Key.Rect == kv.Value)
+      && grouped.All(f => f.GroupBox != null && f.GroupBox == grouped[0].GroupBox),
+    $"dragging a group box's corner sizes the box only ({boxBefore.Width:0}x{boxBefore.Height:0} -> {boxAfter.Width:0}x{boxAfter.Height:0})");
+Shot("02f-radio-group-box");
+Click(canvas.TranslatePoint(boxAfter.BottomRight - new Vector(20, 20), window)!.Value);
+Pump();
+Check(doc.Selected.Count == grouped.Count && grouped.All(doc.Selected.Contains), $"a click inside the group box picks the whole group ({doc.Selected.Count})");
+Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(third).Center, window)!.Value);
+Pump();
+Check(doc.Selected.Count == 1 && doc.Primary == third, "with the group picked, a click on a button picks just that button");
+var outside = canvas.FieldViewRectForCheck(third);
+Pump(700); // Pressing the same spot again at once would be a double-click.
+DragTo(canvas.TranslatePoint(outside.Center, window)!.Value, canvas.TranslatePoint(new Point(boxAfter.Right + 40, outside.Center.Y), window)!.Value);
+Pump();
+var grown = canvas.RadioGroupBoxForCheck(third);
+Check(grown.Contains(canvas.FieldViewRectForCheck(third)) && grown.Right > boxAfter.Right + 20 && grouped.All(f => f.GroupBox == third.GroupBox),
+    $"moving a button out of the group box grows the box to hold it (button {outside.Left:0} -> {canvas.FieldViewRectForCheck(third).Left:0}, box right {boxAfter.Right:0} -> {grown.Right:0})");
+doc.UndoCommand.Execute(null);
+doc.UndoCommand.Execute(null);
+Pump();
+Check(grouped.All(f => f.GroupBox == null) && buttonsBefore.All(kv => kv.Key.Rect == kv.Value), "undo takes the group box back");
+doc.SelectRadioGroup(third);
+Pump();
+
 // Any fields picked together get the same outline and move grip.
 doc.Select(agree);
 doc.Select(radios[0], add: true);

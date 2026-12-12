@@ -115,6 +115,24 @@ public class FormRoundTripTests
         }
     }
 
+    [Fact]
+    public void A_radio_groups_box_is_kept()
+    {
+        PdfRect box = new(60, 300, 200, 350);
+        var saved = SaveNew(SamplePdf.Create(),
+        [
+            new FormField { Name = "size", Kind = FieldKind.Radio, Rect = new(72, 320, 86, 334), ExportValue = "S", GroupBox = box },
+            new FormField { Name = "size", Kind = FieldKind.Radio, Rect = new(100, 320, 114, 334), ExportValue = "L", GroupBox = box },
+            new FormField { Name = "plain", Kind = FieldKind.Radio, Rect = new(72, 200, 86, 214), ExportValue = "Yes" },
+        ]);
+        var (read, source) = Reopen(saved);
+        using (source)
+        {
+            Assert.All(read.Fields.Where(f => f.Name == "size"), f => Assert.Equal(box, f.GroupBox));
+            Assert.Null(read.Fields.Single(f => f.Name == "plain").GroupBox);
+        }
+    }
+
     [Theory]
     [InlineData(90)]
     [InlineData(180)]

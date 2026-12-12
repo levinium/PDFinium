@@ -82,7 +82,7 @@ public sealed class PageCanvas : Control
     private CancellationTokenSource _renderCancel = new();
 
     // Interaction state.
-    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle, Item, TypingWidth, Ink }
+    private enum Drag { None, Move, Resize, Marquee, Place, Pan, MoveNote, SelectText, WidenText, DrawShape, ShapeHandle, Item, TypingWidth, Ink, GroupBox }
 
     // Drawing freehand: the points the pointer has passed through so far, in view space.
     private readonly List<Point> _inkPoints = [];
@@ -94,6 +94,14 @@ public sealed class PageCanvas : Control
     private int _dragPage;
     private int _handle;
     private Dictionary<FormField, PdfRect> _dragOriginals = [];
+
+    // A radio group's box being sized: its buttons, the corner (0 TL, 1 TR, 2 BR, 3 BL) and the box at the start.
+    private List<FormField> _boxMembers = [];
+    private int _boxCorner;
+    private Rect _boxStart;
+
+    // Group boxes that move with a drag: those whose every button is moving.
+    private Dictionary<FormField, PdfRect>? _boxOriginals;
     private Rect? _marquee;
     private Rect? _placing;
     private readonly List<(Point A, Point B)> _guides = [];
@@ -2357,6 +2365,11 @@ public sealed class PageCanvas : Control
             if (!doc.IsProposed(members[0]) && SelectionFrame(doc) == null)
             {
                 DrawMoveGrip(context, MoveGripAt(box), new Pen(GroupLabelBrush, 1.2));
+                var handlePen = new Pen(GroupLabelBrush, 1);
+                foreach (var corner in BoxCorners(box))
+                {
+                    DrawGrip(context, corner, handlePen);
+                }
             }
         }
     }
@@ -2364,14 +2377,131 @@ public sealed class PageCanvas : Control
     /// <summary>A radio group's outline, and the name tag above it that selects the whole group.</summary>
     private (Rect Box, Rect Tag, FormattedText Name) GroupTag(IReadOnlyList<FormField> members, string group)
     {
-        var box = members.Select(FieldViewRect).Aggregate((a, b) => a.Union(b)).Inflate(4);
+        var box = GroupBoxView(members);
         var name = Text($"Radio group: {group} ({members.Count})", 10, GroupLabelBrush, Typeface.Default);
         var tag = new Rect(box.X, box.Y - name.Height - 4, name.Width + 8, name.Height + 2);
         return (box, tag, name);
     }
 
+    /// <summary>The buttons of a radio group on one page.</summary>
+    private static List<FormField> GroupMembers(DocumentViewModel doc, FormField radio) =>
+        [.. doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex)];
+
+    /// <summary>The least a group's box can be: round its buttons, with room for their handles.</summary>
+    private Rect ButtonsBox(IReadOnlyList<FormField> members) => members.Select(FieldViewRect).Aggregate((a, b) => a.Union(b)).Inflate(12);
+
+    /// <summary>
+    /// A radio group's box on screen: the size the user gave it, grown to hold every button; just
+    /// round the buttons until it is given a size.
+    /// </summary>
+    private Rect GroupBoxView(IReadOnlyList<FormField> members) =>
+        members.Select(f => f.GroupBox).FirstOrDefault(b => b != null) is { } stored
+            ? ButtonsBox(members).Union(ToView(members[0].PageIndex, stored))
+            : ButtonsBox(members);
+
+    // Order: 0 TL, 1 TR, 2 BR, 3 BL.
+    private static Point[] BoxCorners(Rect r) => [r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft];
+
+    /// <summary>The groups whose box shows: a button picked, and not just found by Find Fields.</summary>
+    private static IEnumerable<FormField> ShownGroups(DocumentViewModel doc) =>
+        doc.Selected.Where(f => f.Kind == FieldKind.Radio && !doc.IsProposed(f)).DistinctBy(f => (f.Name, f.PageIndex));
+
+    /// <summary>The corner handle of a shown group box under the point.</summary>
+    private (List<FormField> Members, int Corner)? GroupBoxCornerAt(DocumentViewModel doc, Point p)
+    {
+        if (SelectionFrame(doc) != null)
+        {
+            return null;
+        }
+
+        foreach (var picked in ShownGroups(doc).Where(f => f.PageIndex < _pageTops.Length))
+        {
+            var members = GroupMembers(doc, picked);
+            var corners = BoxCorners(GroupBoxView(members));
+            for (var i = 0; i < corners.Length; i++)
+            {
+                if (OnGrip(p, corners[i], -1))
+                {
+                    return (members, i);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>A shown group whose box holds the point.</summary>
+    private FormField? GroupBoxAt(DocumentViewModel doc, Point p) =>
+        SelectionFrame(doc) == null
+            ? ShownGroups(doc).FirstOrDefault(f => f.PageIndex < _pageTops.Length && GroupBoxView(GroupMembers(doc, f)).Contains(p))
+            : null;
+
+    /// <summary>
+    /// Sizes a group's box from the dragged corner. Only the box changes; it never gets smaller
+    /// than its buttons need.
+    /// </summary>
+    private void ResizeGroupBox(Point p)
+    {
+        var page = _boxMembers[0].PageIndex;
+        p = Clamp(p, PageRect(page)!.Value);
+        var s = _boxStart;
+        double left = s.Left, top = s.Top, right = s.Right, bottom = s.Bottom;
+        if (_boxCorner is 0 or 3) left = p.X; else right = p.X;
+        if (_boxCorner is 0 or 1) top = p.Y; else bottom = p.Y;
+        var r = new Rect(new Point(Math.Min(left, right), Math.Min(top, bottom)), new Point(Math.Max(left, right), Math.Max(top, bottom)))
+            .Union(ButtonsBox(_boxMembers));
+        var box = ToUser(page, r);
+        foreach (var f in _boxMembers)
+        {
+            f.GroupBox = box;
+        }
+    }
+
+    /// <summary>Boxes that move with this drag: every button of their group on the page is moving.</summary>
+    private Dictionary<FormField, PdfRect> MovingBoxes(DocumentViewModel doc)
+    {
+        var moving = new Dictionary<FormField, PdfRect>();
+        foreach (var radio in _dragOriginals.Keys.Where(f => f.Kind == FieldKind.Radio).DistinctBy(f => (f.Name, f.PageIndex)).ToList())
+        {
+            var members = GroupMembers(doc, radio);
+            if (members.All(_dragOriginals.ContainsKey) && members.Select(f => f.GroupBox).FirstOrDefault(b => b != null) is { } stored)
+            {
+                foreach (var f in members)
+                {
+                    moving[f] = stored;
+                }
+            }
+        }
+
+        return moving;
+    }
+
+    /// <summary>A group box a button was moved or grown out of grows to hold it again.</summary>
+    private void FitGroupBoxes(DocumentViewModel doc, IEnumerable<FormField> touched)
+    {
+        foreach (var radio in touched.Where(f => f.Kind == FieldKind.Radio && f.PageIndex < _pageTops.Length).DistinctBy(f => (f.Name, f.PageIndex)).ToList())
+        {
+            var members = GroupMembers(doc, radio);
+            if (members.Select(f => f.GroupBox).FirstOrDefault(b => b != null) is not { } stored)
+            {
+                continue;
+            }
+
+            var view = ToView(radio.PageIndex, stored);
+            var need = view.Union(ButtonsBox(members));
+            var box = need == view ? stored : ToUser(radio.PageIndex, need);
+            foreach (var f in members.Where(f => f.GroupBox != box))
+            {
+                f.GroupBox = box;
+            }
+        }
+    }
+
     /// <summary>For the UI check: where a field and a radio group's name tag are drawn.</summary>
     internal Rect FieldViewRectForCheck(FormField f) => FieldViewRect(f);
+
+    /// <summary>For the UI check: a radio group's box on screen.</summary>
+    internal Rect RadioGroupBoxForCheck(FormField radio) => GroupBoxView(GroupMembers(Document!, radio));
 
     internal Rect RadioGroupTagForCheck(FormField radio) =>
         GroupTag([.. Document!.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == radio.Name && f.PageIndex == radio.PageIndex)], radio.Name).Tag;
@@ -3107,6 +3237,16 @@ public sealed class PageCanvas : Control
 
             _dragGroup = doc.Session.Undo.Group(handle.Field.Kind == FieldKind.Radio ? "Resize radio buttons" : "Resize field");
         }
+        else if (!doc.FieldsFill && GroupBoxCornerAt(doc, p) is { } boxCorner)
+        {
+            // A corner of a radio group's box: sizes the box only; the buttons stay as they are.
+            _drag = Drag.GroupBox;
+            _boxMembers = boxCorner.Members;
+            _boxCorner = boxCorner.Corner;
+            _boxStart = GroupBoxView(boxCorner.Members);
+            _dragPage = boxCorner.Members[0].PageIndex;
+            _dragGroup = doc.Session.Undo.Group("Resize group box");
+        }
         else if (!doc.FieldsFill && FieldAt(p) is { } field)
         {
             if (e.KeyModifiers.HasFlag(PlatformKeys.Command) && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
@@ -3129,7 +3269,9 @@ public sealed class PageCanvas : Control
                 return;
             }
 
-            if (!doc.Selected.Contains(field))
+            // With a whole radio group picked, a click on one of its buttons picks just that button.
+            if (!doc.Selected.Contains(field)
+                || (field.Kind == FieldKind.Radio && doc.Selected.Count > 1 && doc.Selected.All(f => f.Kind == FieldKind.Radio && f.Name == field.Name)))
             {
                 doc.Select(field);
             }
@@ -3144,6 +3286,15 @@ public sealed class PageCanvas : Control
             _dragPage = field.PageIndex;
             _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
             _dragGroup = doc.Session.Undo.Group(doc.Selected.Count == 1 ? "Move field" : "Move fields");
+        }
+        else if (!doc.FieldsFill && !additive && GroupBoxAt(doc, p) is { } inBox)
+        {
+            // Inside a radio group's box, between its buttons: the whole group, ready to drag.
+            doc.SelectRadioGroup(inBox);
+            _drag = Drag.Move;
+            _dragPage = inBox.PageIndex;
+            _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
+            _dragGroup = doc.Session.Undo.Group("Move fields");
         }
         else if (!additive && LinkAt(p) is { } clicked)
         {
@@ -3247,6 +3398,9 @@ public sealed class PageCanvas : Control
                 break;
             case Drag.Resize:
                 ResizeField(p, snap, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+                break;
+            case Drag.GroupBox:
+                ResizeGroupBox(p);
                 break;
             case Drag.SelectText:
                 SelectText(doc, p);
@@ -3418,6 +3572,14 @@ public sealed class PageCanvas : Control
         {
             Cursor = new Cursor(HandleCursors[h.Handle]);
         }
+        else if (GroupBoxCornerAt(doc, p) is { } overCorner)
+        {
+            Cursor = new Cursor(overCorner.Corner is 0 or 2 ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner);
+        }
+        else if (FieldAt(p) == null && GroupBoxAt(doc, p) != null)
+        {
+            Cursor = new Cursor(StandardCursorType.SizeAll);
+        }
         else
         {
             Cursor = ShapeHandleAt(p) is { } overGrip ? new Cursor(overGrip.Shape.IsLine ? StandardCursorType.Cross
@@ -3531,6 +3693,12 @@ public sealed class PageCanvas : Control
                 break;
         }
 
+        if (drag is Drag.Move or Drag.Resize)
+        {
+            FitGroupBoxes(doc, _dragOriginals.Keys.Concat(doc.Selected));
+        }
+
+        _boxOriginals = null;
         _dragGroup?.Dispose();
         _dragGroup = null;
         _movingNote = null;
@@ -3547,6 +3715,7 @@ public sealed class PageCanvas : Control
         base.OnPointerCaptureLost(e);
         _dragGroup?.Dispose();
         _dragGroup = null;
+        _boxOriginals = null;
         _drag = Drag.None;
         _textLines = [];
         _copyFrom = null;
@@ -3668,6 +3837,13 @@ public sealed class PageCanvas : Control
             // Fields stay on their page.
             v = new Rect(Math.Clamp(v.X, fp.Left, Math.Max(fp.Left, fp.Right - v.Width)), Math.Clamp(v.Y, fp.Top, Math.Max(fp.Top, fp.Bottom - v.Height)), v.Width, v.Height);
             f.Rect = ToUser(f.PageIndex, v);
+        }
+
+        // A group moved whole takes its box along.
+        _boxOriginals ??= MovingBoxes(doc);
+        foreach (var (f, box) in _boxOriginals)
+        {
+            f.GroupBox = ToUser(f.PageIndex, ToView(f.PageIndex, box).Translate(delta));
         }
     }
 
