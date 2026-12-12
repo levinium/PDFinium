@@ -141,13 +141,13 @@
   </Style>
   <!-- A button's icon and words side by side: the icon makes it quick to spot, the words say what it does. -->
   <!-- A grid of panel buttons: each fills its cell, words to the left, with a gap between. -->
-  <Style Selector="UniformGrid.buttons > Button">
+  <Style Selector="UniformGrid.buttons > :is(Button)">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="Margin" Value="0,0,6,6" />
   </Style>
   <!-- Three to a row: less padding and a smaller gap, so the words fit. -->
-  <Style Selector="UniformGrid.buttons.compact > Button">
+  <Style Selector="UniformGrid.buttons.compact > :is(Button)">
     <Setter Property="Padding" Value="6,5" />
   </Style>
   <Style Selector="UniformGrid.buttons.compact StackPanel.iconText">

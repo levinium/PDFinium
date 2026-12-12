@@ -114,7 +114,7 @@
               <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
               <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
             </WrapPanel>
-            <Button Command="{Binding ClearFillCommand}" Margin="0,6,0,0" ToolTip.Tip="Keep the outline and take the fill away; pick a colour to fill it again"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Prohibited" /><TextBlock Text="No Fill" /></StackPanel></Button>
+            <ToggleButton Command="{Binding ClearFillCommand}" IsChecked="{Binding IsUnfilled, Mode=OneWay}" Margin="0,6,0,0" ToolTip.Tip="Keep the outline and take the fill away; pick a colour to fill it again"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Prohibited" /><TextBlock Text="No Fill" /></StackPanel></ToggleButton>
           </StackPanel>
           <StackPanel IsVisible="{Binding HasStroke}">
             <TextBlock Classes="label" Text="Line Colour" />
@@ -132,9 +132,9 @@
             <NumericUpDown Value="{Binding StrokeWidth}" Minimum="0.1" Maximum="72" Increment="0.5" FormatString="0.##" Width="120" HorizontalAlignment="Left" />
             <TextBlock Classes="label" Text="Line Style" />
             <UniformGrid Classes="buttons compact" Columns="3">
-              <Button Command="{Binding SetDashCommand}" CommandParameter="Solid" Margin="0,0,6,6" ToolTip.Tip="An unbroken line"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1" /><TextBlock Text="Solid" /></StackPanel></Button>
-              <Button Command="{Binding SetDashCommand}" CommandParameter="Dashed" Margin="0,0,6,6" ToolTip.Tip="Dashes, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dashes" /><TextBlock Text="Dashed" /></StackPanel></Button>
-              <Button Command="{Binding SetDashCommand}" CommandParameter="Dotted" Margin="0,0,6,6" ToolTip.Tip="Dots, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dot" /><TextBlock Text="Dotted" /></StackPanel></Button>
+              <ToggleButton Command="{Binding SetDashCommand}" CommandParameter="Solid" IsChecked="{Binding IsSolid, Mode=OneWay}" Margin="0,0,6,6" ToolTip.Tip="An unbroken line"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1" /><TextBlock Text="Solid" /></StackPanel></ToggleButton>
+              <ToggleButton Command="{Binding SetDashCommand}" CommandParameter="Dashed" IsChecked="{Binding IsDashed, Mode=OneWay}" Margin="0,0,6,6" ToolTip.Tip="Dashes, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dashes" /><TextBlock Text="Dashed" /></StackPanel></ToggleButton>
+              <ToggleButton Command="{Binding SetDashCommand}" CommandParameter="Dotted" IsChecked="{Binding IsDotted, Mode=OneWay}" Margin="0,0,6,6" ToolTip.Tip="Dots, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dot" /><TextBlock Text="Dotted" /></StackPanel></ToggleButton>
             </UniformGrid>
           </StackPanel>
         </StackPanel>

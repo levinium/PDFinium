@@ -972,15 +972,14 @@ Check(newBox != null && doc.Tool == EditorTool.EditContent && ReferenceEquals(do
 doc.ItemSettings?.SetColorCommand.Execute("1565C0");
 if (doc.ItemSettings is { } boxSettings && newBox != null)
 {
-    // Line style and No Fill: the button for what it already is can't act.
-    Check(!boxSettings.SetDashCommand.CanExecute("Solid") && boxSettings.SetDashCommand.CanExecute("Dashed") && boxSettings.ClearFillCommand.CanExecute(null),
-        "a filled solid box offers Dashed, Dotted and No Fill");
+    // Line style and No Fill: the current choice shows pressed, not greyed out.
+    Check(boxSettings is { IsSolid: true, IsDashed: false, IsUnfilled: false } && boxSettings.ClearFillCommand.CanExecute(null),
+        "a filled solid box shows Solid pressed and offers No Fill");
     boxSettings.SetDashCommand.Execute("Dashed");
     boxSettings.ClearFillCommand.Execute(null);
     Pump(400);
-    Check(doc.Session.EditOf(newBox) is { Dash: PDFinium.Core.Text.LineDash.Dashed, NoFill: true } && !boxSettings.ClearFillCommand.CanExecute(null)
-        && !boxSettings.SetDashCommand.CanExecute("Dashed"),
-        "Dashed and No Fill change the box, and their buttons then can't act");
+    Check(doc.Session.EditOf(newBox) is { Dash: PDFinium.Core.Text.LineDash.Dashed, NoFill: true } && boxSettings is { IsDashed: true, IsSolid: false, IsUnfilled: true },
+        "Dashed and No Fill change the box, and their buttons then show pressed");
     Shot("19d-dashed-no-fill");
     doc.Session.Undo.Undo();
     doc.Session.Undo.Undo();

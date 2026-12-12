@@ -114,18 +114,47 @@ public sealed partial class PageItemSettings : ObservableObject
     private bool Filled => !Edit.NoFill && (Edit.Color ?? Graphic?.Fill) != null;
 
     /// <summary>Takes a graphic's fill away; only one with an outline, which would otherwise vanish.</summary>
+    /// <summary>Takes the fill away; shown pressed while there is none. Only for a shape with an outline, which would otherwise vanish.</summary>
     [RelayCommand(CanExecute = nameof(CanClearFill))]
-    private void ClearFill() => Change(e => e with { NoFill = true, Color = null }, "No fill");
+    private void ClearFill()
+    {
+        if (Filled)
+        {
+            Change(e => e with { NoFill = true, Color = null }, "No fill");
+        }
+        else
+        {
+            OnPropertyChanged(nameof(IsUnfilled)); // Clicking the pressed button leaves it pressed.
+        }
+    }
 
-    private bool CanClearFill() => Filled && HasStroke;
+    private bool CanClearFill() => HasStroke;
+
+    /// <summary>No fill now: the No Fill button shows pressed.</summary>
+    public bool IsUnfilled => !Filled;
 
     /// <summary>How its line is drawn now; null when it is the file's own and unchanged (not known).</summary>
     public LineDash? Dash => Edit.Dash ?? (Item is AddedShape ? LineDash.Solid : null);
 
-    [RelayCommand(CanExecute = nameof(CanSetDash))]
-    private void SetDash(string dash) => Change(e => e with { Dash = Enum.Parse<LineDash>(dash) }, "Change line style");
+    /// <summary>The line's style; the current one's button shows pressed.</summary>
+    [RelayCommand]
+    private void SetDash(string dash)
+    {
+        if (Dash?.ToString() != dash)
+        {
+            Change(e => e with { Dash = Enum.Parse<LineDash>(dash) }, "Change line style");
+        }
+        else
+        {
+            OnPropertyChanged(nameof(Dash)); // Clicking the pressed button leaves it pressed.
+        }
+    }
 
-    private bool CanSetDash(string? dash) => dash != null && Dash?.ToString() != dash;
+    public bool IsSolid => Dash == LineDash.Solid;
+
+    public bool IsDashed => Dash == LineDash.Dashed;
+
+    public bool IsDotted => Dash == LineDash.Dotted;
 
     /// <summary>The full colour picker's colour: the text's, or a graphic's fill. Dragging through colours is one undo step.</summary>
     public Avalonia.Media.Color PickedColor
@@ -198,6 +227,5 @@ public sealed partial class PageItemSettings : ObservableObject
         SendBackwardCommand.NotifyCanExecuteChanged();
         SendToBackCommand.NotifyCanExecuteChanged();
         ClearFillCommand.NotifyCanExecuteChanged();
-        SetDashCommand.NotifyCanExecuteChanged();
     }
 }

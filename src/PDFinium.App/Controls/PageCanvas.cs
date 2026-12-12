@@ -638,7 +638,9 @@ public sealed class PageCanvas : Control
                 {
                     var r = FieldViewRect(f);
                     var label = Text(order.ToString(CultureInfo.CurrentCulture), 11, Brushes.White, new Typeface(FontFamily.Default, weight: FontWeight.Bold));
-                    var badge = new Rect(r.X - 4, r.Y - 4, Math.Max(16, label.Width + 8), 16);
+                    // Just left of the field, level with its middle: the field itself stays readable.
+                    var width = Math.Max(16, label.Width + 8);
+                    var badge = new Rect(r.X - width - 3, r.Center.Y - 8, width, 16);
                     context.DrawRectangle(TabBadge, null, badge, 8, 8);
                     context.DrawText(label, new Point(badge.X + (badge.Width - label.Width) / 2, badge.Y + (badge.Height - label.Height) / 2));
                 }
