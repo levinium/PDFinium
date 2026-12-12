@@ -596,7 +596,9 @@ var body = window.GetVisualDescendants().OfType<RibbonBody>().Single();
 ribbon.SelectedIndex = 2;
 window.Width = 1400;
 Pump(600);
-Check(body.Level <= 1, $"at 1400 px the large Forms buttons keep their labels (level {body.Level})");
+var formsGroups = ((Panel)body.Children.First(c => c.IsVisible)).Children.Where(c => c.IsVisible && c.Classes.Contains("group")).ToList();
+Check(formsGroups.Take(2).All(g => !g.Classes.Contains("compact-small")) && formsGroups.Any(g => g.Classes.Contains("compact-small")) == (body.Level > 0),
+    $"at 1400 px the ribbon shrinks from the right and the first groups keep their labels (step {body.Level}: {string.Join(" ", formsGroups.Select(g => g.Classes.Contains("compact") ? "C" : g.Classes.Contains("compact-small") ? "s" : "-"))})");
 window.Width = 900;
 Pump(600);
 var formsRow = body.Children.First(c => c.IsVisible);

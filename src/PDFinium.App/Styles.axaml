@@ -48,15 +48,15 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
-  <!-- Narrow window, step 1 (RibbonBody adds "compact-small"): small buttons show icons only. -->
-  <Style Selector="c|RibbonBody.compact-small :is(Button).small:not(.text) > StackPanel > TextBlock, c|RibbonBody.compact-small :is(Button).small:not(.text) > TextBlock">
+  <!-- Narrow window: RibbonBody shrinks groups from the right. "compact-small": the group's small buttons show icons only. -->
+  <Style Selector="Border.group.compact-small :is(Button).small:not(.text) > StackPanel > TextBlock, Border.group.compact-small :is(Button).small:not(.text) > TextBlock">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <!-- Step 2 ("compact"): every ribbon button shows its icon only. -->
-  <Style Selector="c|RibbonBody.compact :is(Button).rb:not(.text) > StackPanel > TextBlock, c|RibbonBody.compact :is(Button).rb:not(.text) > TextBlock">
+  <!-- "compact": every button in the group shows its icon only. -->
+  <Style Selector="Border.group.compact :is(Button).rb:not(.text) > StackPanel > TextBlock, Border.group.compact :is(Button).rb:not(.text) > TextBlock">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="c|RibbonBody.compact :is(Button).big">
+  <Style Selector="Border.group.compact :is(Button).big">
     <Setter Property="MinWidth" Value="38" />
     <Setter Property="Padding" Value="6,4" />
   </Style>

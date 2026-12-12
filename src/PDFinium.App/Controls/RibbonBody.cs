@@ -5,21 +5,24 @@ using Avalonia.Threading;
 namespace PDFinium.App.Controls;
 
 /// <summary>
-/// Holds the ribbon tabs' command rows (one visible at a time) and shrinks the visible row in
-/// steps when the window is too narrow for it, as Word does:
-/// level 1 ("compact-small"): small buttons drop their labels;
-/// level 2 ("compact"): large buttons drop theirs too, icons only.
+/// Holds the ribbon tabs' command rows (one visible at a time) and, when the window is too narrow
+/// for the visible row, shrinks its groups one step at a time from the right, so the groups on
+/// the left (the everyday tools) keep their labels longest. Each step works on one group:
+/// first its small buttons drop their labels ("compact-small"), then its large ones ("compact").
 /// Tooltips and screen-reader names still say what every button does.
 /// </summary>
 public sealed class RibbonBody : Panel
 {
-    private static readonly string[] LevelClasses = ["compact-small", "compact"];
+    /// <summary>Each row's measured width at each step, while the row's content stays the same.</summary>
+    private readonly Dictionary<(Control Row, int Step), double> _widths = [];
 
-    /// <summary>Each row's measured width at each level (0 = all labels).</summary>
-    private readonly Dictionary<(Control Row, int Level), double> _widths = [];
+    /// <summary>How many steps each row has been shrunk by.</summary>
+    private readonly Dictionary<Control, int> _steps = [];
 
-    /// <summary>How compact the ribbon is: 0 all labels, 1 small buttons icon-only, 2 icons only.</summary>
-    public int Level { get; private set; }
+    private bool _settling;
+
+    /// <summary>How far the visible row is shrunk: 0 is every label shown.</summary>
+    public int Level => Children.FirstOrDefault(c => c.IsVisible) is { } row ? _steps.GetValueOrDefault(row) : 0;
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -29,20 +32,32 @@ public sealed class RibbonBody : Panel
             child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
         }
 
-        // Right after a level change the labels disappear over several layout passes, so the row's
-        // width is stale until then; decide again only once layout has settled.
+        // Right after a step the labels disappear over several layout passes, so the row's width
+        // is stale until then; decide again only once layout has settled.
         if (visible != null && !double.IsInfinity(availableSize.Width) && !_settling)
         {
-            _widths[(visible, Level)] = visible.DesiredSize.Width;
-            if (visible.DesiredSize.Width > availableSize.Width && Level < LevelClasses.Length)
+            var step = _steps.GetValueOrDefault(visible);
+            var width = visible.DesiredSize.Width;
+            if (_widths.TryGetValue((visible, step), out var known) && Math.Abs(known - width) > 1)
             {
-                SetLevel(Level + 1);
+                // The row itself changed (a group shown or hidden, longer words): what was
+                // measured before no longer holds.
+                foreach (var key in _widths.Keys.Where(k => k.Row == visible).ToList())
+                {
+                    _widths.Remove(key);
+                }
             }
-            else if (Level > 0 && (!_widths.TryGetValue((visible, Level - 1), out var wider) || wider <= availableSize.Width))
+
+            _widths[(visible, step)] = width;
+            if (width > availableSize.Width && step < MaxSteps(visible))
             {
-                // The less compact look fits again, or hasn't been measured for this row yet: try it.
-                // A row measured too wide at that level is remembered, so this can't flip back and forth.
-                SetLevel(Level - 1);
+                SetStep(visible, step + 1);
+            }
+            else if (step > 0 && (!_widths.TryGetValue((visible, step - 1), out var wider) || wider <= availableSize.Width))
+            {
+                // One step less fits again, or hasn't been measured for this row yet: try it. A row
+                // measured too wide at that step is remembered, so this can't flip back and forth.
+                SetStep(visible, step - 1);
             }
         }
 
@@ -60,14 +75,22 @@ public sealed class RibbonBody : Panel
         return finalSize;
     }
 
-    private bool _settling;
+    /// <summary>A row's groups, right to left: the order they shrink in.</summary>
+    private static List<Control> Groups(Control row) =>
+        row is Panel panel ? [.. panel.Children.Where(c => c.IsVisible && c.Classes.Contains("group")).Reverse()] : [];
 
-    private void SetLevel(int level)
+    private static int MaxSteps(Control row) => Groups(row).Count * 2;
+
+    private void SetStep(Control row, int step)
     {
-        Level = level;
-        for (var i = 0; i < LevelClasses.Length; i++)
+        _steps[row] = step;
+        var groups = Groups(row);
+        for (var i = 0; i < groups.Count; i++)
         {
-            Classes.Set(LevelClasses[i], level > i);
+            // Steps 2i+1 and 2i+2 shrink the i-th group from the right.
+            var level = Math.Clamp(step - 2 * i, 0, 2);
+            groups[i].Classes.Set("compact-small", level >= 1);
+            groups[i].Classes.Set("compact", level >= 2);
         }
 
         _settling = true;
