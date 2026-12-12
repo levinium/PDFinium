@@ -109,7 +109,7 @@ public static partial class OutputDialogs
         };
         cancel.Click += (_, _) => window.Close();
         window.Content = Layout("Find and Mark",
-            Hint("Marks every place these appear, on every page. Nothing is taken out until you check the marks and choose Apply Redactions.", 1),
+            Hint("Marks every place these appear, on every page. Nothing is taken out until you check the marks and choose Apply on the Protect tab.", 1),
             choices[0].Box, choices[1].Box, choices[2].Box, choices[3].Box,
             Head("Words or Phrases"), phrases,
             Hint("Card numbers are marked only when their check digit is right. Words are found in any case. Text that is part of a picture, such as a scan, can't be found.", 0.75),
@@ -178,7 +178,7 @@ public static partial class OutputDialogs
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new TextBlock { Text = "Every", VerticalAlignment = VerticalAlignment.Center }, count, new TextBlock { Text = "Pages", VerticalAlignment = VerticalAlignment.Center } } },
         };
         var bookmarks = new RadioButton { GroupName = "split", Content = "At Each Top-Level Bookmark", IsEnabled = hasBookmarks };
-        var label = new TextBox { PlaceholderText = "Invoice Number:", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var label = new TextBox { PlaceholderText = "Invoice Number:", HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(28, 0, 0, 0) };
         var byText = new RadioButton
         {
             GroupName = "split",

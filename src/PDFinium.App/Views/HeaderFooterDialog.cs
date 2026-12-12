@@ -19,7 +19,7 @@ public static class HeaderFooterDialog
         HeaderFooterChoice? result = null;
         var window = new Window
         {
-            Title = bates ? "Bates Numbers" : "Header and Footer", SizeToContent = SizeToContent.WidthAndHeight, CanResize = false,
+            Title = bates ? "Bates Numbers" : "Header & Footer", SizeToContent = SizeToContent.WidthAndHeight, CanResize = false,
             ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
         };
 
@@ -66,7 +66,7 @@ public static class HeaderFooterDialog
         var suffix = new TextBox { Text = start.BatesSuffix, Width = 130 };
         var batesStart = Number(start.BatesStart, 0, 999999999999, 1, "0");
         var digits = Number(start.BatesDigits, 1, 12, 1, "0");
-        var allPages = new RadioButton { Content = $"All {pageCount} pages", GroupName = "pages", IsChecked = true };
+        var allPages = new RadioButton { Content = $"All {pageCount} pages", GroupName = "pages", IsChecked = true, IsVisible = pickedCount > 1 };
         var picked = new RadioButton { Content = $"The {pickedCount} picked pages", GroupName = "pages", IsVisible = pickedCount > 1 };
         var preview = new TextBlock { Opacity = 0.8, TextWrapping = TextWrapping.Wrap, MaxWidth = 600 };
         var (ok, cancel) = (
@@ -143,7 +143,7 @@ public static class HeaderFooterDialog
             Margin = new Thickness(22, 18, 22, 18), Spacing = 10,
             Children =
             {
-                new TextBlock { Text = bates ? "Bates Numbers" : "Header and Footer", FontSize = 17, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = bates ? "Bates Numbers" : "Header & Footer", FontSize = 17, FontWeight = FontWeight.SemiBold },
                 grid,
                 new StackPanel
                 {
@@ -169,10 +169,11 @@ public static class HeaderFooterDialog
                             Children =
                             {
                                 Head("Look"),
-                                Row("Font size", size),
-                                Row("From the edge (in)", margin),
-                                Row("First page number", firstNumber),
+                                Row("Font Size", size),
+                                Row("From the Edge (in)", margin),
+                                Row("First Page Number", firstNumber),
                                 Head("Pages"),
+                                WatermarkDialog.OnlyAllPages(pageCount, pickedCount),
                                 allPages,
                                 picked,
                             },
@@ -184,7 +185,7 @@ public static class HeaderFooterDialog
                             {
                                 Head("Bates Number"),
                                 Row("Prefix", prefix),
-                                Row("Start at", batesStart),
+                                Row("Start At", batesStart),
                                 Row("Digits", digits),
                                 Row("Suffix", suffix),
                             },

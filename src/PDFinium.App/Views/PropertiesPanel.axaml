@@ -9,8 +9,7 @@
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="14,10,14,16">
       <!-- Nothing selected: what to do next. -->
-      <TextBlock Classes="hint" IsVisible="{Binding ShowsPropertiesHint}"
-                 Text="Pick a field type on the Forms tab, then click the page to place it. On the Forms tab, select a field to change it here; on the other tabs, click a field to fill it in." />
+      <TextBlock Classes="hint" IsVisible="{Binding ShowsPropertiesHint}" Text="{Binding PropertiesHint}" />
 
       <!-- The Text tool: how the text being typed, and the next, looks. -->
       <Border IsVisible="{Binding ShowsNewText}">
@@ -39,7 +38,7 @@
           <CheckBox Content="Italic" IsChecked="{Binding Italic}" />
         </WrapPanel>
         <TextBlock Classes="label" Text="Colour" />
-        <StackPanel Orientation="Horizontal" Spacing="6">
+        <WrapPanel ItemSpacing="6" LineSpacing="6">
           <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
           <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
           <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
@@ -48,7 +47,7 @@
           <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
           <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
           <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
-        </StackPanel>
+        </WrapPanel>
       </StackPanel>
       </Border>
 
@@ -90,7 +89,7 @@
             <CheckBox Content="Italic" IsChecked="{Binding Italic}" />
           </WrapPanel>
           <TextBlock Classes="label" Text="Colour" />
-          <StackPanel Orientation="Horizontal" Spacing="6">
+          <WrapPanel ItemSpacing="6" LineSpacing="6">
               <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
               <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
               <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
@@ -99,13 +98,13 @@
               <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
               <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
               <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
-          </StackPanel>
+          </WrapPanel>
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsGraphic}">
           <StackPanel IsVisible="{Binding HasFill}">
             <TextBlock Classes="label" Text="Fill" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
               <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
               <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
               <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
@@ -114,12 +113,12 @@
               <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
               <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
               <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
-            </StackPanel>
+            </WrapPanel>
             <Button Command="{Binding ClearFillCommand}" Margin="0,6,0,0" ToolTip.Tip="Keep the outline and take the fill away; pick a colour to fill it again"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Prohibited" /><TextBlock Text="No Fill" /></StackPanel></Button>
           </StackPanel>
           <StackPanel IsVisible="{Binding HasStroke}">
             <TextBlock Classes="label" Text="Line Colour" />
-            <StackPanel Orientation="Horizontal" Spacing="6">
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
               <Button Classes="swatch" Background="#000000" Command="{Binding SetStrokeCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
               <Button Classes="swatch" Background="#666666" Command="{Binding SetStrokeCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
               <Button Classes="swatch" Background="#1565C0" Command="{Binding SetStrokeCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
@@ -128,7 +127,7 @@
               <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetStrokeCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
               <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetStrokeCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
               <ColorPicker Classes="more" Color="{Binding PickedStroke, Mode=TwoWay}" ToolTip.Tip="More colours" />
-            </StackPanel>
+            </WrapPanel>
             <TextBlock Classes="label" Text="Line Thickness (Points)" />
             <NumericUpDown Value="{Binding StrokeWidth}" Minimum="0.1" Maximum="72" Increment="0.5" FormatString="0.##" Width="120" HorizontalAlignment="Left" />
             <TextBlock Classes="label" Text="Line Style" />

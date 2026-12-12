@@ -36,6 +36,7 @@ public partial class MainWindow
         {
             _pagesDoc.PageSelectionRequested -= OnPageSelectionRequested;
             _pagesDoc.PagesChanged -= OnThumbPagesChanged;
+            _pagesDoc.ThumbnailsStale -= OnThumbnailsStale;
         }
 
         _pagesDoc = doc;
@@ -43,8 +44,19 @@ public partial class MainWindow
         {
             doc.PageSelectionRequested += OnPageSelectionRequested;
             doc.PagesChanged += OnThumbPagesChanged;
+            doc.ThumbnailsStale += OnThumbnailsStale;
         }
     }
+
+    /// <summary>The pages' content changed: the thumbnails draw it (keeping the old picture until then).</summary>
+    private void OnThumbnailsStale(object? sender, EventArgs e) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            foreach (var thumb in Thumbs.GetVisualDescendants().OfType<Controls.PageThumbnail>())
+            {
+                thumb.InvalidateVisual();
+            }
+        }, DispatcherPriority.Background);
 
     /// <summary>Every thumbnail draws its page again: the same number may be another page now.</summary>
     private void OnThumbPagesChanged(object? sender, EventArgs e) =>

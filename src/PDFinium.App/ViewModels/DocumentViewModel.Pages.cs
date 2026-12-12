@@ -49,15 +49,32 @@ public sealed partial class DocumentViewModel
 
     private void InitPages()
     {
+        Session.ContentChanged += (_, _) =>
+        {
+            PagesVersion++;
+            foreach (var (page, bitmap) in Thumbnails)
+            {
+                if (StaleThumbnails.Remove(page, out var older))
+                {
+                    older.Dispose();
+                }
+
+                StaleThumbnails[page] = bitmap;
+            }
+
+            Thumbnails.Clear();
+            ThumbnailsStale?.Invoke(this, EventArgs.Empty);
+        };
         Session.PagesChanged += (_, _) =>
         {
             PagesVersion++;
-            foreach (var bitmap in Thumbnails.Values)
+            foreach (var bitmap in Thumbnails.Values.Concat(StaleThumbnails.Values))
             {
                 bitmap.Dispose();
             }
 
             Thumbnails.Clear();
+            StaleThumbnails.Clear();
             _selectedPages = [.. _selectedPages.Where(p => p < PageCount)];
             if (CurrentPage > PageCount)
             {

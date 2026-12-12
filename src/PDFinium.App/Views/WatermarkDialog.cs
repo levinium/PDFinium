@@ -47,7 +47,7 @@ public static class WatermarkDialog
         var (allPages, picked) = PageChoice(pageCount, pickedCount);
         var (ok, cancel) = Buttons();
 
-        var wordsPanel = new StackPanel { Spacing = 8, Children = { Row("Words", text), Row("Font size", size), Row("", bold), Row("Colour", colors) } };
+        var wordsPanel = new StackPanel { Spacing = 8, Children = { Row("Words", text), Row("Font Size", size), Row("", bold), Row("Colour", colors) } };
         var picturePanel = new StackPanel
         {
             Spacing = 8,
@@ -105,9 +105,10 @@ public static class WatermarkDialog
             Row("Opacity (%)", opacity),
             new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { front, behind } },
             Head("Pages"),
+            OnlyAllPages(pageCount, pickedCount),
             allPages,
             picked,
-            Hint("The watermark is drawn on the page itself and saved with it. Remove Watermarks takes it off again. Behind the content, it can't be seen through pages that are one big picture, such as scans."),
+            Hint("The watermark is drawn on the page itself and saved with it. Remove, in the Stamp group of the Pages tab, takes it off again. Behind the content, it can't be seen through pages that are one big picture, such as scans."),
             ButtonRow(ok, cancel));
         await window.ShowDialog(owner);
         return result;
@@ -163,6 +164,7 @@ public static class WatermarkDialog
             pictureRow,
             Row("Opacity (%)", opacity),
             Head("Pages"),
+            OnlyAllPages(pageCount, pickedCount),
             allPages,
             picked,
             Hint("The background goes under everything on the page. A picture is fitted to the page. Pages that are one big picture, such as scans, hide it."),
@@ -239,8 +241,12 @@ public static class WatermarkDialog
         Value = Math.Clamp(value, min, max), Minimum = min, Maximum = max, Increment = step, FormatString = format, Width = 130, HorizontalAlignment = HorizontalAlignment.Left,
     };
 
+    /// <summary>With no pages picked there is nothing to choose: a line of text, not a lone radio button.</summary>
+    internal static TextBlock OnlyAllPages(int pageCount, int pickedCount) =>
+        new() { Text = pageCount == 1 ? "Goes on the page." : $"Goes on all {pageCount} pages.", IsVisible = pickedCount <= 1 };
+
     private static (RadioButton All, RadioButton Picked) PageChoice(int pageCount, int pickedCount) => (
-        new RadioButton { Content = $"All {pageCount} pages", GroupName = "pages", IsChecked = true },
+        new RadioButton { Content = $"All {pageCount} pages", GroupName = "pages", IsChecked = true, IsVisible = pickedCount > 1 },
         new RadioButton { Content = $"The {pickedCount} picked pages", GroupName = "pages", IsVisible = pickedCount > 1 });
 
     private static (Button Ok, Button Cancel) Buttons() => (

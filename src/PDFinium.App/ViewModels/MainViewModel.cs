@@ -201,6 +201,20 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>The ribbon tab showing (0 File, 1 Home, 2 Forms, 3 Comment, 4 Pages, 5 Protect, 6 View).</summary>
+    public int RibbonTab
+    {
+        get;
+        set
+        {
+            field = value;
+            foreach (var doc in Documents)
+            {
+                doc.RibbonTab = value;
+            }
+        }
+    } = 1;
+
     /// <summary>The name put on new comments; the computer's user name until the user sets one.</summary>
     public string CommentAuthor
     {
@@ -503,6 +517,7 @@ public sealed partial class MainViewModel : ObservableObject
         doc.OpenFile = _shell.OpenFile;
         doc.SignField = field => SignAsync(doc, field);
         doc.OnFormsTab = FormsTabShowing;
+        doc.RibbonTab = RibbonTab;
         doc.HighlightFields = HighlightFields;
         Documents.Add(doc);
         Current = doc;
@@ -1050,7 +1065,7 @@ public sealed partial class MainViewModel : ObservableObject
             doc.Session.SetRedactionMarks([.. doc.Session.RedactionMarks, .. marks], "Find and mark");
             var pages = marks.Select(m => m.PageIndex).Distinct().Count();
             doc.CurrentPage = marks.Min(m => m.PageIndex) + 1;
-            Status = $"Marked {(marks.Count == 1 ? "1 place" : $"{marks.Count} places")} on {(pages == 1 ? "1 page" : $"{pages} pages")}. Check them, then choose Apply Redactions.";
+            Status = $"Marked {(marks.Count == 1 ? "1 place" : $"{marks.Count} places")} on {(pages == 1 ? "1 page" : $"{pages} pages")}. Check them, then choose Apply.";
         }
         finally
         {

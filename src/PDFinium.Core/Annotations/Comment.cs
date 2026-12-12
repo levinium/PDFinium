@@ -110,6 +110,9 @@ public sealed class Comment : INotifyPropertyChanged
 
     public bool IsImage => Kind == CommentKind.Image;
 
+    /// <summary>A picture that is someone's signature (saved as /Subj (Signature)).</summary>
+    public bool IsSignature { get; init; }
+
     public bool IsLink => Kind == CommentKind.Link;
 
     private LinkTarget? _link;

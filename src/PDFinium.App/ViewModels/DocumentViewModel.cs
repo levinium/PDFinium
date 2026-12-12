@@ -168,6 +168,25 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     /// <summary>Rendered page thumbnails, kept for the document's lifetime (they are small).</summary>
     public Dictionary<int, Avalonia.Media.Imaging.Bitmap> Thumbnails { get; } = [];
 
+    /// <summary>
+    /// Thumbnails from before the pages' content last changed: still shown until the new ones
+    /// are drawn, so the list doesn't flash white after every edit.
+    /// </summary>
+    public Dictionary<int, Avalonia.Media.Imaging.Bitmap> StaleThumbnails { get; } = [];
+
+    /// <summary>The pages' content changed (an edit, a watermark): the thumbnails draw again.</summary>
+    public event EventHandler? ThumbnailsStale;
+
+    /// <summary>A new thumbnail is in: the one it replaces goes once it is no longer drawn.</summary>
+    public void ThumbnailDrawn(int page, Avalonia.Media.Imaging.Bitmap bitmap)
+    {
+        Thumbnails[page] = bitmap;
+        if (StaleThumbnails.Remove(page, out var old))
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(old.Dispose, Avalonia.Threading.DispatcherPriority.Background);
+        }
+    }
+
     public ObservableCollection<FormField> Selected { get; } = [];
 
     /// <summary>The field the properties panel shows: the last one selected.</summary>
@@ -240,6 +259,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     /// <summary>Preview & Fill: the form behaves as it will for the person filling it in.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PropertiesHint))]
     public partial bool IsFillMode { get; set; }
 
     /// <summary>The Forms tab is showing: fields are built and changed there. On every other tab they fill.</summary>
@@ -815,7 +835,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         Selected.Clear();
         OnProposalsChanged();
         ScrollRequested?.Invoke(added[0].PageIndex, added[0].Rect);
-        Notice?.Invoke($"Find fields added {Plural(added.Count, "field")}.");
+        Notice?.Invoke($"Find Fields added {Plural(added.Count, "field")}.");
     }
 
     /// <summary>The fields found are fine: they become ordinary fields.</summary>

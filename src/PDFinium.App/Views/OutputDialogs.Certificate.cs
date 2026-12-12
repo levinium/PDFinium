@@ -29,17 +29,17 @@ public static partial class OutputDialogs
         var window = Frame("Sign with a Certificate");
 
         var onComputer = new RadioButton { GroupName = "from", Content = "A Certificate on This Computer", IsChecked = certificates.Count > 0, IsEnabled = certificates.Count > 0 };
-        var list = new ComboBox { ItemsSource = certificates, SelectedIndex = certificates.Count > 0 ? 0 : -1, HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = certificates.Count > 0 };
+        var list = new ComboBox { ItemsSource = certificates, SelectedIndex = certificates.Count > 0 ? 0 : -1, HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = certificates.Count > 0, Margin = new Thickness(28, 0, 0, 0) };
         var fromFile = new RadioButton { GroupName = "from", Content = "A Certificate File (.pfx or .p12)", IsChecked = certificates.Count == 0 };
         var file = new TextBox { PlaceholderText = "No file chosen", IsReadOnly = true, HorizontalAlignment = HorizontalAlignment.Stretch };
         var browse = new Button { Content = Words(FluentIcons.Common.Icon.FolderOpen, "Choose File") };
-        var password = new TextBox { PasswordChar = '•', PlaceholderText = "The file's password", HorizontalAlignment = HorizontalAlignment.Stretch };
-        var fileRow = new DockPanel { Children = { browse, file } };
+        var password = new TextBox { PasswordChar = '•', PlaceholderText = "The file's password", HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(28, 0, 0, 0) };
+        var fileRow = new DockPanel { Children = { browse, file }, Margin = new Thickness(28, 0, 0, 0) };
         DockPanel.SetDock(browse, Dock.Right);
         browse.Margin = new Thickness(8, 0, 0, 0);
 
         var inField = new RadioButton { GroupName = "where", Content = "In an Empty Signature Field", IsChecked = emptyFields.Count > 0, IsVisible = emptyFields.Count > 0 };
-        var fields = new ComboBox { ItemsSource = emptyFields, SelectedIndex = emptyFields.Count > 0 ? 0 : -1, HorizontalAlignment = HorizontalAlignment.Stretch, IsVisible = emptyFields.Count > 0 };
+        var fields = new ComboBox { ItemsSource = emptyFields, SelectedIndex = emptyFields.Count > 0 ? 0 : -1, HorizontalAlignment = HorizontalAlignment.Stretch, IsVisible = emptyFields.Count > 0, Margin = new Thickness(28, 0, 0, 0) };
         var onPage = new RadioButton { GroupName = "where", Content = $"A Box at the Bottom Right of This Page ({currentPage + 1})", IsChecked = emptyFields.Count == 0 };
         var invisible = new RadioButton { GroupName = "where", Content = "Invisible (Listed in Readers' Signature Panels)" };
         var picture = new CheckBox { Content = "Show My Kept Signature Beside the Details", IsChecked = hasPicture, IsVisible = hasPicture };

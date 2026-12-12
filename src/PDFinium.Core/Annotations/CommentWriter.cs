@@ -169,7 +169,7 @@ public static class CommentWriter
                 var stamp = new PdfDict()
                     .Name("Type", "Annot")
                     .Name("Subtype", "Stamp")
-                    .Set("Subj", new PdfTextString("Image"))
+                    .Set("Subj", new PdfTextString(c.IsSignature ? "Signature" : "Image"))
                     .Set("NM", new PdfTextString(Guid.NewGuid().ToString()))
                     .Set("CreationDate", new PdfTextString(CommentReader.FormatDate(c.Modified)))
                     .Set("F", PdfNumber.Int(4))

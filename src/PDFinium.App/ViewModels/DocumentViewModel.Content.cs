@@ -46,6 +46,23 @@ public sealed partial class DocumentViewModel
     /// <summary>The "pick a field type" hint: only when nothing is picked and no text is being added.</summary>
     public bool ShowsPropertiesHint => !HasSelection && !HasSelectedItem && !ShowsNewText;
 
+    /// <summary>The ribbon tab showing, for the hint in an empty Properties panel.</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(PropertiesHint))]
+    public partial int RibbonTab { get; set; }
+
+    /// <summary>What an empty Properties panel suggests, for the tab showing.</summary>
+    public string PropertiesHint => RibbonTab switch
+    {
+        2 when IsFillMode => "Click a field to fill it in. Turn Preview & Fill off to go back to building the form.",
+        2 => "Pick a field type above, then click the page to place it. Select a field on the page to change it here.",
+        1 => "Choose Edit, then click text, a picture or a line on the page to change it here. Text, Picture and the shapes add new content to the page.",
+        3 => "Select a comment on the page to change it here. The Comments tab beside this one lists them all.",
+        4 => "Select pages in the list on the left, then rotate, move or delete them with the buttons above.",
+        5 => "Drag Area over anything that must go, then choose Apply to remove it for good. Password sets who can open or change the file.",
+        _ => "Select something on the page to see its settings here. Fields on the page can be filled in on any tab but Forms.",
+    };
+
     /// <summary>With the Text tool on, the panel sets how the text being typed looks.</summary>
     public bool ShowsNewText => Tool == EditorTool.PageText && !HasSelectedItem;
 

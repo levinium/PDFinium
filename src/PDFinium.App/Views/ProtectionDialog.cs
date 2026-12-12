@@ -40,55 +40,42 @@ public static class ProtectionDialog
         var permsAgain = Secret(pending?.PermissionsPassword ?? "", "Type it again");
         var allowed = pending?.Allowed ?? now.Allowed;
         var boxes = Rights.Select(r => (r.Flag, Box: new CheckBox { Content = r.Label, IsChecked = allowed.HasFlag(r.Flag) })).ToList();
-        var problem = new TextBlock { Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, MaxWidth = 440, FontSize = 12 };
+        // What's wrong shows right under the passwords it is about.
+        var openProblem = new TextBlock { Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, FontSize = 12 };
+        var limitProblem = new TextBlock { Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, FontSize = 12 };
 
         var ok = new Button { Content = Words(FluentIcons.Common.Icon.LockClosed, "Protect"), MinWidth = 90, IsDefault = true, Classes = { "accent" } };
         var cancel = new Button { Content = Words(FluentIcons.Common.Icon.Dismiss, "Cancel"), MinWidth = 90, IsCancel = true };
-        var openPanel = new StackPanel { Spacing = 6, Margin = new Thickness(26, 0, 0, 0), Children = { Row("Password", open), Row("Again", openAgain) } };
-        var limitPanel = new StackPanel { Spacing = 6, Margin = new Thickness(26, 0, 0, 0), Children = { Row("Password", perms), Row("Again", permsAgain), new TextBlock { Text = "Others can:", Margin = new Thickness(0, 4, 0, 0) } } };
+        var openPanel = new StackPanel { Spacing = 6, Margin = new Thickness(26, 0, 0, 0), Children = { Row("Password", open), Row("Confirm", openAgain), openProblem } };
+        var limitPanel = new StackPanel { Spacing = 6, Margin = new Thickness(26, 0, 0, 0), Children = { Row("Password", perms), Row("Confirm", permsAgain), limitProblem, new TextBlock { Text = "Others can:", Margin = new Thickness(0, 4, 0, 0) } } };
         foreach (var (_, box) in boxes)
         {
             limitPanel.Children.Add(box);
         }
 
-        string? Problem()
-        {
-            if (needOpen.IsChecked == true && string.IsNullOrEmpty(open.Text))
-            {
-                return "Type the password to open the file.";
-            }
+        string? OpenProblem() =>
+            needOpen.IsChecked != true ? null
+            : string.IsNullOrEmpty(open.Text) ? "Type the password to open the file."
+            : open.Text != openAgain.Text ? "The two passwords aren't the same."
+            : null;
 
-            if (needOpen.IsChecked == true && open.Text != openAgain.Text)
-            {
-                return "The two open passwords aren't the same.";
-            }
-
-            if (limit.IsChecked == true && string.IsNullOrEmpty(perms.Text))
-            {
-                return "Type a permissions password, so only you can lift the limits.";
-            }
-
-            if (limit.IsChecked == true && perms.Text != permsAgain.Text)
-            {
-                return "The two permissions passwords aren't the same.";
-            }
-
-            if (limit.IsChecked == true && needOpen.IsChecked == true && perms.Text == open.Text)
-            {
-                return "Use a permissions password that differs from the open password, or anyone who can open the file can lift the limits.";
-            }
-
-            return null;
-        }
+        string? LimitProblem() =>
+            limit.IsChecked != true ? null
+            : string.IsNullOrEmpty(perms.Text) ? "Type a permissions password, so only you can lift the limits."
+            : perms.Text != permsAgain.Text ? "The two passwords aren't the same."
+            : needOpen.IsChecked == true && perms.Text == open.Text ? "Use a permissions password that differs from the open password, or anyone who can open the file can lift the limits."
+            : null;
 
         void Refresh()
         {
             openPanel.IsEnabled = needOpen.IsChecked == true;
             limitPanel.IsEnabled = limit.IsChecked == true;
-            var p = Problem();
-            problem.Text = p ?? "";
-            problem.IsVisible = p != null;
-            ok.IsEnabled = p == null;
+            var (o, l) = (OpenProblem(), LimitProblem());
+            openProblem.Text = o ?? "";
+            openProblem.IsVisible = o != null;
+            limitProblem.Text = l ?? "";
+            limitProblem.IsVisible = l != null;
+            ok.IsEnabled = o == null && l == null;
             ok.Content = needOpen.IsChecked == true || limit.IsChecked == true
                 ? Words(FluentIcons.Common.Icon.LockClosed, "Protect")
                 : Words(FluentIcons.Common.Icon.LockOpen, now.IsProtected ? "Remove Protection" : "OK");
@@ -127,7 +114,6 @@ public static class ProtectionDialog
         panel.Children.Add(openPanel);
         panel.Children.Add(limit);
         panel.Children.Add(limitPanel);
-        panel.Children.Add(problem);
         panel.Children.Add(new TextBlock
         {
             Text = "Saving protects the file with AES-256. Keep the passwords somewhere safe: nobody, PDFinium included, can open the file without them. PDF readers honour the limits, but anyone who can open the file can read everything in it.",

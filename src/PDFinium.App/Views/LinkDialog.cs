@@ -37,8 +37,8 @@ public static class LinkDialog
             WindowStartupLocation = WindowStartupLocation.CenterOwner, MinWidth = 400,
         };
 
-        var toPage = new RadioButton { Content = "A page in this document", GroupName = "target", IsChecked = current?.Uri == null };
-        var toWeb = new RadioButton { Content = "A web address", GroupName = "target", IsChecked = current?.Uri != null };
+        var toPage = new RadioButton { Content = "A Page in This Document", GroupName = "target", IsChecked = current?.Uri == null };
+        var toWeb = new RadioButton { Content = "A Web Address", GroupName = "target", IsChecked = current?.Uri != null };
         var page = new NumericUpDown
         {
             Minimum = 1, Maximum = Math.Max(1, pageCount), Increment = 1, FormatString = "0", Width = 130, HorizontalAlignment = HorizontalAlignment.Left,
@@ -93,7 +93,7 @@ public static class LinkDialog
             Margin = new Thickness(22, 18, 22, 18), Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "When it's clicked, go to", FontSize = 17, FontWeight = FontWeight.SemiBold },
+                new TextBlock { Text = "Link Goes To", FontSize = 17, FontWeight = FontWeight.SemiBold },
                 toPage,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(28, 0, 0, 0), Children = { new TextBlock { Text = "Page", VerticalAlignment = VerticalAlignment.Center }, page, new TextBlock { Text = $"of {pageCount}", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.75 } } },
                 toWeb,

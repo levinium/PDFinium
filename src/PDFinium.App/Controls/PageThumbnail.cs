@@ -74,6 +74,7 @@ public sealed class PageThumbnail : Control
             _bitmap = Document.Thumbnails.GetValueOrDefault(PageIndex);
             if (_bitmap == null)
             {
+                _bitmap = Document.StaleThumbnails.GetValueOrDefault(PageIndex);
                 _ = RenderAsync(Document, PageIndex, Document.PagesVersion);
             }
         }
@@ -116,7 +117,7 @@ public sealed class PageThumbnail : Control
             return;
         }
 
-        doc.Thumbnails[page] = bitmap;
+        doc.ThumbnailDrawn(page, bitmap);
         if (_for == (doc, page, version))
         {
             _bitmap = bitmap;

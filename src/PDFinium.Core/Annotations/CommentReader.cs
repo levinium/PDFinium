@@ -38,7 +38,7 @@ public static class CommentReader
 
                 // Only pictures PDFinium placed are edited as images; other stamps (Acrobat's
                 // "Approved" and the like) are left as they are and drawn by PDFium.
-                if (kind == CommentKind.Image && Text(source, dict, "Subj") != "Image")
+                if (kind == CommentKind.Image && Text(source, dict, "Subj") is not ("Image" or "Signature"))
                 {
                     continue;
                 }
@@ -215,6 +215,7 @@ public static class CommentReader
         return new Comment
         {
             Image = kind == CommentKind.Image ? ReadImage(source, dict) : null,
+            IsSignature = kind == CommentKind.Image && Text(source, dict, "Subj") == "Signature",
             InkStrokes = kind == CommentKind.Ink ? InkList(source, dict) : [],
             InkFrame = rect,
             Opacity = kind == CommentKind.Ink && source.Get<NumericToken>(dict, "CA") is { } ca ? ca.Double : 1,

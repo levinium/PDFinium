@@ -45,7 +45,7 @@ public sealed partial class CommentThread : ObservableObject
         CommentKind.Line => "Line",
         CommentKind.Arrow => "Arrow",
         CommentKind.Whiteout => "Whiteout",
-        CommentKind.Image => "Picture",
+        CommentKind.Image => Note.IsSignature ? "Signature" : "Picture",
         CommentKind.Ink => "Drawing",
         _ => "",
     };
@@ -453,15 +453,15 @@ public sealed partial class DocumentViewModel
             var box = field.Rect;
             var inset = Math.Min(2, Math.Min(box.Right - box.Left, box.Top - box.Bottom) / 10);
             return PlaceImage(image, field.PageIndex, new PdfRect(box.Left + inset, box.Bottom + inset, box.Right - inset, box.Top - inset),
-                box.Right - box.Left - inset * 2, box.Top - box.Bottom - inset * 2, grow: true);
+                box.Right - box.Left - inset * 2, box.Top - box.Bottom - inset * 2, grow: true, signature: true);
         }
 
         var page = Math.Clamp(CurrentPage - 1, 0, Session.Pages.Count - 1);
-        return PlaceImage(image, page, Session.Pages[page].Geometry.CropBox, 180, 54, grow: true);
+        return PlaceImage(image, page, Session.Pages[page].Geometry.CropBox, 180, 54, grow: true, signature: true);
     }
 
     /// <summary>A picture centred in <paramref name="area"/>, at 96 pixels an inch, fitted within the largest size given.</summary>
-    private Comment PlaceImage(ImageData image, int page, PdfRect area, double maxW, double maxH, bool grow = false)
+    private Comment PlaceImage(ImageData image, int page, PdfRect area, double maxW, double maxH, bool grow = false, bool signature = false)
     {
         var (w, h) = (image.Width * 0.75, image.Height * 0.75);
         var fit = Math.Min(maxW / w, maxH / h);
@@ -471,6 +471,7 @@ public sealed partial class DocumentViewModel
         var picture = new Comment
         {
             Kind = CommentKind.Image,
+            IsSignature = signature,
             Image = image,
             PageIndex = page,
             Rect = new PdfRect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2),

@@ -18,13 +18,13 @@ public static class Labels
 
     public static string KindName(FieldKind kind) => kind switch
     {
-        FieldKind.CheckBox => "Check box",
-        FieldKind.Radio => "Radio button",
+        FieldKind.CheckBox => "Check Box",
+        FieldKind.Radio => "Radio Button",
         FieldKind.Dropdown => "Dropdown",
-        FieldKind.ListBox => "List box",
-        FieldKind.Date => "Date",
-        FieldKind.Signature => "Signature",
-        _ => "Text field",
+        FieldKind.ListBox => "List Box",
+        FieldKind.Date => "Date Field",
+        FieldKind.Signature => "Signature Field",
+        _ => "Text Field",
     };
 
     public static IValueConverter Kind { get; } = new FuncValueConverter<FieldKind, string>(KindName);

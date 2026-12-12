@@ -36,6 +36,7 @@ public partial class MainWindow : Window, IShell
             if (Model is { } model)
             {
                 model.FormsTabShowing = RibbonTabs.SelectedIndex == 2;
+                model.RibbonTab = RibbonTabs.SelectedIndex;
             }
 
             if (Model?.Current is { } doc && RibbonTabs.SelectedIndex is 2 or 3)

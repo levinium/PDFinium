@@ -835,10 +835,10 @@
           <StackPanel Orientation="Horizontal" Spacing="8"><ic:FluentIcon Icon="FolderOpen" FontSize="18" /><TextBlock Text="Open a PDF" FontSize="14" /></StackPanel>
         </Button>
         <Button Padding="18,8" Command="{Binding ImportWordCommand}" IsEnabled="{Binding !IsBusy}">
-          <StackPanel Orientation="Horizontal" Spacing="8"><ic:FluentIcon Icon="ArrowImport" FontSize="18" /><TextBlock Text="From a Word form" FontSize="14" /></StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8"><ic:FluentIcon Icon="ArrowImport" FontSize="18" /><TextBlock Text="From a Word Form" FontSize="14" /></StackPanel>
         </Button>
         <Button Padding="18,8" Command="{Binding NewCommand}">
-          <StackPanel Orientation="Horizontal" Spacing="8"><ic:FluentIcon Icon="DocumentAdd" FontSize="18" /><TextBlock Text="New blank page" FontSize="14" /></StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8"><ic:FluentIcon Icon="DocumentAdd" FontSize="18" /><TextBlock Text="New Blank Page" FontSize="14" /></StackPanel>
         </Button>
         </StackPanel>
         <StackPanel IsVisible="{Binding Recent.Count, Converter={x:Static v:Labels.Positive}}" Spacing="2" Margin="0,10,0,0">
