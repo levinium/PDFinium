@@ -4492,26 +4492,40 @@ public sealed class PageCanvas : Control
             DisplayDate = picked ?? DateTime.Today,
             IsTodayHighlighted = true,
         };
-        var updating = false;
-        calendar.SelectedDatesChanged += (_, _) =>
+        // A day clicked, or Enter on the highlighted one, fills the field and closes the calendar,
+        // even when it is the day already picked (the calendar reports only changes). The arrow
+        // keys and Today only move the highlight.
+        void Commit(DateTime day)
         {
-            if (updating || _editor != box || calendar.SelectedDate is not { } day)
+            if (_editor == box)
             {
-                return;
+                box.Text = AcrobatDate.Format(day, f.DateFormat);
+                CloseEditor(commit: true);
+                Focus();
             }
+        }
 
-            box.Text = AcrobatDate.Format(day, f.DateFormat);
-            CloseEditor(commit: true);
-            Focus();
-        };
+        calendar.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if (e.InitialPressMouseButton == MouseButton.Left && (e.Source as Visual)?.FindAncestorOfType<CalendarDayButton>(includeSelf: true) is { DataContext: DateTime day })
+            {
+                Commit(day);
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        calendar.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter && calendar.SelectedDate is { } day)
+            {
+                Commit(day);
+                e.Handled = true;
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel | Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         box.TextChanged += (_, _) =>
         {
             if (AcrobatDate.Parse(box.Text ?? "", f.DateFormat) is { } typed)
             {
-                updating = true;
                 calendar.SelectedDate = typed;
                 calendar.DisplayDate = typed;
-                updating = false;
             }
         };
         // Above the days: the month and year as a list and a box, so a date years away is a few
@@ -4596,8 +4610,20 @@ public sealed class PageCanvas : Control
                 Children = { new FluentIcons.Avalonia.FluentIcon { Icon = FluentIcons.Common.Icon.CalendarToday }, new TextBlock { Text = "Today" } },
             },
         };
-        // Today shows this month (today is highlighted in it); picking a day is what fills the field.
-        today.Click += (_, _) => calendar.DisplayDate = DateTime.Today;
+        // Today: from another month, shows this one with today picked out, to choose a day near
+        // it; on this month already, fills in today.
+        today.Click += (_, _) =>
+        {
+            var now = DateTime.Today;
+            if (calendar.DisplayDate.Year == now.Year && calendar.DisplayDate.Month == now.Month)
+            {
+                Commit(now);
+                return;
+            }
+
+            calendar.SelectedDate = now;
+            calendar.DisplayDate = now;
+        };
         _datePickerCalendar = calendar;
         _datePickerMonth = (month, monthList, monthFlyout);
         _datePickerYear = year;

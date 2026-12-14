@@ -38,7 +38,8 @@ public interface IShell
 
     void OpenUrl(string url);
 
-    Task<string?> PickSavePathAsync(string suggestedName);
+    /// <summary>Asks where to save; <paramref name="inDocuments"/> starts in the Documents folder rather than the last one used.</summary>
+    Task<string?> PickSavePathAsync(string suggestedName, bool inDocuments = false);
 
     Task<string?> PickWordSavePathAsync(string suggestedName);
 
@@ -1527,9 +1528,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         var path = doc.Session.Path;
-        if (saveAs || path == null)
+        // A file that can't be saved where it is (an email attachment Outlook opened from its
+        // temporary folder, a read-only file) goes to Save As instead, starting in Documents.
+        var elsewhere = !saveAs && path != null && SaveInPlaceBlocked(path);
+        if (saveAs || path == null || elsewhere)
         {
-            path = await _shell.PickSavePathAsync(doc.Session.DisplayName);
+            path = await _shell.PickSavePathAsync(doc.Session.DisplayName, inDocuments: elsewhere);
             if (path == null)
             {
                 return false;
@@ -1550,12 +1554,67 @@ public sealed partial class MainViewModel : ObservableObject
         {
             await _shell.ShowMessageAsync("Can't save", e.Message);
         }
+        catch (UnauthorizedAccessException) when (!saveAs && !elsewhere)
+        {
+            // Not allowed to write it where it is: save a copy somewhere else, without an error.
+            if (await _shell.PickSavePathAsync(doc.Session.DisplayName, inDocuments: true) is { } other)
+            {
+                return await SaveAsAsync(doc, other);
+            }
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             await _shell.ShowMessageAsync("Can't save", $"The file couldn't be written. If it is open in another program, close it there and try again.\n\n{e.Message}");
         }
 
         return false;
+    }
+
+    /// <summary>Saves to a path already chosen, as Save As does.</summary>
+    private async Task<bool> SaveAsAsync(DocumentViewModel doc, string path)
+    {
+        try
+        {
+            await doc.Session.SaveAsync(path);
+            doc.KeepProposals();
+            RecoveryStore.Delete(doc.RecoveryId);
+            Remember(path);
+            Status = "Saved " + Path.GetFileName(path);
+            OnPropertyChanged(nameof(WindowTitle));
+            return true;
+        }
+        catch (InvalidOperationException e)
+        {
+            await _shell.ShowMessageAsync("Can't save", e.Message);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await _shell.ShowMessageAsync("Can't save", $"The file couldn't be written. If it is open in another program, close it there and try again.\n\n{e.Message}");
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a file can't usefully be saved where it is: marked read-only (as Outlook marks an
+    /// attachment it opens), or in Outlook's temporary attachment folder (INetCache\Content.Outlook),
+    /// which is emptied later.
+    /// </summary>
+    internal static bool SaveInPlaceBlocked(string path)
+    {
+        try
+        {
+            if (File.Exists(path) && File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly))
+            {
+                return true;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+
+        return Path.GetFullPath(path).Contains($"{Path.DirectorySeparatorChar}Content.Outlook{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase);
     }
 
     // ---- Close ---------------------------------------------------------------------------

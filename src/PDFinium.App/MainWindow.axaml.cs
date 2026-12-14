@@ -412,11 +412,12 @@ public partial class MainWindow : Window, IShell
 
     public void OpenUrl(string url) => _ = Launcher.LaunchUriAsync(new Uri(url));
 
-    public async Task<string?> PickSavePathAsync(string suggestedName)
+    public async Task<string?> PickSavePathAsync(string suggestedName, bool inDocuments = false)
     {
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Save PDF",
+            SuggestedStartLocation = inDocuments ? await StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Documents) : null,
             SuggestedFileName = suggestedName,
             DefaultExtension = "pdf",
             FileTypeChoices = [PdfType],

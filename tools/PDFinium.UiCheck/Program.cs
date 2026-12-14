@@ -383,6 +383,19 @@ Check(radios[1].IsOn && !radios[0].IsOn, "clicking a radio selects only it");
 Shot("04-filled");
 
 // A date field opens with a calendar under it; picking a day writes it in the field's format.
+// Days are clicked as someone would, on the calendar's own day buttons.
+void ClickDay(DateTime day)
+{
+    var button = canvas.DatePickerForCheck?.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.CalendarDayButton>()
+        .FirstOrDefault(b => b.IsEffectivelyVisible && b.DataContext is DateTime d && d.Date == day.Date);
+    if (button?.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window) is { } at)
+    {
+        Pump(700); // Not a double-click with the click before.
+        Click(at);
+        Pump(300);
+    }
+}
+
 Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
 Pump(400);
 var datePicker = canvas.DatePickerForCheck;
@@ -390,8 +403,9 @@ Check(datePicker is { IsEffectivelyVisible: true }, "filling a date field shows 
 Shot("04a2-date-picker");
 if (datePicker != null)
 {
-    datePicker.SelectedDate = new DateTime(2026, 3, 5);
-    Pump(300);
+    datePicker.DisplayDate = new DateTime(2026, 3, 1);
+    Pump(200);
+    ClickDay(new DateTime(2026, 3, 5));
 }
 
 Check(date.Value == "03/05/2026" && canvas.DatePickerForCheck == null, $"picking a day fills the date in the field's format and closes the calendar ({date.Value})");
@@ -401,6 +415,11 @@ Check(canvas.DatePickerForCheck is { SelectedDate: { Month: 3, Day: 5 } }, "the 
 window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
 Pump();
 Check(canvas.DatePickerForCheck == null && date.Value == "03/05/2026", "Escape closes the calendar and keeps the date");
+Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
+Pump(400);
+ClickDay(new DateTime(2026, 3, 5));
+Check(canvas.DatePickerForCheck == null && date.Value == "03/05/2026", "clicking the day already picked closes the calendar too");
+Pump(700);
 
 // The year box jumps the calendar years at a time; Today fills in today's date.
 Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
@@ -447,14 +466,19 @@ Pump(300);
 Shot("04a4-date-picker-dark");
 Application.Current.RequestedThemeVariant = themeBefore;
 Pump(300);
+string Us(DateTime d) => d.ToString("MM'/'dd'/'yyyy", System.Globalization.CultureInfo.InvariantCulture);
 todayButton?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 Pump(300);
-Check(canvas.DatePickerForCheck is { DisplayDate: var shown } && shown.Year == DateTime.Today.Year && shown.Month == DateTime.Today.Month && date.Value == "03/05/2026",
-    $"Today shows this month and leaves the calendar open, the field as it was ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM}, {date.Value})");
-canvas.DatePickerForCheck!.SelectedDate = DateTime.Today.AddDays(1);
+Check(canvas.DatePickerForCheck is { DisplayDate: var shown, SelectedDate: var chosen } && shown.Year == DateTime.Today.Year && shown.Month == DateTime.Today.Month
+      && chosen == DateTime.Today && date.Value == "03/05/2026",
+    $"from another month, Today shows this one with today picked out, the field as it was ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM}, {date.Value})");
+ClickDay(DateTime.Today.AddDays(1));
+Check(date.Value == Us(DateTime.Today.AddDays(1)) && canvas.DatePickerForCheck == null, $"then picking a day near today fills it in and closes the calendar ({date.Value})");
+Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
+Pump(400);
+canvas.DatePickerControlsForCheck.Today?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 Pump(300);
-Check(date.Value == DateTime.Today.AddDays(1).ToString("MM'/'dd'/'yyyy", System.Globalization.CultureInfo.InvariantCulture) && canvas.DatePickerForCheck == null,
-    $"then picking a day near today fills it in and closes the calendar ({date.Value})");
+Check(date.Value == Us(DateTime.Today) && canvas.DatePickerForCheck == null, $"on this month already, Today fills in today and closes the calendar ({date.Value})");
 
 // Save in place, then read the file back as a fresh reader would.
 doc.IsFillMode = false;
@@ -469,6 +493,14 @@ using (var source = PdfSource.Open(File.ReadAllBytes(sample)))
     Check(read.Fields.Count == 7, $"saved file has 7 widgets ({read.Fields.Count})");
     Check(read.Fields.Any(f => f.Name == "full_name" && f.Value == "Ada Lovelace"), "saved value reads back");
 }
+
+// A file that can't be saved where it is goes to Save As: read-only (as Outlook opens an
+// attachment), or in Outlook's temporary attachment folder. An ordinary file saves in place.
+File.SetAttributes(sample, File.GetAttributes(sample) | FileAttributes.ReadOnly);
+var blockedReadOnly = MainViewModel.SaveInPlaceBlocked(sample);
+File.SetAttributes(sample, File.GetAttributes(sample) & ~FileAttributes.ReadOnly);
+Check(blockedReadOnly && MainViewModel.SaveInPlaceBlocked(Path.Combine(work, "INetCache", "Content.Outlook", "AB12CD34", "Invoice.pdf")) && !MainViewModel.SaveInPlaceBlocked(sample),
+    "Save goes to Save As for a read-only file or an Outlook attachment, and saves an ordinary file in place");
 
 // Off the Forms tab a form fills as it is, without Preview & Fill: Select and Hand type into
 // fields and tick boxes; every other tool works on the page, even over a field.
