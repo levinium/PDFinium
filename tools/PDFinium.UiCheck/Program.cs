@@ -405,8 +405,11 @@ Check(canvas.DatePickerForCheck == null && date.Value == "03/05/2026", "Escape c
 // The year box jumps the calendar years at a time; Today fills in today's date.
 Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
 Pump(400);
-var (yearBox, todayButton) = canvas.DatePickerControlsForCheck;
-Check(yearBox is { IsEffectivelyVisible: true, Value: 2026 } && todayButton is { IsEffectivelyVisible: true }, $"the calendar has a year box and a Today button ({yearBox?.Value})");
+var (monthList, yearBox, todayButton) = canvas.DatePickerControlsForCheck;
+Check(monthList is { IsEffectivelyVisible: true, SelectedIndex: 2 } && yearBox is { IsEffectivelyVisible: true, Value: 2026 } && todayButton is { IsEffectivelyVisible: true },
+    $"the calendar has a month list, a year box and a Today button ({monthList?.SelectedIndex}, {yearBox?.Value})");
+Check(canvas.DatePickerForCheck?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "PART_HeaderButton") is not { IsEffectivelyVisible: true },
+    "the calendar's own title is hidden, so the month and year show once");
 if (yearBox != null)
 {
     yearBox.Value = 1990;
@@ -414,7 +417,20 @@ if (yearBox != null)
 }
 
 Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1990, Month: 3 } }, $"changing the year moves the calendar to that year ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");
+if (monthList != null)
+{
+    monthList.SelectedIndex = 10;
+    Pump(200);
+}
+
+Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1990, Month: 11 } }, $"picking a month moves the calendar to it ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");
 Shot("04a3-date-picker-year");
+var themeBefore = Application.Current!.RequestedThemeVariant;
+Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+Pump(300);
+Shot("04a4-date-picker-dark");
+Application.Current.RequestedThemeVariant = themeBefore;
+Pump(300);
 todayButton?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 Pump(300);
 Check(date.Value == DateTime.Today.ToString("MM'/'dd'/'yyyy", System.Globalization.CultureInfo.InvariantCulture) && canvas.DatePickerForCheck == null,

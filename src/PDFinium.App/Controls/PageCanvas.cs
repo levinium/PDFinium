@@ -4421,13 +4421,40 @@ public sealed class PageCanvas : Control
     private Avalonia.Controls.Primitives.Popup? _datePopup;
 
     /// <summary>For the UI check: the calendar open under a date field being filled.</summary>
-    internal Avalonia.Controls.Calendar? DatePickerForCheck => ((_datePopup?.Child as Border)?.Child as StackPanel)?.Children[0] as Avalonia.Controls.Calendar;
+    internal Avalonia.Controls.Calendar? DatePickerForCheck => _datePopup == null ? null : _datePickerCalendar;
 
+    private Avalonia.Controls.Calendar? _datePickerCalendar;
+    private ComboBox? _datePickerMonth;
     private NumericUpDown? _datePickerYear;
     private Button? _datePickerToday;
 
-    /// <summary>For the UI check: the calendar's year box and Today button.</summary>
-    internal (NumericUpDown? Year, Button? Today) DatePickerControlsForCheck => _datePopup == null ? (null, null) : (_datePickerYear, _datePickerToday);
+    /// <summary>For the UI check: the calendar's month list, year box and Today button.</summary>
+    internal (ComboBox? Month, NumericUpDown? Year, Button? Today) DatePickerControlsForCheck =>
+        _datePopup == null ? (null, null, null) : (_datePickerMonth, _datePickerYear, _datePickerToday);
+
+    /// <summary>
+    /// Hides a calendar's own title row (month and year, its arrows) once its template is built:
+    /// the picker shows its own. If the template isn't as expected, the title just stays.
+    /// </summary>
+    private static void HideCalendarTitle(Avalonia.Controls.Calendar calendar)
+    {
+        void Hide(object? sender, EventArgs e)
+        {
+            if (calendar.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "PART_HeaderButton") is not { Parent: Grid title })
+            {
+                return;
+            }
+
+            calendar.LayoutUpdated -= Hide;
+            title.IsVisible = false;
+            if (title.Parent is Grid { RowDefinitions.Count: > 1 } body && Grid.GetRow(title) == 0)
+            {
+                body.RowDefinitions[0].Height = GridLength.Auto;
+            }
+        }
+
+        calendar.LayoutUpdated += Hide;
+    }
 
     private bool InDatePicker(Visual? v) => v != null && _datePopup?.Child is Visual picker && (picker == v || picker.IsVisualAncestorOf(v));
 
@@ -4479,7 +4506,11 @@ public sealed class PageCanvas : Control
                 updating = false;
             }
         };
-        // Under the calendar: a year to type or step through, for dates years away, and Today.
+        // Above the days: the month and year as a list and a box, so a date years away is a few
+        // keys, with the arrows for a month at a time and Today. They replace the calendar's own
+        // title, which changed the year only by clicking through to its year and decade views.
+        var months = CultureInfo.CurrentCulture.DateTimeFormat.MonthNames.Take(12).ToList();
+        var month = new ComboBox { ItemsSource = months, SelectedIndex = calendar.DisplayDate.Month - 1, Width = 118, MinHeight = 0 };
         var year = new NumericUpDown
         {
             Value = calendar.DisplayDate.Year,
@@ -4487,23 +4518,43 @@ public sealed class PageCanvas : Control
             Maximum = 9999,
             Increment = 1,
             FormatString = "0",
-            Width = 120,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Width = 136,
+            MinHeight = 0,
         };
-        var showingYear = false;
+        var showing = false;
+        void Show(DateTime first)
+        {
+            if (!showing && first.Date != new DateTime(calendar.DisplayDate.Year, calendar.DisplayDate.Month, 1))
+            {
+                calendar.DisplayDate = first;
+            }
+        }
+
+        month.SelectionChanged += (_, _) =>
+        {
+            if (month.SelectedIndex >= 0)
+            {
+                Show(new DateTime(calendar.DisplayDate.Year, month.SelectedIndex + 1, 1));
+            }
+        };
         year.ValueChanged += (_, _) =>
         {
-            if (!showingYear && year.Value is { } y && (int)y != calendar.DisplayDate.Year)
+            if (year.Value is { } y)
             {
-                calendar.DisplayDate = new DateTime((int)y, calendar.DisplayDate.Month, 1);
+                Show(new DateTime((int)y, calendar.DisplayDate.Month, 1));
             }
         };
         calendar.DisplayDateChanged += (_, _) =>
         {
-            showingYear = true;
+            showing = true;
+            month.SelectedIndex = calendar.DisplayDate.Month - 1;
             year.Value = calendar.DisplayDate.Year;
-            showingYear = false;
+            showing = false;
         };
+
+        Button Step(FluentIcons.Common.Icon icon, int months) =>
+            new Button { Content = new FluentIcons.Avalonia.FluentIcon { Icon = icon }, Padding = new Thickness(6), Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => calendar.DisplayDate = calendar.DisplayDate.AddMonths(months)) };
+
         var today = new Button
         {
             Content = new StackPanel
@@ -4511,30 +4562,35 @@ public sealed class PageCanvas : Control
                 Classes = { "iconText" },
                 Children = { new FluentIcons.Avalonia.FluentIcon { Icon = FluentIcons.Common.Icon.CalendarToday }, new TextBlock { Text = "Today" } },
             },
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
         };
         today.Click += (_, _) => calendar.SelectedDate = DateTime.Today;
+        _datePickerCalendar = calendar;
+        _datePickerMonth = month;
         _datePickerYear = year;
         _datePickerToday = today;
-        var footer = new DockPanel { Margin = new Thickness(8, 4, 8, 8) };
-        DockPanel.SetDock(today, Avalonia.Controls.Dock.Right);
-        footer.Children.Add(today);
-        footer.Children.Add(new StackPanel
+        var header = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 6,
-            Children = { new TextBlock { Text = "Year", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, year },
-        });
+            Spacing = 4,
+            Margin = new Thickness(8, 8, 8, 4),
+            Children = { Step(FluentIcons.Common.Icon.ChevronLeft, -1), month, year, Step(FluentIcons.Common.Icon.ChevronRight, 1), today },
+        };
+        HideCalendarTitle(calendar);
+        var frame = new Border
+        {
+            Child = new StackPanel { Children = { header, calendar } },
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+        };
+        // The theme's flyout colours, so it reads in dark mode as in light.
+        frame.Bind(Border.BackgroundProperty, frame.GetResourceObservable("FlyoutPresenterBackground"));
+        frame.Bind(Border.BorderBrushProperty, frame.GetResourceObservable("FlyoutBorderThemeBrush"));
+        calendar.Background = Brushes.Transparent;
+        calendar.BorderThickness = new Thickness(0);
+        calendar.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
         var popup = new Avalonia.Controls.Primitives.Popup
         {
-            Child = new Border
-            {
-                Child = new StackPanel { Children = { calendar, footer } },
-                Background = Brushes.White,
-                BorderBrush = Brushes.Gray,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(4),
-            },
+            Child = frame,
             PlacementTarget = box,
             Placement = PlacementMode.BottomEdgeAlignedLeft,
             VerticalOffset = 2,
