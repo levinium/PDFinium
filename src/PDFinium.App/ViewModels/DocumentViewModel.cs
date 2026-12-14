@@ -946,6 +946,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
                 f.Value = f.Kind is FieldKind.CheckBox or FieldKind.Radio
                     ? (f.DefaultValue == f.ExportValue ? f.ExportValue : "")
                     : f.DefaultValue;
+                f.SignatureImage = null;
             }
         }
     }

@@ -2303,6 +2303,15 @@ public sealed class PageCanvas : Control
             context.DrawRectangle(fill, pen, r);
         }
 
+        if (f.SignatureImage != null)
+        {
+            // Signed: the signature shows, faded, so it's clear it goes where the field goes.
+            using (context.PushOpacity(0.45))
+            {
+                DrawSignature(context, f, r);
+            }
+        }
+
         var label = f.Kind == FieldKind.Radio ? f.ExportValue : f.Name;
         if (r.Width > 36 && r.Height > 9 && f.Kind != FieldKind.Radio)
         {
@@ -2583,6 +2592,22 @@ public sealed class PageCanvas : Control
         return null;
     }
 
+    /// <summary>A signed signature field's signature, in its field as its appearance draws it; false when not signed.</summary>
+    private bool DrawSignature(DrawingContext context, FormField f, Rect r)
+    {
+        if (f.SignatureImage is not { } signature || BitmapOf(signature) is not { } bitmap)
+        {
+            return false;
+        }
+
+        var s = Scale;
+        var (w, h) = Pages[f.PageIndex].Geometry.Rotate is 90 or 270 ? (f.Rect.Top - f.Rect.Bottom, f.Rect.Right - f.Rect.Left) : (f.Rect.Right - f.Rect.Left, f.Rect.Top - f.Rect.Bottom);
+        var (_, _, dw, dh) = AppearanceBuilder.SignatureBox(signature, w, h);
+        var (vw, vh) = (dw * s, dh * s);
+        context.DrawImage(bitmap, new Rect(bitmap.Size), new Rect(r.Center.X - vw / 2, r.Center.Y - vh / 2, vw, vh));
+        return true;
+    }
+
     /// <summary>
     /// How the field looks to someone filling it in (matching its appearance stream). With
     /// <paramref name="highlight"/>, fillable areas are tinted so empty ones are easy to find.
@@ -2645,6 +2670,11 @@ public sealed class PageCanvas : Control
         var value = f.Value;
         if (f.Kind == FieldKind.Signature)
         {
+            if (DrawSignature(context, f, r))
+            {
+                return;
+            }
+
             value = "Sign here";
         }
 

@@ -2017,6 +2017,7 @@ Pump(600);
 Check(window.OwnedWindows.Count == ownedBefore + 1, $"clicking a signature field off the Forms tab asks for a signature ({ownedBefore} -> {window.OwnedWindows.Count}, tab {ribbon.SelectedIndex}, fill {doc.FieldsFill})");
 window.OwnedWindows.LastOrDefault()?.Close();
 Pump(400);
+var commentsBeforeField = doc.Session.Comments.Count;
 var fieldSigning = doc.SignField!(signField);
 Pump(600);
 var keptDialog = window.OwnedWindows.LastOrDefault();
@@ -2030,10 +2031,12 @@ if (keptDialog != null)
 
 WaitTask(fieldSigning);
 Pump(400);
-var inField = doc.Session.Comments[^1];
-Check(inField.Rect.Left >= 300 && inField.Rect.Right <= 480 && inField.Rect.Bottom >= 500 && inField.Rect.Top <= 540 && inField.Rect.Right - inField.Rect.Left > 100,
-    $"signing a field fits the signature inside it ({inField.Rect})");
-doc.Session.Comments.Remove(inField);
+Check(signField.SignatureImage != null && doc.Session.Comments.Count == commentsBeforeField,
+    $"signing a field puts the signature in the field, not loose on the page ({doc.Session.Comments.Count - commentsBeforeField} pictures added)");
+Shot("22t-signed-field");
+doc.UndoCommand.Execute(null);
+Pump();
+Check(signField.SignatureImage == null, "undo takes the field's signature away");
 doc.Session.Comments.Remove(placed!);
 doc.Session.Fields.Remove(signField);
 Pump();

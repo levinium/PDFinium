@@ -443,17 +443,20 @@ public sealed partial class DocumentViewModel
     }
 
     /// <summary>
-    /// Puts a signature picture on the page: inside <paramref name="field"/> when signing a
-    /// signature field, otherwise in the middle of the current page at about signing size.
+    /// Signs: into <paramref name="field"/> when signing a signature field (the signature becomes
+    /// part of the field and moves with it), otherwise as a picture in the middle of the current
+    /// page at about signing size, returned.
     /// </summary>
-    public Comment AddSignature(ImageData image, PDFinium.Core.Forms.FormField? field = null)
+    public Comment? AddSignature(ImageData image, PDFinium.Core.Forms.FormField? field = null)
     {
         if (field != null)
         {
-            var box = field.Rect;
-            var inset = Math.Min(2, Math.Min(box.Right - box.Left, box.Top - box.Bottom) / 10);
-            return PlaceImage(image, field.PageIndex, new PdfRect(box.Left + inset, box.Bottom + inset, box.Right - inset, box.Top - inset),
-                box.Right - box.Left - inset * 2, box.Top - box.Bottom - inset * 2, grow: true, signature: true);
+            using (Session.Undo.Group("Sign"))
+            {
+                field.SignatureImage = image;
+            }
+
+            return null;
         }
 
         var page = Math.Clamp(CurrentPage - 1, 0, Session.Pages.Count - 1);

@@ -358,6 +358,11 @@ public static partial class FormReader
                 field.DefaultValue = TextOf(at.Dv);
             }
 
+            if (kind == FieldKind.Signature && source.Get<BooleanToken>(w, FormWriter.SignedKey) is { Data: true })
+            {
+                field.SignatureImage = PDFinium.Core.Annotations.CommentReader.ReadImage(source, w);
+            }
+
             if (kind is FieldKind.Dropdown or FieldKind.ListBox && at.Opt != null)
             {
                 foreach (var o in at.Opt.Data.Select(source.Resolve))

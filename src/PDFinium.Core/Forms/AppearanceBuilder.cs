@@ -4,7 +4,11 @@ using System.Text;
 namespace PDFinium.Core.Forms;
 
 /// <summary>An appearance stream's content plus the font resources it names.</summary>
-public sealed record Appearance(byte[] Content, IReadOnlySet<string> Fonts);
+public sealed record Appearance(byte[] Content, IReadOnlySet<string> Fonts)
+{
+    /// <summary>A picture the content draws as /Im0 (a signed signature field's signature).</summary>
+    public PDFinium.Core.Annotations.ImageData? Image { get; init; }
+}
 
 /// <summary>
 /// Draws field appearances as PDF content streams. Every field PDFinium writes carries these,
@@ -146,7 +150,23 @@ public static class AppearanceBuilder
     {
         var s = new ContentWriter();
         Border(s, field, w, h);
-        return s.Done();
+        if (field.SignatureImage is not { } image)
+        {
+            return s.Done();
+        }
+
+        var (x, y, dw, dh) = SignatureBox(image, w, h);
+        s.Line($"q {N(dw)} 0 0 {N(dh)} {N(x)} {N(y)} cm /Im0 Do Q");
+        return s.Done() with { Image = image };
+    }
+
+    /// <summary>Where a signature sits in a w by h field: as large as fits, kept in proportion, centred.</summary>
+    public static (double X, double Y, double W, double H) SignatureBox(PDFinium.Core.Annotations.ImageData image, double w, double h)
+    {
+        var inset = Math.Min(2, Math.Min(w, h) / 10);
+        var fit = Math.Min((w - inset * 2) / image.Width, (h - inset * 2) / image.Height);
+        var (dw, dh) = (image.Width * fit, image.Height * fit);
+        return ((w - dw) / 2, (h - dh) / 2, dw, dh);
     }
 
     /// <summary>The size text is drawn at: the field's own, or for auto the largest that fits.</summary>

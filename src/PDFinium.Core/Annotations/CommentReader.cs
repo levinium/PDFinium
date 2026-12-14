@@ -271,7 +271,7 @@ public static class CommentReader
         } : null;
 
     /// <summary>The picture in a stamp's appearance: its one image XObject, JPEG or 8-bit RGB (with an optional mask).</summary>
-    private static ImageData? ReadImage(PdfSource source, DictionaryToken dict)
+    internal static ImageData? ReadImage(PdfSource source, DictionaryToken dict)
     {
         var ap = source.Get<DictionaryToken>(dict, "AP");
         if (ap == null || (ap.Data.TryGetValue("N", out var n) ? source.Resolve(n) : null) is not StreamToken form

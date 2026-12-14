@@ -119,6 +119,14 @@ public sealed class FormField : INotifyPropertyChanged
 
     private PdfRect? _groupBox;
 
+    /// <summary>
+    /// A signature field's signature, once someone has signed it: drawn inside the field and saved
+    /// as its appearance, so it moves and sizes with the field. Null: not signed yet.
+    /// </summary>
+    public PDFinium.Core.Annotations.ImageData? SignatureImage { get => _signatureImage; set => Set(ref _signatureImage, value); }
+
+    private PDFinium.Core.Annotations.ImageData? _signatureImage;
+
     /// <summary>True when a check box or radio button is on.</summary>
     public bool IsOn => Kind is FieldKind.CheckBox or FieldKind.Radio && Value == ExportValue && Value.Length > 0;
 
@@ -146,6 +154,7 @@ public sealed class FormField : INotifyPropertyChanged
         _dateFormat = _dateFormat,
         _showBorder = _showBorder,
         _groupBox = _groupBox,
+        _signatureImage = _signatureImage,
         _options = new ObservableCollection<string>(_options),
     };
 

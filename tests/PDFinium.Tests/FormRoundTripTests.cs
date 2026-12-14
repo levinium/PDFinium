@@ -133,6 +133,32 @@ public class FormRoundTripTests
         }
     }
 
+    [Fact]
+    public void A_signed_signature_fields_signature_is_kept_in_the_field()
+    {
+        var rgba = new byte[4 * 2 * 4];
+        for (var i = 0; i < rgba.Length; i += 4)
+        {
+            rgba[i + 3] = (byte)(i % 8 == 0 ? 255 : 0); // Ink and gaps, so it has a mask.
+        }
+
+        var saved = SaveNew(SamplePdf.Create(),
+        [
+            new FormField { Name = "signed", Kind = FieldKind.Signature, Rect = new(100, 100, 280, 140), SignatureImage = new PDFinium.Core.Annotations.ImageData(4, 2, rgba, null) },
+            new FormField { Name = "blank", Kind = FieldKind.Signature, Rect = new(100, 200, 280, 240) },
+        ]);
+        Assert.Contains("/PDFiniumSigned true", Encoding.Latin1.GetString(saved), StringComparison.Ordinal);
+        var (read, source) = Reopen(saved);
+        using (source)
+        {
+            var signed = read.Fields.Single(f => f.Name == "signed").SignatureImage;
+            Assert.NotNull(signed);
+            Assert.Equal((4, 2), (signed.Width, signed.Height));
+            Assert.Equal(rgba, signed.Rgba);
+            Assert.Null(read.Fields.Single(f => f.Name == "blank").SignatureImage);
+        }
+    }
+
     [Theory]
     [InlineData(90)]
     [InlineData(180)]
@@ -240,6 +266,28 @@ public class FormRoundTripTests
         var buffer = new byte[200 * 260 * 4];
         await doc.RenderAsync(1, 200, 260, buffer, 200 * 4, CancellationToken.None);
         Assert.Contains(buffer, b => b != 0xFF); // Something drew.
+    }
+
+    [Fact]
+    public async Task A_signed_fields_signature_prints()
+    {
+        var ink = new byte[4 * 2 * 4];
+        for (var i = 3; i < ink.Length; i += 4)
+        {
+            ink[i] = 255; // Black, opaque.
+        }
+
+        var saved = SaveNew(SamplePdf.Create(),
+            [new FormField { Name = "signed", Kind = FieldKind.Signature, Rect = new(100, 100, 280, 140), SignatureImage = new PDFinium.Core.Annotations.ImageData(4, 2, ink, null) },]);
+
+        // As printing and exporting do: the fields drawn into the page, then the page rendered.
+        using var built = PdfSource.Open(saved);
+        await using var doc = await PdfiumDocument.OpenAsync(Flattener.Flatten(built, forms: true, comments: false).Bytes);
+        var buffer = new byte[612 * 792 * 4];
+        await doc.RenderOutputAsync(0, 612, 792, buffer, 612 * 4, printing: false, TestContext.Current.CancellationToken);
+        byte At(int x, double userY) => buffer[((792 - (int)userY) * 612 + x) * 4];
+        Assert.True(At(190, 120) < 80, $"the signature's middle is dark ({At(190, 120)})");
+        Assert.True(At(190, 300) > 200, "the page away from it is not");
     }
 
     [Fact]

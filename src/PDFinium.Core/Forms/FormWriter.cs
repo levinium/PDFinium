@@ -382,6 +382,9 @@ public static class FormWriter
     /// <summary>A radio button's group box (see <see cref="FormField.GroupBox"/>); other apps ignore it.</summary>
     internal const string GroupBoxKey = "PDFiniumGroupBox";
 
+    /// <summary>Marks a signature field signed in PDFinium, whose appearance holds the signature picture.</summary>
+    internal const string SignedKey = "PDFiniumSigned";
+
     private static void WidgetInto(PdfDict dict, FormField field, Context cx, PdfRef? parent)
     {
         var source = cx.Source;
@@ -438,7 +441,22 @@ public static class FormWriter
             _ => null,
         };
 
-        PdfRef Form(Appearance a) => cx.Writer.Add(FormXObject(a, w, h, matrix, cx.Fonts));
+        PdfRef Form(Appearance a)
+        {
+            var form = FormXObject(a, w, h, matrix, cx.Fonts);
+            if (a.Image is { } image)
+            {
+                var (pixels, mask) = image.ToPdf();
+                if (mask != null)
+                {
+                    pixels.Dict.Set("SMask", cx.Writer.Add(mask));
+                }
+
+                ((PdfDict)form.Dict["Resources"]!).Set("XObject", new PdfDict().Set("Im0", cx.Writer.Add(pixels)));
+            }
+
+            return cx.Writer.Add(form);
+        }
 
         var normal = new PdfDict();
         switch (field.Kind)
@@ -464,6 +482,7 @@ public static class FormWriter
                 break;
             case FieldKind.Signature:
                 dict["AP"] = new PdfDict().Set("N", Form(AppearanceBuilder.Signature(field, w, h)));
+                dict[SignedKey] = field.SignatureImage != null ? new PdfBool(true) : null;
                 break;
         }
 
