@@ -4429,6 +4429,11 @@ public sealed class PageCanvas : Control
     private Button? _datePickerToday;
 
     /// <summary>For the UI check: the calendar's month list, year box and Today button.</summary>
+    private TextBlock? _datePickerMonthName;
+
+    /// <summary>For the UI check: the month name shown, and whether it has the room it needs.</summary>
+    internal (string? Text, bool Fits) DateMonthNameForCheck => _datePickerMonthName is { } t ? (t.Text, t.Bounds.Width + 0.5 >= t.DesiredSize.Width) : (null, false);
+
     internal bool DateMonthListOpenForCheck => _datePickerMonth?.Flyout.IsOpen == true;
 
     internal (Button? Month, ListBox? Months, NumericUpDown? Year, Button? Today) DatePickerControlsForCheck =>
@@ -4517,9 +4522,18 @@ public sealed class PageCanvas : Control
         // name itself opens the list of months.
         var monthList = new ListBox { ItemsSource = months, SelectedIndex = calendar.DisplayDate.Month - 1 };
         var monthFlyout = new Flyout { Content = monthList, Placement = PlacementMode.BottomEdgeAlignedLeft };
+        // Every month name sits in the button unseen, so it is as wide as the longest in this
+        // language and no name is ever cut off.
+        var monthName = new TextBlock { Text = months[calendar.DisplayDate.Month - 1] };
+        var monthSizer = new Grid { Children = { monthName } };
+        foreach (var name in months)
+        {
+            monthSizer.Children.Add(new TextBlock { Text = name, Opacity = 0, IsHitTestVisible = false });
+        }
+
         var month = new Button
         {
-            Content = months[calendar.DisplayDate.Month - 1],
+            Content = monthSizer,
             Flyout = monthFlyout,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
@@ -4530,7 +4544,7 @@ public sealed class PageCanvas : Control
             HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left,
             VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
         };
-        var monthSpinner = new ButtonSpinner { Content = month, Width = 160, MinHeight = 0 };
+        var monthSpinner = new ButtonSpinner { Content = month, MinHeight = 0 };
         monthSpinner.Spin += (_, e) => calendar.DisplayDate = calendar.DisplayDate.AddMonths(e.Direction == SpinDirection.Increase ? 1 : -1);
         var year = new NumericUpDown
         {
@@ -4539,7 +4553,6 @@ public sealed class PageCanvas : Control
             Maximum = 9999,
             Increment = 1,
             FormatString = "0",
-            Width = 160,
             MinHeight = 0,
         };
         var showing = false;
@@ -4570,7 +4583,7 @@ public sealed class PageCanvas : Control
         {
             showing = true;
             monthList.SelectedIndex = calendar.DisplayDate.Month - 1;
-            month.Content = months[calendar.DisplayDate.Month - 1];
+            monthName.Text = months[calendar.DisplayDate.Month - 1];
             year.Value = calendar.DisplayDate.Year;
             showing = false;
         };
@@ -4588,13 +4601,20 @@ public sealed class PageCanvas : Control
         _datePickerMonth = (month, monthList, monthFlyout);
         _datePickerYear = year;
         _datePickerToday = today;
-        var header = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            Spacing = 4,
-            Margin = new Thickness(8, 8, 8, 4),
-            Children = { monthSpinner, year, today },
-        };
+        // Month and year share one width (the month's, as it needs most), so the two match.
+        var header = new Grid { Margin = new Thickness(8, 8, 8, 4) };
+        Grid.SetIsSharedSizeScope(header, true);
+        header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "DateSpinner" });
+        header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "DateSpinner" });
+        header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        monthSpinner.Margin = new Thickness(0, 0, 4, 0);
+        year.Margin = new Thickness(0, 0, 4, 0);
+        Grid.SetColumn(year, 1);
+        Grid.SetColumn(today, 2);
+        header.Children.Add(monthSpinner);
+        header.Children.Add(year);
+        header.Children.Add(today);
+        _datePickerMonthName = monthName;
         HideCalendarTitle(calendar);
         var frame = new Border
         {

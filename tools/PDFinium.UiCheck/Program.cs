@@ -406,7 +406,7 @@ Check(canvas.DatePickerForCheck == null && date.Value == "03/05/2026", "Escape c
 Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
 Pump(400);
 var (monthName, monthList, yearBox, todayButton) = canvas.DatePickerControlsForCheck;
-Check(monthName is { IsEffectivelyVisible: true, Content: "March" } && monthList is { SelectedIndex: 2 } && yearBox is { IsEffectivelyVisible: true, Value: 2026 } && todayButton is { IsEffectivelyVisible: true },
+Check(monthName is { IsEffectivelyVisible: true } && canvas.DateMonthNameForCheck.Text == "March" && monthList is { SelectedIndex: 2 } && yearBox is { IsEffectivelyVisible: true, Value: 2026 } && todayButton is { IsEffectivelyVisible: true },
     $"the calendar has a month list, a year box and a Today button ({monthList?.SelectedIndex}, {yearBox?.Value})");
 Check(canvas.DatePickerForCheck?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "PART_HeaderButton") is not { IsEffectivelyVisible: true },
     "the calendar's own title is hidden, so the month and year show once");
@@ -427,6 +427,9 @@ if (monthName != null && monthList != null)
     monthList.SelectedIndex = 10;
     Pump(400);
     Check(!canvas.DateMonthListOpenForCheck && canvas.DatePickerForCheck != null, $"picking a month closes its list, not the calendar (list {canvas.DateMonthListOpenForCheck}, calendar {canvas.DatePickerForCheck != null})");
+    Check(canvas.DateMonthNameForCheck is { Text: "November", Fits: true }, $"a long month name has room ({canvas.DateMonthNameForCheck})");
+    Check(yearBox != null && Math.Abs(yearBox.Bounds.Width - monthName.FindAncestorOfType<ButtonSpinner>()!.Bounds.Width) < 1,
+        $"the month and year boxes are one width ({monthName.FindAncestorOfType<ButtonSpinner>()!.Bounds.Width:0} vs {yearBox?.Bounds.Width:0})");
 }
 
 Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1990, Month: 11 } }, $"picking a month moves the calendar to it ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");
@@ -434,7 +437,7 @@ var monthArrows = monthName?.FindAncestorOfType<ButtonSpinner>();
 monthArrows?.RaiseEvent(new SpinEventArgs(ButtonSpinner.SpinEvent, SpinDirection.Increase));
 monthArrows?.RaiseEvent(new SpinEventArgs(ButtonSpinner.SpinEvent, SpinDirection.Increase));
 Pump(200);
-Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1991, Month: 1 } } && monthName?.Content as string == "January" && yearBox?.Value == 1991,
+Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1991, Month: 1 } } && canvas.DateMonthNameForCheck.Text == "January" && yearBox?.Value == 1991,
     $"the month's arrows step a month, into the next year ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");
 Shot("04a3-date-picker-year");
 var themeBefore = Application.Current!.RequestedThemeVariant;
