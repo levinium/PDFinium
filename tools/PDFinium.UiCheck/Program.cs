@@ -470,8 +470,8 @@ string Us(DateTime d) => d.ToString("MM'/'dd'/'yyyy", System.Globalization.Cultu
 todayButton?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 Pump(300);
 Check(canvas.DatePickerForCheck is { DisplayDate: var shown, SelectedDate: var chosen } && shown.Year == DateTime.Today.Year && shown.Month == DateTime.Today.Month
-      && chosen == DateTime.Today && date.Value == "03/05/2026",
-    $"from another month, Today shows this one with today picked out, the field as it was ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM}, {date.Value})");
+      && chosen == DateTime.Today && canvas.DateTypedForCheck == Us(DateTime.Today),
+    $"from another month, Today fills in today and shows this month, the calendar still open ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM}, {canvas.DateTypedForCheck})");
 ClickDay(DateTime.Today.AddDays(1));
 Check(date.Value == Us(DateTime.Today.AddDays(1)) && canvas.DatePickerForCheck == null, $"then picking a day near today fills it in and closes the calendar ({date.Value})");
 Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);

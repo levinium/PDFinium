@@ -4434,6 +4434,9 @@ public sealed class PageCanvas : Control
     /// <summary>For the UI check: the month name shown, and whether it has the room it needs.</summary>
     internal (string? Text, bool Fits) DateMonthNameForCheck => _datePickerMonthName is { } t ? (t.Text, t.Bounds.Width + 0.5 >= t.DesiredSize.Width) : (null, false);
 
+    /// <summary>For the UI check: the text in the date field being filled.</summary>
+    internal string? DateTypedForCheck => _datePopup != null && _editor is TextBox typed ? typed.Text : null;
+
     internal bool DateMonthListOpenForCheck => _datePickerMonth?.Flyout.IsOpen == true;
 
     internal (Button? Month, ListBox? Months, NumericUpDown? Year, Button? Today) DatePickerControlsForCheck =>
@@ -4610,8 +4613,8 @@ public sealed class PageCanvas : Control
                 Children = { new FluentIcons.Avalonia.FluentIcon { Icon = FluentIcons.Common.Icon.CalendarToday }, new TextBlock { Text = "Today" } },
             },
         };
-        // Today: from another month, shows this one with today picked out, to choose a day near
-        // it; on this month already, fills in today.
+        // Today fills in today. From another month it also shows this one and stays open, to
+        // choose a day near today instead; on this month already, it closes.
         today.Click += (_, _) =>
         {
             var now = DateTime.Today;
@@ -4621,6 +4624,7 @@ public sealed class PageCanvas : Control
                 return;
             }
 
+            box.Text = AcrobatDate.Format(now, f.DateFormat);
             calendar.SelectedDate = now;
             calendar.DisplayDate = now;
         };
