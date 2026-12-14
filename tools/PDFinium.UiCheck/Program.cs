@@ -405,8 +405,8 @@ Check(canvas.DatePickerForCheck == null && date.Value == "03/05/2026", "Escape c
 // The year box jumps the calendar years at a time; Today fills in today's date.
 Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
 Pump(400);
-var (monthList, yearBox, todayButton) = canvas.DatePickerControlsForCheck;
-Check(monthList is { IsEffectivelyVisible: true, SelectedIndex: 2 } && yearBox is { IsEffectivelyVisible: true, Value: 2026 } && todayButton is { IsEffectivelyVisible: true },
+var (monthName, monthList, yearBox, todayButton) = canvas.DatePickerControlsForCheck;
+Check(monthName is { IsEffectivelyVisible: true, Content: "March" } && monthList is { SelectedIndex: 2 } && yearBox is { IsEffectivelyVisible: true, Value: 2026 } && todayButton is { IsEffectivelyVisible: true },
     $"the calendar has a month list, a year box and a Today button ({monthList?.SelectedIndex}, {yearBox?.Value})");
 Check(canvas.DatePickerForCheck?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "PART_HeaderButton") is not { IsEffectivelyVisible: true },
     "the calendar's own title is hidden, so the month and year show once");
@@ -417,13 +417,25 @@ if (yearBox != null)
 }
 
 Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1990, Month: 3 } }, $"changing the year moves the calendar to that year ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");
-if (monthList != null)
+if (monthName != null && monthList != null)
 {
+    // Clicked, as someone would: its list opens and the calendar stays.
+    Click(monthName.TranslatePoint(new Point(monthName.Bounds.Width / 2, monthName.Bounds.Height / 2), window)!.Value);
+    Pump(400);
+    Check(canvas.DateMonthListOpenForCheck && canvas.DatePickerForCheck != null, $"clicking the month opens its list and keeps the calendar open (list {canvas.DateMonthListOpenForCheck}, calendar {canvas.DatePickerForCheck != null})");
+    Shot("04a5-date-picker-month-list");
     monthList.SelectedIndex = 10;
-    Pump(200);
+    Pump(400);
+    Check(!canvas.DateMonthListOpenForCheck && canvas.DatePickerForCheck != null, $"picking a month closes its list, not the calendar (list {canvas.DateMonthListOpenForCheck}, calendar {canvas.DatePickerForCheck != null})");
 }
 
 Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1990, Month: 11 } }, $"picking a month moves the calendar to it ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");
+var monthArrows = monthName?.FindAncestorOfType<ButtonSpinner>();
+monthArrows?.RaiseEvent(new SpinEventArgs(ButtonSpinner.SpinEvent, SpinDirection.Increase));
+monthArrows?.RaiseEvent(new SpinEventArgs(ButtonSpinner.SpinEvent, SpinDirection.Increase));
+Pump(200);
+Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1991, Month: 1 } } && monthName?.Content as string == "January" && yearBox?.Value == 1991,
+    $"the month's arrows step a month, into the next year ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");
 Shot("04a3-date-picker-year");
 var themeBefore = Application.Current!.RequestedThemeVariant;
 Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;

@@ -4424,13 +4424,15 @@ public sealed class PageCanvas : Control
     internal Avalonia.Controls.Calendar? DatePickerForCheck => _datePopup == null ? null : _datePickerCalendar;
 
     private Avalonia.Controls.Calendar? _datePickerCalendar;
-    private ComboBox? _datePickerMonth;
+    private (Button Name, ListBox List, Flyout Flyout)? _datePickerMonth;
     private NumericUpDown? _datePickerYear;
     private Button? _datePickerToday;
 
     /// <summary>For the UI check: the calendar's month list, year box and Today button.</summary>
-    internal (ComboBox? Month, NumericUpDown? Year, Button? Today) DatePickerControlsForCheck =>
-        _datePopup == null ? (null, null, null) : (_datePickerMonth, _datePickerYear, _datePickerToday);
+    internal bool DateMonthListOpenForCheck => _datePickerMonth?.Flyout.IsOpen == true;
+
+    internal (Button? Month, ListBox? Months, NumericUpDown? Year, Button? Today) DatePickerControlsForCheck =>
+        _datePopup == null ? (null, null, null, null) : (_datePickerMonth?.Name, _datePickerMonth?.List, _datePickerYear, _datePickerToday);
 
     /// <summary>
     /// Hides a calendar's own title row (month and year, its arrows) once its template is built:
@@ -4465,7 +4467,8 @@ public sealed class PageCanvas : Control
     private void CloseIfFocusLeft(TextBox box) => Dispatcher.UIThread.Post(() =>
     {
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
-        if (_editor == box && focused != box && !InDatePicker(focused))
+        // The month list is a popup of its own: open, focus is in it, not gone.
+        if (_editor == box && focused != box && !InDatePicker(focused) && _datePickerMonth?.Flyout.IsOpen != true)
         {
             CloseEditor(commit: true);
         }
@@ -4510,7 +4513,25 @@ public sealed class PageCanvas : Control
         // keys, with the arrows for a month at a time and Today. They replace the calendar's own
         // title, which changed the year only by clicking through to its year and decade views.
         var months = CultureInfo.CurrentCulture.DateTimeFormat.MonthNames.Take(12).ToList();
-        var month = new ComboBox { ItemsSource = months, SelectedIndex = calendar.DisplayDate.Month - 1, Width = 118, MinHeight = 0 };
+        // The month as the year is, in a spinner whose arrows step a month (across years); the
+        // name itself opens the list of months.
+        var monthList = new ListBox { ItemsSource = months, SelectedIndex = calendar.DisplayDate.Month - 1 };
+        var monthFlyout = new Flyout { Content = monthList, Placement = PlacementMode.BottomEdgeAlignedLeft };
+        var month = new Button
+        {
+            Content = months[calendar.DisplayDate.Month - 1],
+            Flyout = monthFlyout,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(10, 0),
+            MinHeight = 0,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        };
+        var monthSpinner = new ButtonSpinner { Content = month, Width = 160, MinHeight = 0 };
+        monthSpinner.Spin += (_, e) => calendar.DisplayDate = calendar.DisplayDate.AddMonths(e.Direction == SpinDirection.Increase ? 1 : -1);
         var year = new NumericUpDown
         {
             Value = calendar.DisplayDate.Year,
@@ -4518,7 +4539,7 @@ public sealed class PageCanvas : Control
             Maximum = 9999,
             Increment = 1,
             FormatString = "0",
-            Width = 136,
+            Width = 160,
             MinHeight = 0,
         };
         var showing = false;
@@ -4530,11 +4551,12 @@ public sealed class PageCanvas : Control
             }
         }
 
-        month.SelectionChanged += (_, _) =>
+        monthList.SelectionChanged += (_, _) =>
         {
-            if (month.SelectedIndex >= 0)
+            if (!showing && monthList.SelectedIndex >= 0)
             {
-                Show(new DateTime(calendar.DisplayDate.Year, month.SelectedIndex + 1, 1));
+                Show(new DateTime(calendar.DisplayDate.Year, monthList.SelectedIndex + 1, 1));
+                monthFlyout.Hide();
             }
         };
         year.ValueChanged += (_, _) =>
@@ -4547,13 +4569,11 @@ public sealed class PageCanvas : Control
         calendar.DisplayDateChanged += (_, _) =>
         {
             showing = true;
-            month.SelectedIndex = calendar.DisplayDate.Month - 1;
+            monthList.SelectedIndex = calendar.DisplayDate.Month - 1;
+            month.Content = months[calendar.DisplayDate.Month - 1];
             year.Value = calendar.DisplayDate.Year;
             showing = false;
         };
-
-        Button Step(FluentIcons.Common.Icon icon, int months) =>
-            new Button { Content = new FluentIcons.Avalonia.FluentIcon { Icon = icon }, Padding = new Thickness(6), Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => calendar.DisplayDate = calendar.DisplayDate.AddMonths(months)) };
 
         var today = new Button
         {
@@ -4565,7 +4585,7 @@ public sealed class PageCanvas : Control
         };
         today.Click += (_, _) => calendar.SelectedDate = DateTime.Today;
         _datePickerCalendar = calendar;
-        _datePickerMonth = month;
+        _datePickerMonth = (month, monthList, monthFlyout);
         _datePickerYear = year;
         _datePickerToday = today;
         var header = new StackPanel
@@ -4573,7 +4593,7 @@ public sealed class PageCanvas : Control
             Orientation = Avalonia.Layout.Orientation.Horizontal,
             Spacing = 4,
             Margin = new Thickness(8, 8, 8, 4),
-            Children = { Step(FluentIcons.Common.Icon.ChevronLeft, -1), month, year, Step(FluentIcons.Common.Icon.ChevronRight, 1), today },
+            Children = { monthSpinner, year, today },
         };
         HideCalendarTitle(calendar);
         var frame = new Border
