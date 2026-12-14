@@ -4421,7 +4421,13 @@ public sealed class PageCanvas : Control
     private Avalonia.Controls.Primitives.Popup? _datePopup;
 
     /// <summary>For the UI check: the calendar open under a date field being filled.</summary>
-    internal Avalonia.Controls.Calendar? DatePickerForCheck => (_datePopup?.Child as Border)?.Child as Avalonia.Controls.Calendar;
+    internal Avalonia.Controls.Calendar? DatePickerForCheck => ((_datePopup?.Child as Border)?.Child as StackPanel)?.Children[0] as Avalonia.Controls.Calendar;
+
+    private NumericUpDown? _datePickerYear;
+    private Button? _datePickerToday;
+
+    /// <summary>For the UI check: the calendar's year box and Today button.</summary>
+    internal (NumericUpDown? Year, Button? Today) DatePickerControlsForCheck => _datePopup == null ? (null, null) : (_datePickerYear, _datePickerToday);
 
     private bool InDatePicker(Visual? v) => v != null && _datePopup?.Child is Visual picker && (picker == v || picker.IsVisualAncestorOf(v));
 
@@ -4473,11 +4479,57 @@ public sealed class PageCanvas : Control
                 updating = false;
             }
         };
+        // Under the calendar: a year to type or step through, for dates years away, and Today.
+        var year = new NumericUpDown
+        {
+            Value = calendar.DisplayDate.Year,
+            Minimum = 1,
+            Maximum = 9999,
+            Increment = 1,
+            FormatString = "0",
+            Width = 120,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        };
+        var showingYear = false;
+        year.ValueChanged += (_, _) =>
+        {
+            if (!showingYear && year.Value is { } y && (int)y != calendar.DisplayDate.Year)
+            {
+                calendar.DisplayDate = new DateTime((int)y, calendar.DisplayDate.Month, 1);
+            }
+        };
+        calendar.DisplayDateChanged += (_, _) =>
+        {
+            showingYear = true;
+            year.Value = calendar.DisplayDate.Year;
+            showingYear = false;
+        };
+        var today = new Button
+        {
+            Content = new StackPanel
+            {
+                Classes = { "iconText" },
+                Children = { new FluentIcons.Avalonia.FluentIcon { Icon = FluentIcons.Common.Icon.CalendarToday }, new TextBlock { Text = "Today" } },
+            },
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+        };
+        today.Click += (_, _) => calendar.SelectedDate = DateTime.Today;
+        _datePickerYear = year;
+        _datePickerToday = today;
+        var footer = new DockPanel { Margin = new Thickness(8, 4, 8, 8) };
+        DockPanel.SetDock(today, Avalonia.Controls.Dock.Right);
+        footer.Children.Add(today);
+        footer.Children.Add(new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 6,
+            Children = { new TextBlock { Text = "Year", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, year },
+        });
         var popup = new Avalonia.Controls.Primitives.Popup
         {
             Child = new Border
             {
-                Child = calendar,
+                Child = new StackPanel { Children = { calendar, footer } },
                 Background = Brushes.White,
                 BorderBrush = Brushes.Gray,
                 BorderThickness = new Thickness(1),

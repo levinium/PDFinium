@@ -402,6 +402,24 @@ window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
 Pump();
 Check(canvas.DatePickerForCheck == null && date.Value == "03/05/2026", "Escape closes the calendar and keeps the date");
 
+// The year box jumps the calendar years at a time; Today fills in today's date.
+Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
+Pump(400);
+var (yearBox, todayButton) = canvas.DatePickerControlsForCheck;
+Check(yearBox is { IsEffectivelyVisible: true, Value: 2026 } && todayButton is { IsEffectivelyVisible: true }, $"the calendar has a year box and a Today button ({yearBox?.Value})");
+if (yearBox != null)
+{
+    yearBox.Value = 1990;
+    Pump(200);
+}
+
+Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1990, Month: 3 } }, $"changing the year moves the calendar to that year ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");
+Shot("04a3-date-picker-year");
+todayButton?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+Pump(300);
+Check(date.Value == DateTime.Today.ToString("MM'/'dd'/'yyyy", System.Globalization.CultureInfo.InvariantCulture) && canvas.DatePickerForCheck == null,
+    $"Today fills in today's date and closes the calendar ({date.Value})");
+
 // Save in place, then read the file back as a fresh reader would.
 doc.IsFillMode = false;
 var saved = Wait(model.SaveAsync(doc, saveAs: false));
