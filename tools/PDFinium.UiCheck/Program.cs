@@ -502,6 +502,42 @@ File.SetAttributes(sample, File.GetAttributes(sample) & ~FileAttributes.ReadOnly
 Check(blockedReadOnly && MainViewModel.SaveInPlaceBlocked(Path.Combine(work, "INetCache", "Content.Outlook", "AB12CD34", "Invoice.pdf")) && !MainViewModel.SaveInPlaceBlocked(sample),
     "Save goes to Save As for a read-only file or an Outlook attachment, and saves an ordinary file in place");
 
+// End to end, with a stand-in for the dialogs: Save on a read-only copy (as Outlook opens an
+// attachment) asks where to save, starting in Documents, saves there and shows no error; the
+// read-only original is left as it was.
+var attachment = Path.Combine(work, "Attachment.pdf");
+var savedElsewhere = Path.Combine(work, "Saved elsewhere.pdf");
+File.Copy(sample, attachment, overwrite: true);
+File.SetAttributes(attachment, FileAttributes.ReadOnly);
+var attachmentBytes = File.ReadAllBytes(attachment);
+var (stubShell, stub) = PDFinium.UiCheck.ShellStub.Create(savedElsewhere);
+var stubModel = new MainViewModel(stubShell, new AppSettings());
+WaitTask(stubModel.OpenPathAsync(attachment));
+var attachmentDoc = stubModel.Current!;
+attachmentDoc.Session.Fields.First(f => f.Name == "full_name").Value = "Grace Hopper";
+var savedAttachment = Wait(stubModel.SaveAsync(attachmentDoc, saveAs: false));
+Check(savedAttachment && stub.SaveAsks is [true] && stub.Messages.Count == 0 && attachmentDoc.Session.Path == savedElsewhere && !attachmentDoc.IsDirty
+      && File.Exists(savedElsewhere) && File.ReadAllBytes(attachment).AsSpan().SequenceEqual(attachmentBytes),
+    $"Save on a read-only file opens Save As in Documents and saves there, with no error (asked {stub.SaveAsks.Count}, messages {string.Join(" | ", stub.Messages)}, now {Path.GetFileName(attachmentDoc.Session.Path)})");
+using (var source = PdfSource.Open(File.ReadAllBytes(savedElsewhere)))
+{
+    Check(FormReader.Read(source).Fields.Any(f => f.Name == "full_name" && f.Value == "Grace Hopper"), "the copy saved elsewhere has the change");
+}
+
+// Save again: it now saves in place, where it was saved, without asking.
+attachmentDoc.Session.Fields.First(f => f.Name == "full_name").Value = "Grace B. Hopper";
+Check(Wait(stubModel.SaveAsync(attachmentDoc, saveAs: false)) && stub.SaveAsks.Count == 1 && stub.Messages.Count == 0, $"saving again saves the new copy in place (asked {stub.SaveAsks.Count})");
+
+// Cancelling Save As saves nothing and shows no error; the changes stay, unsaved.
+var (cancelShell, cancelStub) = PDFinium.UiCheck.ShellStub.Create(null);
+var cancelModel = new MainViewModel(cancelShell, new AppSettings());
+WaitTask(cancelModel.OpenPathAsync(attachment));
+cancelModel.Current!.Session.Fields.First(f => f.Name == "full_name").Value = "Ada";
+Check(!Wait(cancelModel.SaveAsync(cancelModel.Current!, saveAs: false)) && cancelStub.SaveAsks is [true] && cancelStub.Messages.Count == 0 && cancelModel.Current!.IsDirty
+      && File.ReadAllBytes(attachment).AsSpan().SequenceEqual(attachmentBytes),
+    "cancelling that Save As saves nothing, shows no error and keeps the changes");
+File.SetAttributes(attachment, FileAttributes.Normal);
+
 // Off the Forms tab a form fills as it is, without Preview & Fill: Select and Hand type into
 // fields and tick boxes; every other tool works on the page, even over a field.
 ribbon.SelectedIndex = 1; // Home.
