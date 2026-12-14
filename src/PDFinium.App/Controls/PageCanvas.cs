@@ -4409,9 +4409,108 @@ public sealed class PageCanvas : Control
                 e.Handled = true;
             }
         };
-        box.LostFocus += (_, _) => { if (_editor == box) CloseEditor(commit: true); };
+        box.LostFocus += (_, _) => CloseIfFocusLeft(box);
         ShowEditor(f, box);
         box.SelectAll();
+        if (f.Kind == FieldKind.Date)
+        {
+            OpenDatePicker(f, box);
+        }
+    }
+
+    private Avalonia.Controls.Primitives.Popup? _datePopup;
+
+    /// <summary>For the UI check: the calendar open under a date field being filled.</summary>
+    internal Avalonia.Controls.Calendar? DatePickerForCheck => (_datePopup?.Child as Border)?.Child as Avalonia.Controls.Calendar;
+
+    private bool InDatePicker(Visual? v) => v != null && _datePopup?.Child is Visual picker && (picker == v || picker.IsVisualAncestorOf(v));
+
+    /// <summary>
+    /// Once focus has settled: the box is done if focus left it and its calendar, not when it
+    /// only moved between them.
+    /// </summary>
+    private void CloseIfFocusLeft(TextBox box) => Dispatcher.UIThread.Post(() =>
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        if (_editor == box && focused != box && !InDatePicker(focused))
+        {
+            CloseEditor(commit: true);
+        }
+    }, DispatcherPriority.Input);
+
+    /// <summary>
+    /// A calendar under a date field being filled: picking a day writes it in the field's format.
+    /// Typing still works, and a date typed moves the calendar to it.
+    /// </summary>
+    private void OpenDatePicker(FormField f, TextBox box)
+    {
+        var picked = AcrobatDate.Parse(f.Value, f.DateFormat);
+        var calendar = new Avalonia.Controls.Calendar
+        {
+            SelectedDate = picked,
+            DisplayDate = picked ?? DateTime.Today,
+            IsTodayHighlighted = true,
+        };
+        var updating = false;
+        calendar.SelectedDatesChanged += (_, _) =>
+        {
+            if (updating || _editor != box || calendar.SelectedDate is not { } day)
+            {
+                return;
+            }
+
+            box.Text = AcrobatDate.Format(day, f.DateFormat);
+            CloseEditor(commit: true);
+            Focus();
+        };
+        box.TextChanged += (_, _) =>
+        {
+            if (AcrobatDate.Parse(box.Text ?? "", f.DateFormat) is { } typed)
+            {
+                updating = true;
+                calendar.SelectedDate = typed;
+                calendar.DisplayDate = typed;
+                updating = false;
+            }
+        };
+        var popup = new Avalonia.Controls.Primitives.Popup
+        {
+            Child = new Border
+            {
+                Child = calendar,
+                Background = Brushes.White,
+                BorderBrush = Brushes.Gray,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(4),
+            },
+            PlacementTarget = box,
+            Placement = PlacementMode.BottomEdgeAlignedLeft,
+            VerticalOffset = 2,
+            IsLightDismissEnabled = false,
+        };
+        popup.Child.LostFocus += (_, _) => CloseIfFocusLeft(box);
+        popup.Child.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape)
+            {
+                CloseEditor(commit: false);
+                Focus();
+                e.Handled = true;
+            }
+        };
+        _datePopup = popup;
+        LogicalChildren.Add(popup);
+        popup.Open();
+    }
+
+    private void CloseDatePicker()
+    {
+        if (_datePopup is { } popup)
+        {
+            _datePopup = null;
+            popup.Close();
+            LogicalChildren.Remove(popup);
+        }
     }
 
     private void OpenChoiceEditor(FormField f)
@@ -4487,6 +4586,7 @@ public sealed class PageCanvas : Control
 
         _editor = null;
         _editing = null;
+        CloseDatePicker();
         if (commit && editor is TextBox box && box.Text != field.Value)
         {
             field.Value = box.Text ?? "";

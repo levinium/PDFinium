@@ -382,6 +382,26 @@ Click(PagePoint(247, 283));
 Check(radios[1].IsOn && !radios[0].IsOn, "clicking a radio selects only it");
 Shot("04-filled");
 
+// A date field opens with a calendar under it; picking a day writes it in the field's format.
+Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
+Pump(400);
+var datePicker = canvas.DatePickerForCheck;
+Check(datePicker is { IsEffectivelyVisible: true }, "filling a date field shows a calendar");
+Shot("04a2-date-picker");
+if (datePicker != null)
+{
+    datePicker.SelectedDate = new DateTime(2026, 3, 5);
+    Pump(300);
+}
+
+Check(date.Value == "03/05/2026" && canvas.DatePickerForCheck == null, $"picking a day fills the date in the field's format and closes the calendar ({date.Value})");
+Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(date).Center, window)!.Value);
+Pump(400);
+Check(canvas.DatePickerForCheck is { SelectedDate: { Month: 3, Day: 5 } }, "the calendar opens on the date already in the field");
+window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+Pump();
+Check(canvas.DatePickerForCheck == null && date.Value == "03/05/2026", "Escape closes the calendar and keeps the date");
+
 // Save in place, then read the file back as a fresh reader would.
 doc.IsFillMode = false;
 var saved = Wait(model.SaveAsync(doc, saveAs: false));
