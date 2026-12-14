@@ -93,15 +93,6 @@
     {
       "PackageId": "PDFinium",
       "Version": "0.1.6",
-      "Type": "Full",
-      "FileName": "PDFinium-0.1.6-osx-arm64-full.nupkg",
-      "SHA1": "6CB9E6060A29319D71D09EA1F0B61C25C92AC90B",
-      "SHA256": "90A7CB4C71378C2B211DD77682CDA5295C975054C5BC980DA3C31EA865320F9D",
-      "Size": 85740450
-    },
-    {
-      "PackageId": "PDFinium",
-      "Version": "0.1.6",
       "Type": "Delta",
       "FileName": "PDFinium-0.1.6-osx-arm64-delta.nupkg",
       "SHA1": "5CECCEC3C0C91FB708CAB97FAB8E8EB4C08B3342",
@@ -116,6 +107,33 @@
       "SHA1": "D972D325CCA2D627D62D7D4B5DFF7B1441AD1BFB",
       "SHA256": "465598EC39B98DD72ED65AD01185A6EE1E679BC5B06BA62F369FDFB1491DCDDE",
       "Size": 85739777
+    },
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.7",
+      "Type": "Full",
+      "FileName": "PDFinium-0.1.7-osx-arm64-full.nupkg",
+      "SHA1": "4ED911EA690927BB7CAB6C79010DA28AF87256F2",
+      "SHA256": "B78447FB64757BB3E989001849ACF480E6621D2F13090D686BCE0C9A980FFFF2",
+      "Size": 85744810
+    },
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.7",
+      "Type": "Delta",
+      "FileName": "PDFinium-0.1.7-osx-arm64-delta.nupkg",
+      "SHA1": "F2EA88CDB3F894971382E78CA7661B2880E80C1E",
+      "SHA256": "E9E4B031707048E9FF4E7A7844E27E8726B5BB186A2EF97DCEC5F95E8FAD9058",
+      "Size": 350357
+    },
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.6",
+      "Type": "Full",
+      "FileName": "PDFinium-0.1.6-osx-arm64-full.nupkg",
+      "SHA1": "6CB9E6060A29319D71D09EA1F0B61C25C92AC90B",
+      "SHA256": "90A7CB4C71378C2B211DD77682CDA5295C975054C5BC980DA3C31EA865320F9D",
+      "Size": 85740450
     }
   ]
 }
