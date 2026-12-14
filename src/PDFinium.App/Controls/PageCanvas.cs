@@ -4298,7 +4298,7 @@ public sealed class PageCanvas : Control
 
         if (f.Kind == FieldKind.Signature)
         {
-            if (DataContext is DocumentViewModel { SignField: { } sign })
+            if (Document is { SignField: { } sign })
             {
                 _ = sign(f);
             }

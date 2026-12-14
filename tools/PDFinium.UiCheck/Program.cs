@@ -2004,9 +2004,19 @@ var kept = Directory.GetFiles(Path.Combine(AppPaths.Root, "Signatures"), "*.png"
 Check(kept == 1, $"the signature is kept on this computer ({kept})");
 Shot("22r-signed");
 
-var signField = new PDFinium.Core.Forms.FormField { Name = "signhere", Kind = PDFinium.Core.Forms.FieldKind.Signature, PageIndex = 0, Rect = new PdfRect(300, 100, 480, 140) };
+var signField = new PDFinium.Core.Forms.FormField { Name = "signhere", Kind = PDFinium.Core.Forms.FieldKind.Signature, PageIndex = 0, Rect = new PdfRect(300, 500, 480, 540) };
 doc.Session.Fields.Add(signField);
 Pump();
+// Clicking the field, as someone filling the form would, asks for the signature.
+ribbon.SelectedIndex = 0;
+doc.SetToolCommand.Execute(EditorTool.Select);
+Pump(300);
+var ownedBefore = window.OwnedWindows.Count;
+Click(canvas.TranslatePoint(canvas.FieldViewRectForCheck(signField).Center, window)!.Value);
+Pump(600);
+Check(window.OwnedWindows.Count == ownedBefore + 1, $"clicking a signature field off the Forms tab asks for a signature ({ownedBefore} -> {window.OwnedWindows.Count}, tab {ribbon.SelectedIndex}, fill {doc.FieldsFill})");
+window.OwnedWindows.LastOrDefault()?.Close();
+Pump(400);
 var fieldSigning = doc.SignField!(signField);
 Pump(600);
 var keptDialog = window.OwnedWindows.LastOrDefault();
@@ -2021,7 +2031,7 @@ if (keptDialog != null)
 WaitTask(fieldSigning);
 Pump(400);
 var inField = doc.Session.Comments[^1];
-Check(inField.Rect.Left >= 300 && inField.Rect.Right <= 480 && inField.Rect.Bottom >= 100 && inField.Rect.Top <= 140 && inField.Rect.Right - inField.Rect.Left > 100,
+Check(inField.Rect.Left >= 300 && inField.Rect.Right <= 480 && inField.Rect.Bottom >= 500 && inField.Rect.Top <= 540 && inField.Rect.Right - inField.Rect.Left > 100,
     $"signing a field fits the signature inside it ({inField.Rect})");
 doc.Session.Comments.Remove(inField);
 doc.Session.Comments.Remove(placed!);
