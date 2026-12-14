@@ -23,7 +23,60 @@ public sealed class PageThumbnail : Control
     private Bitmap? _bitmap;
     private (DocumentViewModel?, int, int) _for;
 
-    static PageThumbnail() => AffectsMeasure<PageThumbnail>(DocumentProperty, PageIndexProperty);
+    static PageThumbnail()
+    {
+        AffectsMeasure<PageThumbnail>(DocumentProperty, PageIndexProperty);
+        AffectsRender<PageThumbnail>(DocumentProperty, PageIndexProperty);
+    }
+
+    // Each thumbnail hears for itself that the pages' content changed, and draws again: one the
+    // list was recycling when the window walked the list would otherwise miss it and keep the
+    // old picture.
+    private DocumentViewModel? _heard;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DocumentProperty)
+        {
+            Listen(VisualRoot != null ? Document : null);
+        }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Listen(Document);
+        InvalidateVisual();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        Listen(null);
+    }
+
+    private void Listen(DocumentViewModel? doc)
+    {
+        if (_heard == doc)
+        {
+            return;
+        }
+
+        if (_heard != null)
+        {
+            _heard.ThumbnailsStale -= OnStale;
+        }
+
+        _heard = doc;
+        if (doc != null)
+        {
+            doc.ThumbnailsStale += OnStale;
+        }
+    }
+
+    private void OnStale(object? sender, EventArgs e) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(InvalidateVisual, Avalonia.Threading.DispatcherPriority.Background);
 
     public DocumentViewModel? Document
     {
@@ -113,7 +166,13 @@ public sealed class PageThumbnail : Control
 
         if (doc.PagesVersion != version)
         {
+            // The pages changed while this drew: draw them again if this is still that page.
             bitmap.Dispose();
+            if (_for.Item1 == doc && _for.Item2 == page)
+            {
+                InvalidateVisual();
+            }
+
             return;
         }
 

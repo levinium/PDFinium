@@ -1745,7 +1745,9 @@ for (var tries = 0; tries < 50 && thumbCorner == 0xFFFFFF; tries++)
     thumbCorner = model.Current!.Thumbnails.GetValueOrDefault(0) is Avalonia.Media.Imaging.WriteableBitmap thumbBitmap ? CornerPixel(thumbBitmap) : 0xFFFFFFu;
 }
 
-Check(thumbCorner != 0xFFFFFF, $"the thumbnails show the background straight away (corner {thumbCorner:X6})");
+var thumbZero = thumbList.GetVisualDescendants().OfType<PDFinium.App.Controls.PageThumbnail>().FirstOrDefault(t => t.PageIndex == 0);
+Check(thumbCorner != 0xFFFFFF,
+    $"the thumbnails show the background straight away (corner {thumbCorner:X6}; drawn {model.Current!.Thumbnails.ContainsKey(0)}, old kept {model.Current!.StaleThumbnails.ContainsKey(0)}, first thumbnail shown {thumbZero?.IsEffectivelyVisible})");
 Shot("22e-watermark-on-page");
 
 static uint CornerPixel(Avalonia.Media.Imaging.WriteableBitmap bitmap)
