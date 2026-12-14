@@ -4596,7 +4596,8 @@ public sealed class PageCanvas : Control
                 Children = { new FluentIcons.Avalonia.FluentIcon { Icon = FluentIcons.Common.Icon.CalendarToday }, new TextBlock { Text = "Today" } },
             },
         };
-        today.Click += (_, _) => calendar.SelectedDate = DateTime.Today;
+        // Today shows this month (today is highlighted in it); picking a day is what fills the field.
+        today.Click += (_, _) => calendar.DisplayDate = DateTime.Today;
         _datePickerCalendar = calendar;
         _datePickerMonth = (month, monthList, monthFlyout);
         _datePickerYear = year;

@@ -449,8 +449,12 @@ Application.Current.RequestedThemeVariant = themeBefore;
 Pump(300);
 todayButton?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 Pump(300);
-Check(date.Value == DateTime.Today.ToString("MM'/'dd'/'yyyy", System.Globalization.CultureInfo.InvariantCulture) && canvas.DatePickerForCheck == null,
-    $"Today fills in today's date and closes the calendar ({date.Value})");
+Check(canvas.DatePickerForCheck is { DisplayDate: var shown } && shown.Year == DateTime.Today.Year && shown.Month == DateTime.Today.Month && date.Value == "03/05/2026",
+    $"Today shows this month and leaves the calendar open, the field as it was ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM}, {date.Value})");
+canvas.DatePickerForCheck!.SelectedDate = DateTime.Today.AddDays(1);
+Pump(300);
+Check(date.Value == DateTime.Today.AddDays(1).ToString("MM'/'dd'/'yyyy", System.Globalization.CultureInfo.InvariantCulture) && canvas.DatePickerForCheck == null,
+    $"then picking a day near today fills it in and closes the calendar ({date.Value})");
 
 // Save in place, then read the file back as a fresh reader would.
 doc.IsFillMode = false;
