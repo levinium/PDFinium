@@ -428,8 +428,9 @@ if (monthName != null && monthList != null)
     Pump(400);
     Check(!canvas.DateMonthListOpenForCheck && canvas.DatePickerForCheck != null, $"picking a month closes its list, not the calendar (list {canvas.DateMonthListOpenForCheck}, calendar {canvas.DatePickerForCheck != null})");
     Check(canvas.DateMonthNameForCheck is { Text: "November", Fits: true }, $"a long month name has room ({canvas.DateMonthNameForCheck})");
-    Check(yearBox != null && Math.Abs(yearBox.Bounds.Width - monthName.FindAncestorOfType<ButtonSpinner>()!.Bounds.Width) < 1,
-        $"the month and year boxes are one width ({monthName.FindAncestorOfType<ButtonSpinner>()!.Bounds.Width:0} vs {yearBox?.Bounds.Width:0})");
+    var yearText = yearBox?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
+    Check(yearBox != null && yearBox.Bounds.Width < monthName.FindAncestorOfType<ButtonSpinner>()!.Bounds.Width && yearText != null && yearText.Bounds.Width >= yearText.DesiredSize.Width,
+        $"the year box is only as wide as a year needs ({yearBox?.Bounds.Width:0}, month {monthName.FindAncestorOfType<ButtonSpinner>()!.Bounds.Width:0})");
 }
 
 Check(canvas.DatePickerForCheck is { DisplayDate: { Year: 1990, Month: 11 } }, $"picking a month moves the calendar to it ({canvas.DatePickerForCheck?.DisplayDate:yyyy-MM})");

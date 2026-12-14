@@ -4601,12 +4601,8 @@ public sealed class PageCanvas : Control
         _datePickerMonth = (month, monthList, monthFlyout);
         _datePickerYear = year;
         _datePickerToday = today;
-        // Month and year share one width (the month's, as it needs most), so the two match.
-        var header = new Grid { Margin = new Thickness(8, 8, 8, 4) };
-        Grid.SetIsSharedSizeScope(header, true);
-        header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "DateSpinner" });
-        header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "DateSpinner" });
-        header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        // Each as wide as it needs: the month for its longest name, the year for four digits.
+        var header = new Grid { Margin = new Thickness(8, 8, 8, 4), ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto") };
         monthSpinner.Margin = new Thickness(0, 0, 4, 0);
         year.Margin = new Thickness(0, 0, 4, 0);
         Grid.SetColumn(year, 1);
