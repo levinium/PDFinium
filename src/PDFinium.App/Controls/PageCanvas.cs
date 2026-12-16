@@ -708,6 +708,14 @@ public sealed class PageCanvas : Control
             context.FillRectangle(TextSelectionFill, ToView(_dragPage, line));
         }
 
+        if (doc.PickedText is { } picked && _drag != Drag.SelectText && picked.Page < _pageTops.Length)
+        {
+            foreach (var line in picked.Lines)
+            {
+                context.FillRectangle(TextSelectionFill, ToView(picked.Page, line));
+            }
+        }
+
         DrawLinks(context, doc, visible);
         DrawRedactionMarks(context, doc, visible);
         DrawNotes(context, doc, visible);
@@ -2960,6 +2968,9 @@ public sealed class PageCanvas : Control
         }
 
         var p = e.GetPosition(this);
+
+        // Any press lets go of picked words; a press on the text picks new ones below.
+        doc.PickedText = null;
         if (doc.ColorPickTarget != null)
         {
             // The eyedropper: the colour under the pointer goes where it was asked for.
@@ -3375,11 +3386,15 @@ public sealed class PageCanvas : Control
             _dragOriginals = doc.Selected.ToDictionary(f => f, f => f.Rect);
             _dragGroup = doc.Session.Undo.Group("Move fields");
         }
-        else if (!additive && LinkAt(p) is { } clicked)
+        else if (!additive && LinkAt(p) is { } clicked && !(doc.FieldsFill && StartPickingText(doc, p, e.ClickCount, clicked)))
         {
             Follow(doc, clicked);
             e.Handled = true;
             return;
+        }
+        else if (!additive && doc.FieldsFill && _drag == Drag.SelectText)
+        {
+            // Started on the page's own text, under a link: picking words; a plain click still follows it.
         }
         else
         {
@@ -3387,10 +3402,18 @@ public sealed class PageCanvas : Control
             {
                 doc.Select(null);
                 doc.SelectComment(null);
+                doc.PickedText = null;
             }
 
-            _drag = Drag.Marquee;
-            _marquee = new Rect(p, p);
+            if (!additive && doc.FieldsFill && StartPickingText(doc, p, e.ClickCount, null))
+            {
+                // Started on the page's own text: drag across words to pick them (to copy or link).
+            }
+            else
+            {
+                _drag = Drag.Marquee;
+                _marquee = new Rect(p, p);
+            }
         }
 
         e.Pointer.Capture(this);
@@ -3573,6 +3596,48 @@ public sealed class PageCanvas : Control
     };
 
     /// <summary>Picks the text between where the drag began and the pointer, line by line.</summary>
+    /// <summary>A plain click on linked text, picking words: follows the link if the pointer doesn't move.</summary>
+    private Comment? _followOnClick;
+
+    /// <summary>
+    /// With the Select tool off the Forms tab: a press on the page's own text starts picking
+    /// words (a double-click picks the word). False off the text, or before the page's text is read.
+    /// </summary>
+    private bool StartPickingText(DocumentViewModel doc, Point p, int clicks, Comment? link)
+    {
+        var page = PageAt(p);
+        if (page < 0 || doc.Tool != EditorTool.Select || doc.PageTextIfReady(page) is not { } content)
+        {
+            return false;
+        }
+
+        var at = ToUser(page, new Rect(p, new Size(0, 0)));
+        var hit = TextSelection.CharUnder(content.Chars, at.Left, at.Bottom);
+        if (hit < 0)
+        {
+            return false;
+        }
+
+        doc.Select(null);
+        doc.SelectComment(null);
+        doc.PickedText = null;
+        _dragPage = page;
+        _followOnClick = link;
+        if (clicks == 2)
+        {
+            var (from, to) = TextSelection.WordAt(content.Chars, hit);
+            doc.PickedText = new PickedText(page, TextSelection.Lines(content.Chars, from, to), TextSelection.Text(content.Chars, from, to));
+            _followOnClick = null;
+            _drag = Drag.None;
+            return true;
+        }
+
+        _drag = Drag.SelectText;
+        _textFrom = -1;
+        _textLines = [];
+        return true;
+    }
+
     private void SelectText(DocumentViewModel doc, Point p)
     {
         if (doc.PageTextIfReady(_dragPage) is not { } content)
@@ -3659,6 +3724,19 @@ public sealed class PageCanvas : Control
         }
     }
 
+    /// <summary>The pointer is on the page's own text (read on the way, so a press can pick it).</summary>
+    private bool OverPageText(DocumentViewModel doc, Point p)
+    {
+        var page = PageAt(p);
+        if (page < 0 || doc.PageTextIfReady(page) is not { } content)
+        {
+            return false;
+        }
+
+        var at = ToUser(page, new Rect(p, new Size(0, 0)));
+        return TextSelection.CharUnder(content.Chars, at.Left, at.Bottom) >= 0;
+    }
+
     private void UpdateCursor(Point p)
     {
         var doc = Document!;
@@ -3701,6 +3779,10 @@ public sealed class PageCanvas : Control
         else if (doc.Tool != EditorTool.Select)
         {
             Cursor = ToolCursor();
+        }
+        else if (doc.FieldsFill && LinkAt(p) == null && FieldAt(p) == null && OverPageText(doc, p))
+        {
+            Cursor = new Cursor(StandardCursorType.Ibeam);
         }
         else if (RadioGroupTagAt(doc, p) != null || OnSelectionGrip(doc, p))
         {
@@ -3817,6 +3899,18 @@ public sealed class PageCanvas : Control
                     doc.Tool = EditorTool.Select;
                 }
 
+                break;
+            case Drag.SelectText when !doc.IsMarkupTool:
+                if (_textLines.Count > 0 && _dragMoved)
+                {
+                    doc.PickedText = new PickedText(_dragPage, [.. _textLines], _textQuote);
+                }
+                else if (_followOnClick is { } followed && !_dragMoved)
+                {
+                    Follow(doc, followed);
+                }
+
+                _followOnClick = null;
                 break;
             case Drag.SelectText when _textLines.Count > 0 && doc.Tool == EditorTool.RedactText:
                 doc.AddRedactionMarks(_dragPage, _textLines.Select(r => new PdfRect(r.Left - 1, r.Bottom - 1, r.Right + 1, r.Top + 1)));
@@ -4250,6 +4344,13 @@ public sealed class PageCanvas : Control
         var doc = Document;
         if (doc == null || e.Handled)
         {
+            return;
+        }
+
+        if (e.Key == Key.Escape && doc.PickedText != null)
+        {
+            doc.PickedText = null;
+            e.Handled = true;
             return;
         }
 

@@ -41,6 +41,9 @@ public interface IShell
     /// <summary>Asks where to save; <paramref name="inDocuments"/> starts in the Documents folder rather than the last one used.</summary>
     Task<string?> PickSavePathAsync(string suggestedName, bool inDocuments = false);
 
+    /// <summary>Puts text on the clipboard.</summary>
+    void CopyText(string text);
+
     Task<string?> PickWordSavePathAsync(string suggestedName);
 
     Task<IReadOnlyList<int>?> AskWordPagesAsync(int pageCount, int currentPage, IReadOnlyList<int> picked);
@@ -521,6 +524,7 @@ public sealed partial class MainViewModel : ObservableObject
         doc.AuthorSource = () => CommentAuthor;
         doc.AskLink = (current, page) => _shell.AskLinkAsync(current, doc.PageCount, page);
         doc.OpenUrl = _shell.OpenUrl;
+        doc.CopyText = _shell.CopyText;
         doc.Confirm = _shell.ConfirmAsync;
         doc.PickFilesToAttach = _shell.PickFilesToAttachAsync;
         doc.PickAttachmentSavePath = _shell.PickAttachmentSavePathAsync;

@@ -952,6 +952,33 @@ var titleAt = allText.IndexOf("Membership application", StringComparison.Ordinal
 var titleFirst = pageText.Chars[titleAt].Box;
 var titleLast = pageText.Chars[titleAt + "Membership application".Length - 1].Box;
 var titleMiddle = 792 - (titleFirst.Bottom + titleFirst.Top) / 2;
+
+// Picking the page's own text with Select (off the Forms tab): drag across words, double-click a
+// word; Copy puts the words on the clipboard; a click off the text or Escape lets go.
+doc.SetToolCommand.Execute(EditorTool.Select);
+string? copiedText = null;
+doc.CopyText = t => copiedText = t;
+Check(doc.FieldsFill, "the comments are checked off the Forms tab, where Select picks text");
+DragTo(PagePoint(titleFirst.Left + 1, titleMiddle), PagePoint(titleLast.Right - 1, titleMiddle));
+Check(doc.PickedText is { Page: 0, Text: "Membership application", Lines.Count: 1 } && doc.Session.Comments.All(c => c.Kind != CommentKind.Highlight),
+    $"dragging across the page's text with Select picks the words, without marking them ({doc.PickedText?.Text})");
+Shot("12b-picked-text");
+Check(doc.CopyCommand.CanExecute(null), "Copy is on for picked words");
+doc.CopyCommand.Execute(null);
+Check(copiedText == "Membership application", $"Copy puts the picked words on the clipboard ({copiedText})");
+Click(PagePoint(titleFirst.Left + 20, titleMiddle + 34));
+Check(doc.PickedText == null, "a click off the text lets go of the words");
+var applicationAt = pageText.Chars[titleAt + "Membership ".Length + 3].Box;
+Pump(700);
+DoubleClick(PagePoint((applicationAt.Left + applicationAt.Right) / 2, titleMiddle));
+Pump(200);
+Check(doc.PickedText is { Text: "application" }, $"a double-click picks a word ({doc.PickedText?.Text})");
+canvas.Focus();
+window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+Pump();
+Check(doc.PickedText == null, "Escape lets go of the words");
+Pump(700);
+
 doc.SetToolCommand.Execute(EditorTool.Highlight);
 DragTo(PagePoint(titleFirst.Left + 1, titleMiddle), PagePoint(titleLast.Right - 1, titleMiddle));
 var highlight = doc.Session.Comments.LastOrDefault(c => c.Kind == CommentKind.Highlight);

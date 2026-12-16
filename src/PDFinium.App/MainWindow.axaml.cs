@@ -415,6 +415,14 @@ public partial class MainWindow : Window, IShell
 
     public void OpenUrl(string url) => _ = Launcher.LaunchUriAsync(new Uri(url));
 
+    public void CopyText(string text)
+    {
+        if (Clipboard is { } clipboard)
+        {
+            _ = Avalonia.Input.Platform.ClipboardExtensions.SetTextAsync(clipboard, text);
+        }
+    }
+
     public async Task<string?> PickSavePathAsync(string suggestedName, bool inDocuments = false)
     {
         var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

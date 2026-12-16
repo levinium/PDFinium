@@ -341,6 +341,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
     partial void OnToolChanged(EditorTool value)
     {
+        PickedText = null;
         if (value != EditorTool.EditContent)
         {
             SelectedItem = null;
@@ -580,6 +581,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
 
         if (field != null)
         {
+            PickedText = null;
             if (add && Selected.Contains(field))
             {
                 Selected.Remove(field);
@@ -642,8 +644,20 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
     [RelayCommand(CanExecute = nameof(AnySelected))]
     private void Duplicate() => PasteFields(Selected.ToList(), "Duplicate");
 
-    [RelayCommand(CanExecute = nameof(AnySelected))]
-    private void Copy() => _clipboard = [.. Selected.Select(f => f.Clone())];
+    [RelayCommand(CanExecute = nameof(CanCopy))]
+    private void Copy()
+    {
+        if (Selected.Count == 0 && PickedText is { } picked)
+        {
+            CopyText?.Invoke(picked.Text);
+            return;
+        }
+
+        _clipboard = [.. Selected.Select(f => f.Clone())];
+    }
+
+    /// <summary>Fields, or words of the page's text, are picked.</summary>
+    private bool CanCopy() => AnySelected() || PickedText != null;
 
     [RelayCommand(CanExecute = nameof(AnySelected))]
     private void Cut()

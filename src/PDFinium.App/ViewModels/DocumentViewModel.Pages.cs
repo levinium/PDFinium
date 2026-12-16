@@ -51,6 +51,7 @@ public sealed partial class DocumentViewModel
     {
         Session.ContentChanged += (_, _) =>
         {
+            PickedText = null;
             PagesVersion++;
             foreach (var (page, bitmap) in Thumbnails)
             {

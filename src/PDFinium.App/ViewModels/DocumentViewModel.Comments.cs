@@ -328,6 +328,11 @@ public sealed partial class DocumentViewModel
     public void SelectComment(Comment? comment, bool scroll = false)
     {
         SelectedComment = comment;
+        if (comment != null)
+        {
+            PickedText = null;
+        }
+
         if (scroll && comment != null)
         {
             var top = comment.InReplyTo ?? comment;

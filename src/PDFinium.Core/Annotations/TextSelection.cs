@@ -53,6 +53,46 @@ public static class TextSelection
         return onLine >= 0 ? onLine : bestDistance <= reach ? best : -1;
     }
 
+    /// <summary>The character whose box holds the point (user space), within a point or so; -1 off the text.</summary>
+    public static int CharUnder(IReadOnlyList<PageChar> chars, double x, double y)
+    {
+        for (var i = 0; i < chars.Count; i++)
+        {
+            var b = chars[i].Box;
+            if (Visible(chars[i]) && x >= b.Left - 1.5 && x <= b.Right + 1.5 && y >= b.Bottom - 1.5 && y <= b.Top + 1.5)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>The word around a character: the run of characters up to the spaces either side.</summary>
+    public static (int From, int To) WordAt(IReadOnlyList<PageChar> chars, int index)
+    {
+        static bool InWord(PageChar c) => c.CodePoint > 0x20 && !char.IsWhiteSpace((char)Math.Min(c.CodePoint, 0xFFFF)) && c.CodePoint is not ('\r' or '\n');
+        var from = index;
+        var to = index;
+        while (from > 0 && InWord(chars[from - 1]))
+        {
+            from--;
+        }
+
+        while (to < chars.Count - 1 && InWord(chars[to + 1]))
+        {
+            to++;
+        }
+
+        // Trailing punctuation isn't part of the word: "example.com," links without the comma.
+        while (to > from && char.IsPunctuation((char)Math.Min(chars[to].CodePoint, 0xFFFF)) && chars[to].CodePoint is not ('/' or ')'))
+        {
+            to--;
+        }
+
+        return (from, to);
+    }
+
     /// <summary>One rectangle per line for the characters from <paramref name="from"/> to <paramref name="to"/>, either order.</summary>
     public static List<PdfRect> Lines(IReadOnlyList<PageChar> chars, int from, int to)
     {
