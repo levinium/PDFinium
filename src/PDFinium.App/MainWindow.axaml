@@ -136,9 +136,14 @@
                     <Button Classes="rb big" Command="{Binding Update.RestartCommand}" IsVisible="{Binding Update.IsReady}" ToolTip.Tip="Close PDFinium, install the new version and open it again">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="ArrowCircleUp" FontSize="24" /><TextBlock Text="Restart to Update" /></StackPanel>
                     </Button>
+                    <Button Classes="rb big" Name="MakeDefaultButton" Command="{Binding DefaultApp.MakeCommand}" IsVisible="{Binding DefaultApp.CanMake}" ToolTip.Tip="Open PDF files in PDFinium when you double-click them">
+                      <StackPanel Spacing="2"><ic:FluentIcon Icon="DocumentPdf" FontSize="24" /><TextBlock Text="Make Default PDF App" /></StackPanel>
+                    </Button>
                     <StackPanel VerticalAlignment="Center" Margin="6,0,10,0" Spacing="2" MaxWidth="240">
                       <TextBlock FontSize="12" Text="{Binding Update.Version, StringFormat='Version {0}'}" />
                       <TextBlock FontSize="12" Foreground="{DynamicResource Subtle}" Text="{Binding Update.Text}" TextWrapping="Wrap" />
+                      <TextBlock FontSize="12" Foreground="{DynamicResource Subtle}" Text="Opens your PDF files." IsVisible="{Binding DefaultApp.IsDefault}" />
+                      <TextBlock FontSize="12" Foreground="{DynamicResource Subtle}" Text="{Binding DefaultApp.Hint}" TextWrapping="Wrap" IsVisible="{Binding DefaultApp.Hint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                     </StackPanel>
                   </StackPanel>
                 </DockPanel>

@@ -127,6 +127,15 @@ public sealed partial class MainViewModel : ObservableObject
 
     public UpdateViewModel Update { get; }
 
+    /// <summary>The File tab's offer to open PDFs in PDFinium.</summary>
+    public DefaultAppViewModel DefaultApp
+    {
+        get => _defaultApp;
+        internal set => SetProperty(ref _defaultApp, value);
+    }
+
+    private DefaultAppViewModel _defaultApp = new();
+
     public ObservableCollection<DocumentViewModel> Documents { get; } = [];
 
     public ObservableCollection<string> Recent { get; }

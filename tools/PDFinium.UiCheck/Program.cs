@@ -611,6 +611,41 @@ ribbon.SelectedIndex = 0;
 Shot("06-file-tab");
 Check(model.Update.Text.Length > 0, $"update status is shown ({model.Update.Text})");
 
+// Default PDF app: asking the system never fails, whatever it is (CI covers every OS). The
+// button is then driven with stand-in answers, so this computer's default is never changed.
+string defaultAnswer;
+try
+{
+    defaultAnswer = $"offers {PDFinium.App.Services.DefaultPdfApp.CanOffer()}, default {PDFinium.App.Services.DefaultPdfApp.IsDefault()}";
+}
+catch (Exception e)
+{
+    defaultAnswer = "failed: " + e.Message;
+}
+
+Check(!defaultAnswer.StartsWith("failed", StringComparison.Ordinal), $"asking whether PDFinium opens PDFs works here ({defaultAnswer})");
+var defaultNow = false;
+var madeDefault = 0;
+var realDefaultApp = model.DefaultApp;
+model.DefaultApp = new DefaultAppViewModel(canOffer: true, isDefault: () => defaultNow, makeDefault: () => { madeDefault++; return false; });
+Pump(300);
+var makeDefaultButton = window.GetVisualDescendants().OfType<Button>().First(b => b.Name == "MakeDefaultButton");
+Check(makeDefaultButton.IsEffectivelyVisible, "the File tab offers Make Default PDF App while PDFs open elsewhere");
+Shot("06a-make-default");
+makeDefaultButton.Command?.Execute(null);
+Pump(200);
+Check(madeDefault == 1 && model.DefaultApp.Hint.Length > 0, $"it asks the system and says what to do next ({model.DefaultApp.Hint})");
+defaultNow = true;
+model.DefaultApp.Refresh();
+Pump(200);
+Check(!makeDefaultButton.IsEffectivelyVisible && model.DefaultApp.IsDefault && model.DefaultApp.Hint == "",
+    "once PDFinium is the default, the button goes and the tab says it opens your PDFs");
+model.DefaultApp = new DefaultAppViewModel(canOffer: false);
+Pump(300);
+Check(!window.GetVisualDescendants().OfType<Button>().First(b => b.Name == "MakeDefaultButton").IsEffectivelyVisible, "a copy that can't offer it (not installed) shows no button");
+model.DefaultApp = realDefaultApp;
+Pump(300);
+
 // A downloaded update: a button at the end of the tab row, on every tab, naming the version.
 var restartButton = window.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RestartToUpdateButton");
 Check(!restartButton.IsEffectivelyVisible, "no update button until an update is ready");

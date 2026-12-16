@@ -29,6 +29,9 @@ public partial class MainWindow : Window, IShell
         }
         Canvas.EditPropertiesRequested += (_, _) => Properties.FocusName();
 
+        // Back from Settings, Default apps: the File tab says whether PDFs open here now.
+        Activated += (_, _) => Model?.DefaultApp.Refresh();
+
         // The Comment tab shows the comments beside the page; the Forms tab, field properties.
         // Fields are built on the Forms tab and fill everywhere else.
         RibbonTabs.SelectionChanged += (_, _) =>

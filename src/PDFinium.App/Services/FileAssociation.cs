@@ -61,6 +61,17 @@ internal static partial class FileAssociation
         Notify();
     }
 
+    /// <summary>Whether a file type's program is PDFinium: its own type, or chosen as an app under Open with.</summary>
+    public static bool IsOurs(string progId) =>
+        progId.Equals(ProgId, StringComparison.OrdinalIgnoreCase) || progId.Equals(@"Applications\PDFinium.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>An installed copy: the launcher sits beside the updater, a folder above this version.</summary>
+    public static bool IsInstalled()
+    {
+        var launcher = LauncherPath();
+        return File.Exists(Path.Combine(Path.GetDirectoryName(launcher) ?? "", "Update.exe"));
+    }
+
     public static void Unregister()
     {
         Registry.CurrentUser.DeleteSubKeyTree(Classes + ProgId, throwOnMissingSubKey: false);
