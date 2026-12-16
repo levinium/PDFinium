@@ -1326,6 +1326,124 @@ window.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
 Pump(600);
 Check(doc.Session.EditOf(emailLine).Deleted, "picking a line and pressing Delete removes it");
 
+// Linking one word of a line being edited: pick it in the edit box, then click the ribbon's
+// Link button with the mouse. The word stays picked, and the popup opens under it.
+var linkButton = window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().FirstOrDefault(b => b.Name == "LinkButton")
+    ?? window.FindControl<Avalonia.Controls.Primitives.ToggleButton>("LinkButton");
+var ribbonBefore = ribbon.SelectedIndex;
+for (var i = 0; i < ribbon.ItemCount && linkButton?.IsEffectivelyVisible != true; i++)
+{
+    ribbon.SelectedIndex = i;
+    Pump(150);
+    linkButton = window.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().FirstOrDefault(b => b.Name == "LinkButton");
+}
+
+var renewalMid = 792 - (titleLine.Bounds.Top + titleLine.Bounds.Bottom) / 2;
+Click(PagePoint(titleLine.Bounds.Left + 30, renewalMid));
+Pump(300);
+var typingBox = canvas.TypingBoxForCheck;
+Check(typingBox?.Text == "Membership renewal", $"clicking the title with Edit opens its words to edit ({typingBox?.Text})");
+if (typingBox != null && linkButton != null)
+{
+    typingBox.SelectionStart = 11;
+    typingBox.SelectionEnd = 18;
+    Pump(300);
+    var typingBar = canvas.ActionBarForCheck.Select(b => b.Tag as string).ToList();
+    Check(typingBar.SequenceEqual(["Copy", "Link"]), $"picking a word while editing shows Copy and Link under it ({string.Join(", ", typingBar)})");
+    Shot("17a-editing-bar");
+    Click(linkButton.TranslatePoint(new Point(linkButton.Bounds.Width / 2, linkButton.Bounds.Height / 2), window)!.Value);
+    Pump(800);
+    var editPick = canvas.LinkPopupForCheck;
+    Check(editPick is { UnderlineToggle.IsChecked: true } && doc.Tool == EditorTool.EditContent && linkButton.IsChecked != true,
+        $"the ribbon's Link button links the word picked in the edit box (popup {editPick != null}, tool {doc.Tool}, button {linkButton.IsChecked})");
+    if (editPick != null)
+    {
+        editPick.Address.Text = "example.org/renew";
+        Pump();
+        Shot("17b-link-edited-word");
+        editPick.Done.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Pump(300);
+    }
+
+    var renewChars = Wait(doc.PageTextAsync(0));
+    var renewAll = string.Concat(renewChars.Chars.Select(c => (char)c.CodePoint));
+    var renewAt = renewAll.IndexOf("renewal", StringComparison.Ordinal);
+    var renewLink = doc.Session.Comments.LastOrDefault(c => c.IsLink);
+    var wordLeft = renewAt >= 0 ? renewChars.Chars[renewAt].Box.Left : double.NaN;
+    var wordRight = renewAt >= 0 ? renewChars.Chars[renewAt + 6].Box.Right : double.NaN;
+    Check(renewLink is { Link.Uri: "https://example.org/renew", Quads.Count: 1 } && Math.Abs(renewLink.Quads[0].Left - wordLeft) < 1.5 && Math.Abs(renewLink.Quads[0].Right - wordRight) < 1.5
+        && doc.Session.TextOf(titleLine) == "Membership renewal",
+        $"just that word is linked, where the page draws it ({renewLink?.Quads.FirstOrDefault().Left:0.0}-{renewLink?.Quads.FirstOrDefault().Right:0.0} vs {wordLeft:0.0}-{wordRight:0.0})");
+
+    // Moving the line with Edit takes its link along; undo brings both back.
+    var renewBefore = renewLink!.Rect;
+    Click(PagePoint(titleLine.Bounds.Left + 30, renewalMid));
+    Pump(200);
+    window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+    Pump(200);
+    canvas.Focus();
+    window.KeyPress(Key.Down, RawInputModifiers.Shift, PhysicalKey.ArrowDown, null);
+    Pump(300);
+    Check(Math.Abs(renewLink.Rect.Bottom - (renewBefore.Bottom - 10)) < 0.5 && Math.Abs(renewLink.Rect.Left - renewBefore.Left) < 0.5, $"nudging the line moves its link with it ({renewLink.Rect.Bottom - renewBefore.Bottom:0.0}pt)");
+    var pieceBar = canvas.ActionBarForCheck.Select(b => b.Tag as string).ToList();
+    Check(pieceBar.SequenceEqual(["Link", "Delete"]), $"a piece picked with Edit shows Link and Delete under it ({string.Join(", ", pieceBar)})");
+    doc.Session.Undo.Undo();
+    Check(renewLink.Rect == renewBefore, "undo puts the link back with the line");
+
+    // Ctrl+K in the edit box, and its right-click menu.
+    Click(PagePoint(titleLine.Bounds.Left + 30, renewalMid));
+    Pump(300);
+    var keyBox = canvas.TypingBoxForCheck;
+    var menuWords = (keyBox?.ContextFlyout as MenuFlyout)?.Items.OfType<MenuItem>().Select(m => m.Header as string).ToList() ?? [];
+    Check(menuWords.SequenceEqual(["Cut", "Copy", "Paste", "Link…"]), $"right-click in the edit box offers Link… ({string.Join(", ", menuWords)})");
+    if (keyBox != null)
+    {
+        keyBox.SelectionStart = 0;
+        keyBox.SelectionEnd = 10;
+        Pump();
+        window.KeyPress(Key.K, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control, PhysicalKey.K, null);
+        Pump(800);
+        Check(canvas.LinkPopupForCheck != null && doc.PickedText?.Text == "Membership", $"Ctrl+K in the edit box links the picked word ({doc.PickedText?.Text})");
+        window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Pump(300);
+        Check(canvas.LinkPopupForCheck == null && doc.Session.Comments.Count(c => c.IsLink) == 1, "Escape closes it without a link");
+    }
+
+    doc.RemoveLink(renewLink);
+}
+
+// Words picked with Select show the bar: Highlight marks them in one click.
+doc.SetToolCommand.Execute(EditorTool.Select);
+Pump(600);
+var barChars = Wait(doc.PageTextAsync(0));
+var barAll = string.Concat(barChars.Chars.Select(c => (char)c.CodePoint));
+var barAt = barAll.IndexOf("agree", StringComparison.Ordinal);
+if (barAt >= 0)
+{
+    var barMid = 792 - (barChars.Chars[barAt].Box.Bottom + barChars.Chars[barAt].Box.Top) / 2;
+    DoubleClick(PagePoint(barChars.Chars[barAt].Box.Left + 2, barMid));
+    Pump(400);
+}
+
+var wordsBar = canvas.ActionBarForCheck;
+Check(wordsBar.Select(b => b.Tag as string).SequenceEqual(["Copy", "Highlight", "Underline", "Strike", "Link"]),
+    $"picked words show Copy, Highlight, Underline, Strike and Link under them ({string.Join(", ", wordsBar.Select(b => b.Tag))}; picked {doc.PickedText?.Text}, at {barAt}, fill {doc.FieldsFill}, tool {doc.Tool})");
+Shot("17c-words-bar");
+var highlightsBefore = doc.Session.Comments.Count(c => c.Kind == CommentKind.Highlight);
+if (wordsBar.FirstOrDefault(b => (string?)b.Tag == "Highlight") is { } highlightButton)
+{
+    Click(highlightButton.TranslatePoint(new Point(highlightButton.Bounds.Width / 2, highlightButton.Bounds.Height / 2), window)!.Value);
+    Pump(300);
+}
+
+Check(doc.Session.Comments.Count(c => c.Kind == CommentKind.Highlight) == highlightsBefore + 1 && doc.PickedText == null && canvas.ActionBarForCheck.Count == 0,
+    "clicking Highlight on the bar marks the words and the bar goes");
+doc.Session.Undo.Undo();
+ribbon.SelectedIndex = ribbonBefore;
+Pump();
+doc.SetToolCommand.Execute(EditorTool.EditContent);
+Pump();
+
 // The properties panel shows what is picked, and changes it.
 var planLine = lines.First(l => l.Text == "Plan");
 Click(PagePoint(planLine.Bounds.Left + 8, 792 - (planLine.Bounds.Top + planLine.Bounds.Bottom) / 2));

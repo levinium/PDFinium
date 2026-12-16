@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 using PDFinium.App.Controls;
 using PDFinium.App.Services;
 using PDFinium.App.ViewModels;
@@ -20,6 +21,11 @@ public partial class MainWindow : Window, IShell
     public MainWindow()
     {
         InitializeComponent();
+
+        // Link only looks pressed while its drag-an-area tool is on: linking what is picked
+        // leaves it up.
+        LinkButton.IsCheckedChanged += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            LinkButton.SetCurrentValue(Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty, Model?.Current?.Tool == EditorTool.Link));
 
         // Windows picks the title bar and taskbar sizes from the .ico, whose small sizes are drawn
         // for those sizes; a 256 px picture scaled down to 16 loses the frame. Elsewhere, the PNG.
@@ -174,7 +180,14 @@ public partial class MainWindow : Window, IShell
         Add(Key.Y, KeyModifiers.None, () => Doc()?.RedoCommand);
         Add(Key.F, KeyModifiers.None, () => Doc()?.OpenFindCommand);
         Add(Key.D, KeyModifiers.None, () => Doc()?.DuplicateCommand);
-        Add(Key.K, KeyModifiers.None, () => Doc()?.LinkCommand, _ => { }); // Not while typing.
+        // While typing on the page, Ctrl+K links the words picked in it; not in other boxes.
+        Add(Key.K, KeyModifiers.None, () => Doc()?.LinkCommand, typing =>
+        {
+            if (typing.FindAncestorOfType<PageCanvas>() != null)
+            {
+                Doc()?.LinkCommand.Execute(null);
+            }
+        });
         Add(Key.X, KeyModifiers.None, () => Doc()?.CutCommand, t => t.Cut());
         Add(Key.C, KeyModifiers.None, () => Doc()?.CopyCommand, t => t.Copy());
         Add(Key.V, KeyModifiers.None, () => Doc()?.PasteCommand, t => t.Paste());

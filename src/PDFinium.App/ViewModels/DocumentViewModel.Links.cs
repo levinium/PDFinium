@@ -29,12 +29,20 @@ public sealed partial class DocumentViewModel
     public Action<string>? OpenUrl { get; set; }
 
     /// <summary>
+    /// Before Link acts, the page view finishes what only it knows about: words being typed are
+    /// put on the page and picked (as <see cref="PickedText"/>), and a piece of the page picked
+    /// with Edit is given back as its page and area. Set by the page view.
+    /// </summary>
+    public Func<Task<(int Page, PdfRect Area)?>>? PrepareLink { get; set; }
+
+    /// <summary>
     /// Link: picked words or a picked picture, shape or text box get a link; a picked link is
     /// edited; with nothing picked, the Link tool lets you drag out an area.
     /// </summary>
     [RelayCommand]
     private async Task Link()
     {
+        var area = PrepareLink != null ? await PrepareLink() : null;
         if (PickedText is { } words)
         {
             await LinkWordsAsync(words);
@@ -45,7 +53,11 @@ public sealed partial class DocumentViewModel
         }
         else if (SelectedComment is { } item && Linkable(item))
         {
-            await LinkObjectAsync(item);
+            await LinkAreaAsync(item.PageIndex, item.Rect);
+        }
+        else if (area is { } piece)
+        {
+            await LinkAreaAsync(piece.Page, piece.Area);
         }
         else
         {
@@ -75,17 +87,83 @@ public sealed partial class DocumentViewModel
     }
 
     /// <summary>A link over a whole picture, shape or text box.</summary>
-    public async Task<Comment?> LinkObjectAsync(Comment item)
+    public Task<Comment?> LinkObjectAsync(Comment item) => LinkAreaAsync(item.PageIndex, item.Rect);
+
+    /// <summary>The link covering just this area (an object's own link), if there is one.</summary>
+    public Comment? LinkOver(int page, PdfRect area) => Session.Comments.FirstOrDefault(c => c.IsLink && c.Quads.Count == 0 && c.PageIndex == page
+        && Math.Abs(c.Rect.Left - area.Left) < 1 && Math.Abs(c.Rect.Right - area.Right) < 1 && Math.Abs(c.Rect.Bottom - area.Bottom) < 1 && Math.Abs(c.Rect.Top - area.Top) < 1);
+
+    /// <summary>A link over a whole object's area; an object that has one already has it edited.</summary>
+    public async Task<Comment?> LinkAreaAsync(int page, PdfRect area)
     {
-        if (AskLink == null || await AskLink(new LinkAsk(item.PageIndex, [item.Rect], null, ForText: false, CanRemove: false, null, CurrentPage - 1)) is not { Choice: { } choice })
+        if (LinkOver(page, area) is { } existing)
+        {
+            await EditLinkAsync(existing);
+            return existing;
+        }
+
+        if (AskLink == null || await AskLink(new LinkAsk(page, [area], null, ForText: false, CanRemove: false, null, CurrentPage - 1)) is not { Choice: { } choice })
         {
             return null;
         }
 
         using (Session.Undo.Group("Add link"))
         {
-            return NewLink(item.PageIndex, [item.Rect], choice, area: true);
+            return NewLink(page, [area], choice, area: true);
         }
+    }
+
+    /// <summary>
+    /// Words typed into the page's text, found where the page now draws them. The edit box's
+    /// letters are close to the page's, not exactly on them, so the link follows the page's.
+    /// </summary>
+    public async Task<PickedText> FindOnPageAsync(PickedText typed)
+    {
+        PDFinium.Pdfium.PageContent content;
+        try
+        {
+            content = await PageTextAsync(typed.Page);
+        }
+        catch (Exception)
+        {
+            return typed;
+        }
+
+        var want = new string([.. typed.Text.Where(ch => !char.IsWhiteSpace(ch))]);
+        if (want.Length == 0 || typed.Lines.Count == 0)
+        {
+            return typed;
+        }
+
+        var chars = content.Chars;
+        var at = new List<int>();
+        var letters = new System.Text.StringBuilder();
+        for (var i = 0; i < chars.Count; i++)
+        {
+            var b = chars[i].Box;
+            var middle = (b.Bottom + b.Top) / 2;
+            var code = chars[i].CodePoint;
+            if (code is > 32 and < 0xD800 && !char.IsWhiteSpace((char)code) && typed.Lines.Any(l => middle >= l.Bottom - 2 && middle <= l.Top + 2))
+            {
+                at.Add(i);
+                letters.Append((char)code);
+            }
+        }
+
+        var all = letters.ToString();
+        var (best, distance) = (-1, double.MaxValue);
+        var first = typed.Lines[0];
+        for (var found = all.IndexOf(want, StringComparison.Ordinal); found >= 0; found = all.IndexOf(want, found + 1, StringComparison.Ordinal))
+        {
+            var b = chars[at[found]].Box;
+            var d = Math.Abs(b.Left - first.Left) + Math.Abs(b.Top - first.Top);
+            if (d < distance)
+            {
+                (best, distance) = (found, d);
+            }
+        }
+
+        return best < 0 ? typed : typed with { Lines = TextSelection.Lines(chars, at[best], at[best + want.Length - 1]) };
     }
 
     /// <summary>Asks where it goes, then adds a link over a drawn <paramref name="area"/>; nothing if the popup is closed.</summary>
@@ -251,9 +329,7 @@ public sealed partial class DocumentViewModel
     }
 
     /// <summary>The links lying on an object: on its page and inside where it is (or was).</summary>
-    private List<Comment> LinksOn(Comment item, PdfRect area) => !Linkable(item) ? [] :
-        [.. Session.Comments.Where(c => c.IsLink && c.PageIndex == item.PageIndex
-            && c.Rect.Left >= area.Left - 1 && c.Rect.Right <= area.Right + 1 && c.Rect.Bottom >= area.Bottom - 1 && c.Rect.Top <= area.Top + 1)];
+    private List<Comment> LinksOn(Comment item, PdfRect area) => Linkable(item) ? LinksIn(item.PageIndex, area) : [];
 
     /// <summary>
     /// A picture, shape or text box moved or changed size: the links on it go with it, stretched
@@ -268,7 +344,30 @@ public sealed partial class DocumentViewModel
 
         var now = item.Rect;
         _objectPlaces[item] = now;
-        if (Session.Undo.IsReplaying || was == now)
+        if (!Session.Undo.IsReplaying)
+        {
+            CarryLinks(item.PageIndex, was, now);
+        }
+    }
+
+    /// <summary>The links lying inside an area of a page.</summary>
+    private List<Comment> LinksIn(int page, PdfRect area) =>
+        [.. Session.Comments.Where(c => c.IsLink && c.PageIndex == page
+            && c.Rect.Left >= area.Left - 1 && c.Rect.Right <= area.Right + 1 && c.Rect.Bottom >= area.Bottom - 1 && c.Rect.Top <= area.Top + 1)];
+
+    /// <summary>A piece of the page was deleted: the links on it go too.</summary>
+    public void DropLinks(int page, PdfRect area)
+    {
+        foreach (var link in LinksIn(page, area))
+        {
+            RemoveLink(link);
+        }
+    }
+
+    /// <summary>Something on a page moved from one area to another: the links on it go with it, stretched as it was.</summary>
+    public void CarryLinks(int page, PdfRect was, PdfRect now)
+    {
+        if (was == now)
         {
             return;
         }
@@ -279,7 +378,7 @@ public sealed partial class DocumentViewModel
             now.Left + (r.Left - was.Left) * sx, now.Bottom + (r.Bottom - was.Bottom) * sy,
             now.Left + (r.Right - was.Left) * sx, now.Bottom + (r.Top - was.Bottom) * sy);
 
-        foreach (var link in LinksOn(item, was))
+        foreach (var link in LinksIn(page, was))
         {
             link.Rect = Map(link.Rect);
             if (link.Quads.Count > 0)

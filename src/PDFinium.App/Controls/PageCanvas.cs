@@ -143,6 +143,7 @@ public sealed partial class PageCanvas : Control
         Focusable = true;
         ClipToBounds = true;
         ContextRequested += OnContextRequested;
+        WatchForBar();
     }
 
     private Cursor ToolCursor() => Document switch
@@ -205,6 +206,7 @@ public sealed partial class PageCanvas : Control
             _subscribed.PagesChanged -= OnPagesChanged;
             _subscribed.ScrollToTopRequested -= OnScrollToTopRequested;
             _subscribed.AskLink = null;
+            _subscribed.PrepareLink = null;
         }
 
         CloseLinkPopup();
@@ -220,6 +222,7 @@ public sealed partial class PageCanvas : Control
             doc.PagesChanged += OnPagesChanged;
             doc.ScrollToTopRequested += OnScrollToTopRequested;
             doc.AskLink = OpenLinkPopup;
+            doc.PrepareLink = PrepareLinkAsync;
         }
 
         ApplyZoomMode();
@@ -307,6 +310,7 @@ public sealed partial class PageCanvas : Control
 
     private void OnDocumentChanged(object? sender, EventArgs e)
     {
+        Dispatcher.UIThread.Post(UpdateActionBar, DispatcherPriority.Background);
         if (_editing != null && Document?.Session.Fields.Contains(_editing) != true)
         {
             CloseEditor(commit: false);
@@ -317,6 +321,7 @@ public sealed partial class PageCanvas : Control
 
     private void OnDocumentPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        Dispatcher.UIThread.Post(UpdateActionBar, DispatcherPriority.Background);
         switch (e.PropertyName)
         {
             case nameof(DocumentViewModel.Zoom):
@@ -438,6 +443,7 @@ public sealed partial class PageCanvas : Control
             _boxEditor.Arrange(new Rect(corner, new Size((bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom + draft.FontSize * TextBoxLayout.LineSpacing) * s)));
         }
 
+        ArrangeBar();
         return finalSize;
     }
 
@@ -1239,13 +1245,23 @@ public sealed partial class PageCanvas : Control
         {
             _endsPreview = null;
             _itemPreview = null;
-            doc.Session.MoveEnds(line, ends);
+            using (doc.Session.Undo.Group("Move"))
+            {
+                doc.Session.MoveEnds(line, ends);
+                doc.CarryLinks(item.PageIndex, _itemStart, doc.Session.BoundsOf(item));
+            }
+
             _held.Add((item, _itemStart, doc.Session.BoundsOf(item), doc.Session.ContentVersion));
         }
         else if (_itemPreview is { } bounds)
         {
             _itemPreview = null;
-            doc.Session.MoveItem(item, bounds);
+            using (doc.Session.Undo.Group("Move"))
+            {
+                doc.Session.MoveItem(item, bounds);
+                doc.CarryLinks(item.PageIndex, _itemStart, bounds);
+            }
+
             _held.Add((item, _itemStart, bounds, doc.Session.ContentVersion));
         }
         else if (!_dragMoved && item.IsText && !_pressToMove)
@@ -1264,7 +1280,12 @@ public sealed partial class PageCanvas : Control
         }
 
         var from = doc.Session.BoundsOf(item);
-        doc.Session.DeleteItem(item);
+        using (doc.Session.Undo.Group("Delete"))
+        {
+            doc.DropLinks(item.PageIndex, from);
+            doc.Session.DeleteItem(item);
+        }
+
         _held.Add((item, from, null, doc.Session.ContentVersion));
         _selectedItem = null;
         InvalidateVisual();
@@ -1279,7 +1300,12 @@ public sealed partial class PageCanvas : Control
 
         var from = doc.Session.BoundsOf(item);
         var to = new PdfRect(from.Left + dx, from.Bottom + dy, from.Right + dx, from.Top + dy);
-        doc.Session.MoveItem(item, to);
+        using (doc.Session.Undo.Group("Move"))
+        {
+            doc.Session.MoveItem(item, to);
+            doc.CarryLinks(item.PageIndex, from, to);
+        }
+
         _held.Add((item, from, to, doc.Session.ContentVersion));
         InvalidateVisual();
     }
@@ -1460,7 +1486,9 @@ public sealed partial class PageCanvas : Control
         {
             if (_lineEditor == box && !box.IsFocused && _drag != Drag.TypingWidth && !(draft && FocusInPanel()))
             {
+                var typed = LeftForElsewhere ? EditorPick(box, item.PageIndex, wholeIfEmpty: false) : null;
                 CloseLineEditor(commit: true);
+                KeepTypedPick(typed);
             }
         }, DispatcherPriority.Background);
         if (!draft)
@@ -1468,6 +1496,7 @@ public sealed partial class PageCanvas : Control
             _selectedItem = item;
         }
 
+        AddLinking(box);
         _editingLine = item;
         _editingDraft = draft;
         _typingBounds = null;
@@ -2125,9 +2154,12 @@ public sealed partial class PageCanvas : Control
         {
             if (_boxEditor == box && !box.IsFocused && _drag != Drag.TypingWidth)
             {
+                var typed = LeftForElsewhere ? EditorPick(box, draft.PageIndex, wholeIfEmpty: false) : null;
                 CloseBoxEditor(commit: true);
+                KeepTypedPick(typed);
             }
         }, DispatcherPriority.Background);
+        AddLinking(box);
         _boxEditor = box;
         if (existing != null)
         {
@@ -2990,6 +3022,7 @@ public sealed partial class PageCanvas : Control
         var p = e.GetPosition(this);
 
         // Any press lets go of picked words; a press on the text picks new ones below.
+        _lastPagePress = Environment.TickCount64;
         doc.PickedText = null;
         if (doc.ColorPickTarget != null)
         {
@@ -4365,7 +4398,17 @@ public sealed partial class PageCanvas : Control
 
         if (doc.FieldsFill && (ImageAt(p) ?? ShapeAt(p) ?? TextBoxAt(p)) is { } item && DocumentViewModel.Linkable(item))
         {
-            return [Item("Link…", () => _ = doc.LinkObjectAsync(item), link)];
+            doc.SelectComment(item);
+            var linked = doc.LinkOver(item.PageIndex, item.Rect) != null;
+            return [Item(linked ? "Edit Link…" : "Link…", doc.LinkCommand, link), new Separator(), Item("Delete", () => doc.DeleteComment(item), new KeyGesture(Key.Delete))];
+        }
+
+        if (doc.Tool == EditorTool.EditContent && ItemAt(doc, p) is { } piece)
+        {
+            _selectedItem = piece;
+            InvalidateVisual();
+            var linked = doc.LinkOver(piece.PageIndex, doc.Session.BoundsOf(piece)) != null;
+            return [Item(linked ? "Edit Link…" : "Link…", doc.LinkCommand, link), new Separator(), Item("Delete", () => DeleteSelectedItem(doc), new KeyGesture(Key.Delete))];
         }
 
         return [];
