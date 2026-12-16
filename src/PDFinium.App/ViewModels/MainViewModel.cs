@@ -71,8 +71,6 @@ public interface IShell
 
     Task<Views.BackgroundChoice?> AskBackgroundAsync(PDFinium.Core.PageBackground start, int pageCount, int pickedCount, Func<Task<Views.ChosenPicture?>> pickPicture);
 
-    Task<PDFinium.Core.Annotations.LinkTarget?> AskLinkAsync(PDFinium.Core.Annotations.LinkTarget? current, int pageCount, int currentPage);
-
     Task<SaveChoice> AskSaveChangesAsync(string documentName);
 
     Task<string?> AskPasswordAsync(string fileName);
@@ -522,7 +520,6 @@ public sealed partial class MainViewModel : ObservableObject
     {
         doc.Notice += message => Status = message;
         doc.AuthorSource = () => CommentAuthor;
-        doc.AskLink = (current, page) => _shell.AskLinkAsync(current, doc.PageCount, page);
         doc.OpenUrl = _shell.OpenUrl;
         doc.CopyText = _shell.CopyText;
         doc.Confirm = _shell.ConfirmAsync;

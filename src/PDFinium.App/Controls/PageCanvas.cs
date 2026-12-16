@@ -33,7 +33,7 @@ public static class PlatformKeys
 /// Lives inside a ScrollViewer: it reports the column's full size and draws only what the
 /// viewport shows, so a 500-page file costs no more than the pages in view.
 /// </summary>
-public sealed class PageCanvas : Control
+public sealed partial class PageCanvas : Control
 {
     public static readonly StyledProperty<DocumentViewModel?> DocumentProperty =
         AvaloniaProperty.Register<PageCanvas, DocumentViewModel?>(nameof(Document));
@@ -204,8 +204,10 @@ public sealed class PageCanvas : Control
             _subscribed.PropertyChanged -= OnDocumentPropertyChanged;
             _subscribed.PagesChanged -= OnPagesChanged;
             _subscribed.ScrollToTopRequested -= OnScrollToTopRequested;
+            _subscribed.AskLink = null;
         }
 
+        CloseLinkPopup();
         ForgetPages();
         _subscribed = doc;
         Pages = doc?.Session.Pages ?? [];
@@ -217,6 +219,7 @@ public sealed class PageCanvas : Control
             doc.PropertyChanged += OnDocumentPropertyChanged;
             doc.PagesChanged += OnPagesChanged;
             doc.ScrollToTopRequested += OnScrollToTopRequested;
+            doc.AskLink = OpenLinkPopup;
         }
 
         ApplyZoomMode();
@@ -706,6 +709,14 @@ public sealed class PageCanvas : Control
         foreach (var line in _textLines)
         {
             context.FillRectangle(TextSelectionFill, ToView(_dragPage, line));
+        }
+
+        if (_linkArea is { } linking)
+        {
+            foreach (var box in linking.Boxes)
+            {
+                context.FillRectangle(TextSelectionFill, box);
+            }
         }
 
         if (doc.PickedText is { } picked && _drag != Drag.SelectText && picked.Page < _pageTops.Length)
@@ -1672,8 +1683,12 @@ public sealed class PageCanvas : Control
     private IEnumerable<Comment> Links() =>
         Document!.Session.Comments.Where(c => c.IsLink && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
 
-    /// <summary>The link under the pointer.</summary>
-    private Comment? LinkAt(Point p) => Links().LastOrDefault(c => ToView(c.PageIndex, c.Rect).Contains(p));
+    /// <summary>The link under the pointer: on one of its lines, for linked words.</summary>
+    private Comment? LinkAt(Point p) => Links().LastOrDefault(c => LinkBoxes(c).Any(r => r.Contains(p)));
+
+    /// <summary>Where a link is live on screen: each line of linked words, or its whole area.</summary>
+    private IEnumerable<Rect> LinkBoxes(Comment c) =>
+        c.Quads.Count > 0 ? c.Quads.Select(q => ToView(c.PageIndex, q).Inflate(new Thickness(0, 1))) : [ToView(c.PageIndex, c.Rect)];
 
     /// <summary>Links show as blue boxes while the Link tool is on, or when one is picked; otherwise they are invisible, as on paper.</summary>
     private void DrawLinks(DrawingContext context, DocumentViewModel doc, List<int> visible)
@@ -1688,7 +1703,11 @@ public sealed class PageCanvas : Control
             }
 
             var r = ToView(c.PageIndex, c.Rect);
-            context.DrawRectangle(LinkFill, LinkPen, r);
+            foreach (var box in LinkBoxes(c))
+            {
+                context.DrawRectangle(LinkFill, LinkPen, box);
+            }
+
             if (selected)
             {
                 context.DrawRectangle(null, MarkupSelectedPen, r.Inflate(1));
@@ -1928,7 +1947,7 @@ public sealed class PageCanvas : Control
 
     private (Comment Shape, int Handle)? ShapeHandleAt(Point p)
     {
-        if (Document?.SelectedComment is not { } c || !(c.IsShape || c.IsImage || (c.IsLink && Document.Tool == EditorTool.Link)) || c.PageIndex >= _pageTops.Length)
+        if (Document?.SelectedComment is not { } c || !(c.IsShape || c.IsImage || (c.IsLink && c.Quads.Count == 0 && Document.Tool == EditorTool.Link)) || c.PageIndex >= _pageTops.Length)
         {
             return null;
         }
@@ -2172,7 +2191,8 @@ public sealed class PageCanvas : Control
         InvalidateVisual();
     }
 
-    private Comment? MarkupAt(Point p) => Markups().LastOrDefault(c => c.Quads.Any(q => ToView(c.PageIndex, q).Inflate(1).Contains(p)));
+    // A link's underline isn't picked on its own: the link is.
+    private Comment? MarkupAt(Point p) => Markups().LastOrDefault(c => c.MarkOf == null && c.Quads.Any(q => ToView(c.PageIndex, q).Inflate(1).Contains(p)));
 
     private readonly Dictionary<uint, WriteableBitmap> _swatches = [];
 
@@ -2918,7 +2938,7 @@ public sealed class PageCanvas : Control
             doc.SelectComment(link);
             if (e.ClickCount == 2)
             {
-                _ = doc.ChangeLinkAsync(link);
+                _ = doc.EditLinkAsync(link);
                 InvalidateVisual();
                 return;
             }
@@ -3707,8 +3727,12 @@ public sealed class PageCanvas : Control
             return;
         }
 
-        var box = ToView(link.PageIndex, link.Rect);
-        context.DrawRectangle(LinkFill, LinkPen, box);
+        foreach (var line in LinkBoxes(link))
+        {
+            context.DrawRectangle(LinkFill, LinkPen, line);
+        }
+
+        var box = LinkBoxes(link).Last();
         var words = Text(LinkWords(link), 11, Brushes.White, Typeface.Default);
         var width = Math.Min(words.Width, 420);
         var tag = new Rect(box.X, box.Bottom + 4, width + 12, words.Height + 6);
@@ -4228,7 +4252,11 @@ public sealed class PageCanvas : Control
         var p = e.TryGetPosition(this, out var at) ? at : doc.Primary is { } primary ? FieldViewRect(primary).Center : default;
         var cmd = PlatformKeys.Command;
         var items = new List<Control>();
-        if (!doc.FieldsFill && FieldAt(p) is { } field)
+        if (LinkMenu(doc, p, cmd) is { Count: > 0 } linkItems)
+        {
+            items.AddRange(linkItems);
+        }
+        else if (!doc.FieldsFill && FieldAt(p) is { } field)
         {
             if (!doc.Selected.Contains(field))
             {
@@ -4303,6 +4331,45 @@ public sealed class PageCanvas : Control
 
     private static MenuItem Item(string header, System.Windows.Input.ICommand command, KeyGesture? gesture = null) =>
         new() { Header = header, Command = command, InputGesture = gesture };
+
+    private static MenuItem Item(string header, Action click, KeyGesture? gesture = null)
+    {
+        var item = new MenuItem { Header = header, InputGesture = gesture };
+        item.Click += (_, _) => click();
+        return item;
+    }
+
+    /// <summary>
+    /// The right-click menu's link part, as in Word: on a link, Edit, Open, Copy Address and
+    /// Remove; on picked words, Copy and Link; on a picture, shape or text box, Link.
+    /// </summary>
+    private List<Control> LinkMenu(DocumentViewModel doc, Point p, KeyModifiers cmd)
+    {
+        var link = new KeyGesture(Key.K, cmd);
+        if (LinkAt(p) is { } on && (doc.FieldsFill || FieldAt(p) == null))
+        {
+            return
+            [
+                Item("Edit Link…", () => _ = doc.EditLinkAsync(on), link),
+                Item("Open Link", () => doc.FollowLink(on)),
+                Item("Copy Address", () => doc.CopyLinkAddress(on)),
+                new Separator(),
+                Item("Remove Link", () => doc.RemoveLink(on)),
+            ];
+        }
+
+        if (doc.PickedText is { } words && words.Lines.Any(q => ToView(words.Page, q).Inflate(2).Contains(p)))
+        {
+            return [Item("Copy", doc.CopyCommand, new KeyGesture(Key.C, cmd)), Item("Link…", doc.LinkCommand, link)];
+        }
+
+        if (doc.FieldsFill && (ImageAt(p) ?? ShapeAt(p) ?? TextBoxAt(p)) is { } item && DocumentViewModel.Linkable(item))
+        {
+            return [Item("Link…", () => _ = doc.LinkObjectAsync(item), link)];
+        }
+
+        return [];
+    }
 
     /// <summary>Places a field of the default size with its top-left corner at a point.</summary>
     private void PlaceAt(DocumentViewModel doc, EditorTool tool, int page, Point p)

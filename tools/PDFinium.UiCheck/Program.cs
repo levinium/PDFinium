@@ -1061,30 +1061,26 @@ DragTo(PagePoint(66, 346), PagePoint(112, 370));
 Check(doc.Session.Comments.Any(c => c.Kind == CommentKind.Whiteout), "Whiteout draws a white box");
 Shot("16-shapes");
 
-// Links: drag out an area with the Link tool, say where it goes, and a click with Select opens it.
-doc.SetToolCommand.Execute(EditorTool.Link);
+// Links: with nothing picked, Link lets you drag out an area; a popup under it asks where it
+// goes, and a click with Select opens it.
+doc.SelectComment(null);
+doc.LinkCommand.Execute(null);
+Check(doc.Tool == EditorTool.Link, "Link with nothing picked lets you drag out an area");
 string? opened = null;
 doc.OpenUrl = url => opened = url;
 DragTo(PagePoint(150, 290), PagePoint(290, 312));
 Pump(450);
-var linkDialog = window.OwnedWindows.LastOrDefault();
-var webChoice = linkDialog?.GetVisualDescendants().OfType<RadioButton>().ElementAtOrDefault(1);
-var webBox = linkDialog?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.FindAncestorOfType<NumericUpDown>() == null);
-var addLink = linkDialog?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsDefault);
-Check(webChoice != null && webBox != null && addLink != null, "drawing a link asks where it goes");
-if (webChoice != null && webBox != null && addLink != null)
+var areaPopup = canvas.LinkPopupForCheck;
+Check(areaPopup != null && !areaPopup.UnderlineToggle.IsEffectivelyVisible, "drawing a link opens the link popup under it (no underline for an area)");
+if (areaPopup != null)
 {
-    webChoice.IsChecked = true;
-    webBox.Text = "not an address";
+    areaPopup.Address.Text = "not an address";
     Pump();
-    Check(!addLink.IsEnabled, "a web link needs a real address");
-    webBox.Text = "example.org/help";
+    Check(!areaPopup.Done.IsEnabled && areaPopup.Hint.Text!.Contains("isn't", StringComparison.Ordinal), $"a link needs a real address ({areaPopup.Hint.Text})");
+    areaPopup.Address.Text = "example.org/help";
     Pump();
-    var linkFrame = linkDialog!.CaptureRenderedFrame();
-#pragma warning disable CS0618
-    linkFrame?.Save(Path.Combine(output, "16b-link-dialog.png"));
-#pragma warning restore CS0618
-    addLink.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+    Shot("16b-link-popup");
+    areaPopup.Done.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
     Pump(300);
 }
 
@@ -1110,6 +1106,124 @@ Check(PDFinium.Core.Annotations.LinkTarget.IsSafeUri("tel:(212)%20744-4900") && 
     "phone links open (in the computer's calling app)");
 doc.Session.Undo.Undo();
 Check(!doc.Session.Comments.Any(c => c.IsLink), "adding a link undoes");
+
+// Linking words, as in Word: pick them with Select, Ctrl+K, type where it goes. The words are
+// underlined in link blue by default; the underline isn't a comment of its own.
+var termsText = Wait(doc.PageTextAsync(0));
+var termsAll = string.Concat(termsText.Chars.Select(c => (char)c.CodePoint));
+var termsAt = termsAll.IndexOf("agree to the terms", StringComparison.Ordinal);
+var termsFirst = termsText.Chars[termsAt].Box;
+var termsLast = termsText.Chars[termsAt + "agree to the terms".Length - 1].Box;
+var termsMiddle = 792 - (termsFirst.Bottom + termsFirst.Top) / 2;
+var cardsBefore = doc.Threads.Count;
+doc.SetToolCommand.Execute(EditorTool.Select);
+Pump(700);
+DragTo(PagePoint(termsFirst.Left + 1, termsMiddle), PagePoint(termsLast.Right - 1, termsMiddle));
+Check(doc.PickedText is { Text: "agree to the terms" }, $"the words to link are picked ({doc.PickedText?.Text})");
+canvas.Focus();
+var linkMods = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+window.KeyPress(Key.K, linkMods, PhysicalKey.K, null);
+Pump(400);
+var wordsPopup = canvas.LinkPopupForCheck;
+Check(wordsPopup is { UnderlineToggle: { IsEffectivelyVisible: true, IsChecked: true }, Remove.IsVisible: false },
+    "Ctrl+K on picked words opens the link popup, Underline on by default");
+if (wordsPopup != null)
+{
+    wordsPopup.Address.Text = "212 555 0100";
+    Pump();
+    Check(wordsPopup.Target()?.Uri == "tel:2125550100" && wordsPopup.Hint.Text!.StartsWith("Calls", StringComparison.Ordinal), $"a phone number makes a phone link ({wordsPopup.Hint.Text})");
+    wordsPopup.Address.Text = "ada@example.com";
+    Pump();
+    Check(wordsPopup.Target()?.Uri == "mailto:ada@example.com", "an email address makes an email link");
+    wordsPopup.Address.Text = "example.com/terms";
+    Pump();
+    Shot("16e-link-words-popup");
+    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+    Pump(300);
+}
+
+var wordsLink = doc.Session.Comments.LastOrDefault(c => c.IsLink);
+Check(canvas.LinkPopupForCheck == null && wordsLink is { Link.Uri: "https://example.com/terms", Quads.Count: 1 } && wordsLink.LinkMark is { Color: Comment.LinkBlue } mark && mark.MarkOf == wordsLink,
+    $"Enter adds the link over just those words, underlined in link blue ({wordsLink?.Link?.Uri}, {wordsLink?.Quads.Count} line)");
+Check(doc.Threads.Count == cardsBefore && doc.PickedText == null, "the underline isn't listed as a comment");
+Shot("16f-linked-words");
+opened = null;
+Click(PagePoint((termsFirst.Left + termsLast.Right) / 2, termsMiddle));
+Check(opened == "https://example.com/terms", $"a click on the linked words opens the address ({opened})");
+
+// Right-click on a link: Edit, Open, Copy Address, Remove.
+var linkSpot = PagePoint((termsFirst.Left + termsLast.Right) / 2, termsMiddle);
+window.MouseMove(linkSpot);
+window.MouseDown(linkSpot, MouseButton.Right, RawInputModifiers.RightMouseButton);
+window.MouseUp(linkSpot, MouseButton.Right);
+Pump(300);
+var linkMenu = canvas.LastMenu?.ItemsSource?.OfType<MenuItem>().Select(m => m.Header as string).ToList() ?? [];
+Check(canvas.LastMenu?.IsOpen == true && linkMenu.SequenceEqual(["Edit Link…", "Open Link", "Copy Address", "Remove Link"]), $"right-click on a link offers Edit, Open, Copy Address and Remove ({string.Join(", ", linkMenu)})");
+canvas.LastMenu?.Close();
+Pump();
+string? copiedAddress = null;
+doc.CopyText = t => copiedAddress = t;
+doc.CopyLinkAddress(wordsLink!);
+Check(copiedAddress == "https://example.com/terms", "Copy Address copies it");
+
+// Edit Link: the popup shows it as it is; Underline off takes the underline away.
+_ = doc.EditLinkAsync(wordsLink!);
+Pump(400);
+var editPopup = canvas.LinkPopupForCheck;
+Check(editPopup is { Remove.IsVisible: true, UnderlineToggle.IsChecked: true } && editPopup.Address.Text == "https://example.com/terms", "Edit Link shows where it goes now, with Remove Link");
+if (editPopup != null)
+{
+    editPopup.UnderlineToggle.IsChecked = false;
+    editPopup.Done.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+    Pump(300);
+}
+
+Check(doc.UnderlineOf(wordsLink!) == null && !doc.Session.Comments.Any(c => c.MarkOf != null) && doc.Session.Comments.Contains(wordsLink!), "Underline off takes the underline away and keeps the link");
+doc.Session.Undo.Undo();
+Check(doc.UnderlineOf(wordsLink!) != null, "undo puts the underline back");
+
+// Remove Link: the link and its underline go; the words stay.
+_ = doc.EditLinkAsync(wordsLink!);
+Pump(400);
+canvas.LinkPopupForCheck?.Remove.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+Pump(300);
+Check(!doc.Session.Comments.Any(c => c.IsLink || c.MarkOf != null), "Remove Link takes the link and its underline away");
+doc.Session.Undo.Undo();
+Check(doc.Session.Comments.Contains(wordsLink!) && doc.UnderlineOf(wordsLink!) != null, "undo brings both back");
+doc.RemoveLink(wordsLink!);
+
+// A picture, shape or text box can be linked as a whole; its link moves, stretches and goes
+// with it.
+var box = new Comment { Kind = CommentKind.Rectangle, PageIndex = 0, Rect = new PdfRect(300, 100, 400, 160), Color = 0x1565C0, LineWidth = 2 };
+doc.Session.Comments.Add(box);
+doc.SelectComment(box);
+doc.LinkCommand.Execute(null);
+Pump(400);
+var boxPopup = canvas.LinkPopupForCheck;
+Check(boxPopup is { UnderlineToggle.IsEffectivelyVisible: false }, "Link on a picked shape opens the popup (no underline choice)");
+if (boxPopup != null)
+{
+    boxPopup.ToPage.IsChecked = true;
+    Pump();
+    boxPopup.Done.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+    Pump(300);
+}
+
+var boxLink = doc.Session.Comments.LastOrDefault(c => c.IsLink);
+Check(boxLink is { Quads.Count: 0, Link.Page: >= 0 } && boxLink.Rect == box.Rect && boxLink.LinkMark == null, "the whole shape goes to the page");
+using (doc.Session.Undo.Group("Move shape"))
+{
+    box.Rect = new PdfRect(320, 200, 520, 260);
+}
+
+Check(boxLink?.Rect == box.Rect, $"moving and stretching the shape takes its link along ({boxLink?.Rect})");
+doc.Session.Undo.Undo();
+Check(boxLink?.Rect == new PdfRect(300, 100, 400, 160) && box.Rect == boxLink.Rect, "undo puts both back");
+doc.DeleteComment(box);
+Check(!doc.Session.Comments.Any(c => c.IsLink), "deleting the shape deletes its link");
+doc.Session.Undo.Undo();
+Check(doc.Session.Comments.Contains(box) && doc.Session.Comments.Contains(boxLink!), "undo brings both back");
+doc.DeleteComment(box);
 
 // Comment layering: an ellipse drawn over the box is in front; Cmd/Ctrl+Shift+[ sends it behind,
 // and then a click where their outlines cross picks the box. Shapes are picked by their outline.

@@ -1,48 +1,304 @@
+using CommunityToolkit.Mvvm.Input;
 using PDFinium.Core.Annotations;
 using PDFinium.Pdfium;
 
 namespace PDFinium.App.ViewModels;
 
-/// <summary>Links: areas of a page that go to another page or a web address when clicked.</summary>
+/// <summary>Where a link goes and how linked words look: underlined, in a colour.</summary>
+public sealed record LinkChoice(LinkTarget Target, bool Underline, uint Color);
+
+/// <summary>The answer to the link popup: a choice, or Remove.</summary>
+public sealed record LinkAnswer(LinkChoice? Choice, bool Remove);
+
+/// <summary>
+/// What the link popup asks about: the lines or area on a page it opens under, the link as it is
+/// now (null for a new one), whether it is words (which can be underlined), and what to suggest.
+/// </summary>
+public sealed record LinkAsk(int Page, IReadOnlyList<PdfRect> Area, LinkChoice? Current, bool ForText, bool CanRemove, string? Suggested, int SuggestedPage);
+
+/// <summary>
+/// Links: words, objects or areas of a page that go to another page, a web address, an email
+/// address or a phone number when clicked. Link (Ctrl+K) links whatever is picked.
+/// </summary>
 public sealed partial class DocumentViewModel
 {
-    /// <summary>Asks where a link goes (the current target, the page to suggest); set by the window.</summary>
-    public Func<LinkTarget?, int, Task<LinkTarget?>>? AskLink { get; set; }
+    /// <summary>Opens the link popup under an area of the page; set by the page view.</summary>
+    public Func<LinkAsk, Task<LinkAnswer?>>? AskLink { get; set; }
 
     /// <summary>Opens a web address in the browser; set by the window.</summary>
     public Action<string>? OpenUrl { get; set; }
 
-    /// <summary>Asks where it goes, then adds a link over <paramref name="area"/>; nothing if the question is cancelled.</summary>
-    public async Task<Comment?> AddLinkAsync(int pageIndex, PdfRect area)
+    /// <summary>
+    /// Link: picked words or a picked picture, shape or text box get a link; a picked link is
+    /// edited; with nothing picked, the Link tool lets you drag out an area.
+    /// </summary>
+    [RelayCommand]
+    private async Task Link()
     {
-        if (AskLink == null || await AskLink(null, CurrentPage - 1) is not { } target)
+        if (PickedText is { } words)
+        {
+            await LinkWordsAsync(words);
+        }
+        else if (SelectedComment is { IsLink: true } link)
+        {
+            await EditLinkAsync(link);
+        }
+        else if (SelectedComment is { } item && Linkable(item))
+        {
+            await LinkObjectAsync(item);
+        }
+        else
+        {
+            // The button again, with nothing picked: back to Select.
+            Tool = Tool == EditorTool.Link ? EditorTool.Select : EditorTool.Link;
+        }
+    }
+
+    /// <summary>Pictures, shapes and text boxes can be linked as a whole; notes and marks can't.</summary>
+    public static bool Linkable(Comment c) => !c.IsReply && (c.IsImage || c.IsShape || c.IsTextBox);
+
+    /// <summary>A link over picked words: one area per line, underlined by default.</summary>
+    public async Task<Comment?> LinkWordsAsync(PickedText words)
+    {
+        var suggested = Views.LinkPopup.Parse(words.Text) != null ? words.Text.Trim() : null;
+        if (AskLink == null || await AskLink(new LinkAsk(words.Page, words.Lines, null, ForText: true, CanRemove: false, suggested, CurrentPage - 1)) is not { Choice: { } choice })
         {
             return null;
         }
 
-        var link = new Comment
+        using (Session.Undo.Group("Add link"))
         {
-            Kind = CommentKind.Link,
-            PageIndex = pageIndex,
-            Rect = new PdfRect(Math.Min(area.Left, area.Right), Math.Min(area.Bottom, area.Top), Math.Max(area.Left, area.Right), Math.Max(area.Bottom, area.Top)),
-            Link = target,
-            Author = AuthorSource(),
-        };
-        Session.Comments.Add(link);
-        SelectComment(link);
-        return link;
-    }
-
-    /// <summary>Asks again where a link goes.</summary>
-    public async Task ChangeLinkAsync(Comment link)
-    {
-        if (AskLink != null && await AskLink(link.Link, link.Link?.Page ?? CurrentPage - 1) is { } target)
-        {
-            link.Link = target;
+            var link = NewLink(words.Page, words.Lines, choice);
+            PickedText = null;
+            return link;
         }
     }
 
-    /// <summary>Goes where a link points: its page, or its web address in the browser.</summary>
+    /// <summary>A link over a whole picture, shape or text box.</summary>
+    public async Task<Comment?> LinkObjectAsync(Comment item)
+    {
+        if (AskLink == null || await AskLink(new LinkAsk(item.PageIndex, [item.Rect], null, ForText: false, CanRemove: false, null, CurrentPage - 1)) is not { Choice: { } choice })
+        {
+            return null;
+        }
+
+        using (Session.Undo.Group("Add link"))
+        {
+            return NewLink(item.PageIndex, [item.Rect], choice, area: true);
+        }
+    }
+
+    /// <summary>Asks where it goes, then adds a link over a drawn <paramref name="area"/>; nothing if the popup is closed.</summary>
+    public async Task<Comment?> AddLinkAsync(int pageIndex, PdfRect area)
+    {
+        var upright = new PdfRect(Math.Min(area.Left, area.Right), Math.Min(area.Bottom, area.Top), Math.Max(area.Left, area.Right), Math.Max(area.Bottom, area.Top));
+        if (AskLink == null || await AskLink(new LinkAsk(pageIndex, [upright], null, ForText: false, CanRemove: false, null, CurrentPage - 1)) is not { Choice: { } choice })
+        {
+            return null;
+        }
+
+        using (Session.Undo.Group("Add link"))
+        {
+            var link = NewLink(pageIndex, [upright], choice, area: true);
+            SelectComment(link);
+            return link;
+        }
+    }
+
+    private Comment NewLink(int page, IReadOnlyList<PdfRect> lines, LinkChoice choice, bool area = false)
+    {
+        var link = new Comment
+        {
+            Kind = CommentKind.Link,
+            PageIndex = page,
+            Rect = Bounds(lines),
+            Quads = area ? [] : lines,
+            Link = choice.Target,
+            Color = choice.Color,
+            Author = AuthorSource(),
+        };
+        Session.Comments.Add(link);
+        if (!area && choice.Underline)
+        {
+            AddLinkMark(link, choice.Color);
+        }
+
+        return link;
+    }
+
+    /// <summary>
+    /// A link's underline, if it has one on the page now. The link keeps its mark when the mark is
+    /// taken off, so undo (which puts the same mark back) needs nothing more.
+    /// </summary>
+    public Comment? UnderlineOf(Comment link) => link.LinkMark is { } mark && Session.Comments.Contains(mark) ? mark : null;
+
+    /// <summary>The link's underline: an Underline mark under its words, in its colour.</summary>
+    private void AddLinkMark(Comment link, uint color)
+    {
+        if (link.LinkMark is { } kept)
+        {
+            kept.Quads = link.Quads;
+            kept.Rect = link.Rect;
+            kept.Color = color;
+            Session.Comments.Add(kept);
+            return;
+        }
+
+        var mark = new Comment
+        {
+            Kind = CommentKind.Underline,
+            PageIndex = link.PageIndex,
+            Rect = link.Rect,
+            Quads = link.Quads,
+            Color = color,
+            Author = link.Author,
+            MarkOf = link,
+        };
+        link.LinkMark = mark;
+        Session.Comments.Add(mark);
+    }
+
+    /// <summary>Asks again where a link goes and how it looks; Remove takes it away.</summary>
+    public async Task EditLinkAsync(Comment link)
+    {
+        if (link.Link is not { } target || AskLink == null)
+        {
+            return;
+        }
+
+        var words = link.Quads.Count > 0;
+        var underline = UnderlineOf(link);
+        var current = new LinkChoice(target, underline != null, underline?.Color ?? (words ? link.Color : Comment.LinkBlue));
+        var area = words ? link.Quads : [link.Rect];
+        if (await AskLink(new LinkAsk(link.PageIndex, area, current, ForText: words, CanRemove: true, null, target.Page >= 0 ? target.Page : CurrentPage - 1)) is not { } answer)
+        {
+            return;
+        }
+
+        if (answer.Remove)
+        {
+            RemoveLink(link);
+            return;
+        }
+
+        if (answer.Choice is not { } choice || choice == current)
+        {
+            return;
+        }
+
+        using (Session.Undo.Group("Change link"))
+        {
+            link.Link = choice.Target;
+            link.Color = choice.Color;
+            if (!words)
+            {
+                return;
+            }
+
+            if (choice.Underline && underline != null)
+            {
+                underline.Color = choice.Color;
+            }
+            else if (choice.Underline)
+            {
+                AddLinkMark(link, choice.Color);
+            }
+            else if (underline != null)
+            {
+                Session.Comments.Remove(underline);
+            }
+        }
+    }
+
+    /// <summary>Takes a link away, with its underline: the words or object stay.</summary>
+    public void RemoveLink(Comment link)
+    {
+        using (Session.Undo.Group("Remove link"))
+        {
+            if (UnderlineOf(link) is { } mark)
+            {
+                Session.Comments.Remove(mark);
+            }
+
+            Session.Comments.Remove(link);
+            if (ReferenceEquals(SelectedComment, link))
+            {
+                SelectComment(null);
+            }
+        }
+    }
+
+    /// <summary>Puts a link's address (or "Page 3") on the clipboard.</summary>
+    public void CopyLinkAddress(Comment link)
+    {
+        if (link.Link is { } target)
+        {
+            CopyText?.Invoke(target.Uri is { } uri
+                ? uri.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("tel:", StringComparison.OrdinalIgnoreCase) ? Uri.UnescapeDataString(uri[(uri.IndexOf(':') + 1)..]) : uri
+                : target.Text);
+        }
+    }
+
+    /// <summary>Where each picture, shape and text box was, so its links can follow it.</summary>
+    private readonly Dictionary<Comment, PdfRect> _objectPlaces = new(ReferenceEqualityComparer.Instance);
+
+    private void KeepPlace(Comment c)
+    {
+        if (Linkable(c))
+        {
+            _objectPlaces[c] = c.Rect;
+        }
+    }
+
+    /// <summary>The links lying on an object: on its page and inside where it is (or was).</summary>
+    private List<Comment> LinksOn(Comment item, PdfRect area) => !Linkable(item) ? [] :
+        [.. Session.Comments.Where(c => c.IsLink && c.PageIndex == item.PageIndex
+            && c.Rect.Left >= area.Left - 1 && c.Rect.Right <= area.Right + 1 && c.Rect.Bottom >= area.Bottom - 1 && c.Rect.Top <= area.Top + 1)];
+
+    /// <summary>
+    /// A picture, shape or text box moved or changed size: the links on it go with it, stretched
+    /// as it was. Undo puts the links back itself, so nothing is carried while undoing.
+    /// </summary>
+    private void CarryLinks(Comment item)
+    {
+        if (!_objectPlaces.TryGetValue(item, out var was))
+        {
+            return;
+        }
+
+        var now = item.Rect;
+        _objectPlaces[item] = now;
+        if (Session.Undo.IsReplaying || was == now)
+        {
+            return;
+        }
+
+        var sx = was.Right - was.Left is > 0.01 and var w ? (now.Right - now.Left) / w : 1;
+        var sy = was.Top - was.Bottom is > 0.01 and var h ? (now.Top - now.Bottom) / h : 1;
+        PdfRect Map(PdfRect r) => new(
+            now.Left + (r.Left - was.Left) * sx, now.Bottom + (r.Bottom - was.Bottom) * sy,
+            now.Left + (r.Right - was.Left) * sx, now.Bottom + (r.Top - was.Bottom) * sy);
+
+        foreach (var link in LinksOn(item, was))
+        {
+            link.Rect = Map(link.Rect);
+            if (link.Quads.Count > 0)
+            {
+                link.Quads = [.. link.Quads.Select(Map)];
+            }
+
+            if (UnderlineOf(link) is { } mark)
+            {
+                mark.Rect = link.Rect;
+                mark.Quads = link.Quads;
+            }
+        }
+    }
+
+    private static PdfRect Bounds(IReadOnlyList<PdfRect> lines) => new(
+        lines.Min(q => q.Left), lines.Min(q => q.Bottom), lines.Max(q => q.Right), lines.Max(q => q.Top));
+
+    /// <summary>Goes where a link points: its page, or its address in the browser, mail or phone app.</summary>
     public void FollowLink(Comment link)
     {
         switch (link.Link)

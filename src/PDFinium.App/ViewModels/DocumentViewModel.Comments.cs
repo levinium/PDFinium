@@ -184,7 +184,7 @@ public sealed partial class DocumentViewModel
     public ObservableCollection<CommentThread> Threads { get; } = [];
 
     /// <summary>Notes not yet resolved.</summary>
-    public int OpenCommentCount => Session.Comments.Count(c => !c.IsReply && !c.Resolved && !c.IsLink);
+    public int OpenCommentCount => Session.Comments.Count(c => !c.IsReply && !c.Resolved && !c.IsLink && c.MarkOf == null);
 
     public string CommentsHeader => OpenCommentCount > 0 ? $"Comments ({OpenCommentCount})" : "Comments";
 
@@ -291,6 +291,7 @@ public sealed partial class DocumentViewModel
         foreach (var c in Session.Comments)
         {
             c.PropertyChanged += OnCommentPropertyChanged;
+            KeepPlace(c);
         }
 
         Selected.CollectionChanged += (_, _) =>
@@ -526,6 +527,16 @@ public sealed partial class DocumentViewModel
                 Session.Comments.Remove(reply);
             }
 
+            if (comment.IsLink && UnderlineOf(comment) is { } mark)
+            {
+                Session.Comments.Remove(mark);
+            }
+
+            foreach (var link in LinksOn(comment, comment.Rect))
+            {
+                RemoveLink(link);
+            }
+
             Session.Comments.Remove(comment);
         }
     }
@@ -535,11 +546,13 @@ public sealed partial class DocumentViewModel
         foreach (var c in e.OldItems?.OfType<Comment>() ?? [])
         {
             c.PropertyChanged -= OnCommentPropertyChanged;
+            _objectPlaces.Remove(c);
         }
 
         foreach (var c in e.NewItems?.OfType<Comment>() ?? [])
         {
             c.PropertyChanged += OnCommentPropertyChanged;
+            KeepPlace(c);
         }
 
         if (SelectedComment != null && !Session.Comments.Contains(SelectedComment))
@@ -553,6 +566,11 @@ public sealed partial class DocumentViewModel
 
     private void OnCommentPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(Comment.Rect) && sender is Comment moved)
+        {
+            CarryLinks(moved);
+        }
+
         if (e.PropertyName == nameof(Comment.Resolved))
         {
             OnPropertyChanged(nameof(OpenCommentCount));
@@ -575,7 +593,7 @@ public sealed partial class DocumentViewModel
     private void RebuildThreads()
     {
         var replies = Session.Comments.Where(c => c.InReplyTo != null).ToLookup(c => c.InReplyTo!);
-        var notes = Session.Comments.Where(c => !c.IsReply && !c.IsLink)
+        var notes = Session.Comments.Where(c => !c.IsReply && !c.IsLink && c.MarkOf == null)
             .OrderBy(c => c.PageIndex)
             .ThenByDescending(c => Math.Round(c.Rect.Top / 4)) // Same line: left to right.
             .ThenBy(c => c.Rect.Left);

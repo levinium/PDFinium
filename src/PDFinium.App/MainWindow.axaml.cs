@@ -174,6 +174,7 @@ public partial class MainWindow : Window, IShell
         Add(Key.Y, KeyModifiers.None, () => Doc()?.RedoCommand);
         Add(Key.F, KeyModifiers.None, () => Doc()?.OpenFindCommand);
         Add(Key.D, KeyModifiers.None, () => Doc()?.DuplicateCommand);
+        Add(Key.K, KeyModifiers.None, () => Doc()?.LinkCommand, _ => { }); // Not while typing.
         Add(Key.X, KeyModifiers.None, () => Doc()?.CutCommand, t => t.Cut());
         Add(Key.C, KeyModifiers.None, () => Doc()?.CopyCommand, t => t.Copy());
         Add(Key.V, KeyModifiers.None, () => Doc()?.PasteCommand, t => t.Paste());

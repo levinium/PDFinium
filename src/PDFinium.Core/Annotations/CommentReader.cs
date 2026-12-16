@@ -142,6 +142,18 @@ public static class CommentReader
             all.AddRange(threads[note]);
         }
 
+        // A link's underline (saved as an Underline marked /Subj (Link)) is its style, not a comment.
+        var links = all.Where(c => c.IsLink).ToList();
+        foreach (var mark in all.Where(c => c.Kind == CommentKind.Underline && c.InReplyTo == null && records.TryGetValue(c.ObjectNumber ?? -1, out var rec) && Text(source, rec.Dict, "Subj") == "Link").ToList())
+        {
+            var owner = links.FirstOrDefault(l => l.LinkMark == null && l.PageIndex == mark.PageIndex && Overlap(l.Rect, mark.Rect) > 0.8);
+            if (owner != null)
+            {
+                owner.LinkMark = mark;
+                mark.MarkOf = owner;
+            }
+        }
+
         foreach (var c in all)
         {
             c.Saved = c.Values();
@@ -168,6 +180,15 @@ public static class CommentReader
         _ => null,
     };
 
+    /// <summary>How much of the smaller rectangle the two share, from 0 to 1.</summary>
+    private static double Overlap(Pdfium.PdfRect a, Pdfium.PdfRect b)
+    {
+        var w = Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left);
+        var h = Math.Min(a.Top, b.Top) - Math.Max(a.Bottom, b.Bottom);
+        var smaller = Math.Min(a.Width * a.Height, b.Width * b.Height);
+        return w <= 0 || h <= 0 || smaller <= 0 ? 0 : w * h / smaller;
+    }
+
     /// <summary>QuadPoints as one rectangle per quadrilateral (lines of text are upright or nearly so).</summary>
     private static List<Pdfium.PdfRect> Quads(PdfSource source, DictionaryToken dict)
     {
@@ -187,7 +208,7 @@ public static class CommentReader
     {
         var rect = source.Rect(source.Get<ArrayToken>(dict, "Rect")) ?? new Pdfium.PdfRect(0, 0, 20, 20);
         var markup = kind is CommentKind.Highlight or CommentKind.Underline or CommentKind.StrikeOut;
-        var quads = markup ? Quads(source, dict) : [];
+        var quads = markup || kind == CommentKind.Link ? Quads(source, dict) : [];
         if (markup && quads.Count == 0)
         {
             quads.Add(rect);

@@ -114,9 +114,11 @@ public static class CommentWriter
                         dict["RC"] = null; // Rich text would show the old words in Acrobat.
                     }
 
-                    if (c.IsMarkup && saved != null && saved.Color != c.Color)
+                    if (c.IsMarkup && saved != null && (saved.Color != c.Color || !saved.Quads.SequenceEqual(c.Quads)))
                     {
                         dict["AP"] = new PdfDict().Set("N", writer.Add(MarkupAppearance(c)));
+                        dict["QuadPoints"] = QuadPoints(c.Quads);
+                        dict["Rect"] = Bounds(c.Quads);
                     }
 
                     if (c.IsTextBox)
@@ -261,9 +263,14 @@ public static class CommentWriter
                     .Set("CreationDate", new PdfTextString(CommentReader.FormatDate(c.Modified)))
                     .Set("F", PdfNumber.Int(4))
                     .Set("P", pageRef)
-                    .Set("QuadPoints", new PdfArray([.. c.Quads.SelectMany(q => new[] { q.Left, q.Top, q.Right, q.Top, q.Left, q.Bottom, q.Right, q.Bottom }).Select(v => (PdfValue)new PdfNumber(v))]))
+                    .Set("QuadPoints", QuadPoints(c.Quads))
                     .Set("AP", new PdfDict().Set("N", writer.Add(MarkupAppearance(c))));
                 Fill(markup, c, now);
+                if (c.MarkOf != null)
+                {
+                    markup.Set("Subj", new PdfTextString("Link"));
+                }
+
                 markup["Rect"] = Bounds(c.Quads);
                 edits.Append(c.PageIndex, reference);
                 if (c.Resolved)
@@ -324,6 +331,9 @@ public static class CommentWriter
     {
         var r = c.Rect;
         dict["Rect"] = PdfArray.Numbers(r.Left, r.Bottom, r.Right, r.Top);
+
+        // Linked words over more than one line: only the words are live, not the box around them.
+        dict["QuadPoints"] = c.Quads.Count > 0 ? QuadPoints(c.Quads) : null;
         dict["Dest"] = null;
         dict["A"] = null;
         if (c.Link?.Uri is { } uri)
@@ -339,6 +349,9 @@ public static class CommentWriter
                 : new PdfArray([pageRef, new PdfName("Fit")]);
         }
     }
+
+    private static PdfArray QuadPoints(IReadOnlyList<Pdfium.PdfRect> quads) =>
+        new([.. quads.SelectMany(q => new[] { q.Left, q.Top, q.Right, q.Top, q.Left, q.Bottom, q.Right, q.Bottom }).Select(v => (PdfValue)new PdfNumber(v))]);
 
     private static void Forget(CommentRecord record, PageAnnotEdits edits)
     {

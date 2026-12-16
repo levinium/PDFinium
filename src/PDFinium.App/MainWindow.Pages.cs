@@ -279,9 +279,6 @@ public partial class MainWindow
     public Task<Views.BackgroundChoice?> AskBackgroundAsync(Core.PageBackground start, int pageCount, int pickedCount, Func<Task<Views.ChosenPicture?>> pickPicture) =>
         Views.WatermarkDialog.AskBackgroundAsync(this, start, pageCount, pickedCount, pickPicture);
 
-    public Task<Core.Annotations.LinkTarget?> AskLinkAsync(Core.Annotations.LinkTarget? current, int pageCount, int currentPage) =>
-        Views.LinkDialog.AskAsync(this, current, pageCount, currentPage);
-
     public async Task<string?> PickFolderAsync(string title)
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });

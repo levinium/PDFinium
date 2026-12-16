@@ -153,8 +153,22 @@ public sealed class Comment : INotifyPropertyChanged
     /// <summary>A text box's font size in points.</summary>
     public double FontSize { get => _fontSize; set => Set(ref _fontSize, Math.Clamp(value, 4, 144)); }
 
-    /// <summary>For marked-up text: one rectangle per line, in PDF user space. <see cref="Rect"/> bounds them.</summary>
-    public IReadOnlyList<PdfRect> Quads { get; init; } = [];
+    private IReadOnlyList<PdfRect> _quads = [];
+
+    /// <summary>
+    /// For marked-up or linked text: one rectangle per line, in PDF user space. <see cref="Rect"/>
+    /// bounds them. A link over an area or an object has none.
+    /// </summary>
+    public IReadOnlyList<PdfRect> Quads { get => _quads; set => Set(ref _quads, value); }
+
+    /// <summary>A link's underline: an Underline mark under the same words (saved as /Subj (Link)), moved and removed with it.</summary>
+    public Comment? LinkMark { get; set; }
+
+    /// <summary>An underline that is a link's style, not a comment: the link it belongs to.</summary>
+    public Comment? MarkOf { get; set; }
+
+    /// <summary>The colour Word gives links.</summary>
+    public const uint LinkBlue = 0x0563C1;
 
     private string _quote = "";
 
@@ -224,7 +238,7 @@ public sealed class Comment : INotifyPropertyChanged
     /// <summary>Marked done (Acrobat's "Completed" review state). Only notes are resolved, not replies.</summary>
     public bool Resolved { get => _resolved; set => Set(ref _resolved, value); }
 
-    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends, Link, Opacity);
+    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends, Link, Opacity, Quads);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -258,4 +272,4 @@ public sealed class Comment : INotifyPropertyChanged
 }
 
 /// <summary>The parts of a comment PDFinium edits, compared to decide whether it changed.</summary>
-internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends, LinkTarget? Link, double Opacity);
+internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends, LinkTarget? Link, double Opacity, IReadOnlyList<PdfRect> Quads);

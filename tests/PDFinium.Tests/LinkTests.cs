@@ -57,4 +57,54 @@ public class LinkTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public async Task Linked_words_keep_their_lines_and_underline()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "pdfinium-linked-words-" + Guid.NewGuid().ToString("N") + ".pdf");
+        File.WriteAllBytes(path, SamplePdf.Create([0]));
+        try
+        {
+            Pdfium.PdfRect[] lines = [new(300, 700, 500, 714), new(72, 680, 160, 694)];
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var link = new Comment { Kind = CommentKind.Link, PageIndex = 0, Rect = new(72, 680, 500, 714), Quads = lines, Link = LinkTarget.ToWeb("https://example.org/a"), Color = Comment.LinkBlue };
+                var mark = new Comment { Kind = CommentKind.Underline, PageIndex = 0, Rect = link.Rect, Quads = lines, Color = Comment.LinkBlue, MarkOf = link };
+                link.LinkMark = mark;
+                doc.Comments.Add(link);
+                doc.Comments.Add(mark);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var link = Assert.Single(doc.Comments, c => c.IsLink);
+                Assert.Equal(2, link.Quads.Count);
+                Assert.Equal(300, link.Quads[0].Left, 3);
+                Assert.Equal("https://example.org/a", link.Link!.Uri);
+                var mark = Assert.Single(doc.Comments, c => c.Kind == CommentKind.Underline);
+                Assert.Same(mark, link.LinkMark);
+                Assert.Same(link, mark.MarkOf);
+                Assert.Equal(Comment.LinkBlue, mark.Color);
+
+                // Moved: its lines go with it, and stay saved.
+                link.Quads = [.. lines.Select(q => new Pdfium.PdfRect(q.Left, q.Bottom - 100, q.Right, q.Top - 100))];
+                link.Rect = new(72, 580, 500, 614);
+                mark.Quads = link.Quads;
+                mark.Rect = link.Rect;
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var link = Assert.Single(doc.Comments, c => c.IsLink);
+                Assert.Equal(600, link.Quads[0].Bottom, 3);
+                Assert.Equal(600, link.LinkMark!.Quads[0].Bottom, 3);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

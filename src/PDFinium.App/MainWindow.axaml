@@ -231,9 +231,9 @@
                                   Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.PageInk}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="InkingTool" FontSize="24" /><TextBlock Text="Draw" /></StackPanel>
                     </ToggleButton>
-                    <ToggleButton Classes="rb big" ToolTip.Tip="Add a link: drag over the words or area to click, then choose the page or web address it goes to. While this is on, links show as blue boxes: drag one to move it, double-click it to change where it goes."
+                    <ToggleButton Classes="rb big" Name="LinkButton" ToolTip.Tip="Link (Ctrl+K): links the words, picture, shape or text box you picked, or changes the link you picked. With nothing picked, drag over an area of the page to link it."
                                   IsChecked="{Binding Current.Tool, Mode=OneWay, Converter={x:Static v:Labels.Is}, ConverterParameter=Link, FallbackValue=False}"
-                                  Command="{Binding Current.SetToolCommand, FallbackValue={x:Null}}" CommandParameter="{x:Static vm:EditorTool.Link}">
+                                  Command="{Binding Current.LinkCommand, FallbackValue={x:Null}}">
                       <StackPanel Spacing="2"><ic:FluentIcon Icon="Link" FontSize="24" /><TextBlock Text="Link" /></StackPanel>
                     </ToggleButton>
                   </StackPanel>
