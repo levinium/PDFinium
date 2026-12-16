@@ -3024,6 +3024,15 @@ public sealed partial class PageCanvas : Control
         // Any press lets go of picked words; a press on the text picks new ones below.
         _lastPagePress = Environment.TickCount64;
         doc.PickedText = null;
+
+        // While editing, a click edits what is under it, as in Word; Ctrl+click opens a link.
+        if (doc.Tool is EditorTool.EditContent or EditorTool.Link or EditorTool.Select && e.KeyModifiers.HasFlag(PlatformKeys.Command) && FieldAt(p) == null && LinkAt(p) is { } opened)
+        {
+            CloseEditor(commit: true);
+            doc.FollowLink(opened);
+            e.Handled = true;
+            return;
+        }
         if (doc.ColorPickTarget != null)
         {
             // The eyedropper: the colour under the pointer goes where it was asked for.
@@ -3744,6 +3753,9 @@ public sealed partial class PageCanvas : Control
     }
 
     /// <summary>Where a link goes, in words: its address, or the page.</summary>
+    /// <summary>How to open a link while editing: Ctrl+click (Cmd+click on a Mac), as in Word.</summary>
+    private static readonly string OpenWithKey = OperatingSystem.IsMacOS() ? "   ·   Cmd+click to open" : "   ·   Ctrl+click to open";
+
     private static string LinkWords(Comment link) => link.Link switch
     {
         { Uri: { } uri } when uri.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) => "Email " + Uri.UnescapeDataString(uri[7..]),
@@ -3766,7 +3778,7 @@ public sealed partial class PageCanvas : Control
         }
 
         var box = LinkBoxes(link).Last();
-        var words = Text(LinkWords(link), 11, Brushes.White, Typeface.Default);
+        var words = Text(LinkWords(link) + (doc.Tool == EditorTool.EditContent ? OpenWithKey : "") + "   ·   Right-click to edit or remove", 11, Brushes.White, Typeface.Default);
         var width = Math.Min(words.Width, 420);
         var tag = new Rect(box.X, box.Bottom + 4, width + 12, words.Height + 6);
         if (tag.Bottom > Bounds.Height - 4)

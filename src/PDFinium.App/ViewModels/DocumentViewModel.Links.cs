@@ -43,9 +43,14 @@ public sealed partial class DocumentViewModel
     private async Task Link()
     {
         var area = PrepareLink != null ? await PrepareLink() : null;
-        if (PickedText is { } words)
+        if (PickedText is { } words && LinkOn(words) is { } linked)
         {
-            await LinkWordsAsync(words);
+            PickedText = null;
+            await EditLinkAsync(linked);
+        }
+        else if (PickedText is { } words2)
+        {
+            await LinkWordsAsync(words2);
         }
         else if (SelectedComment is { IsLink: true } link)
         {
@@ -88,6 +93,17 @@ public sealed partial class DocumentViewModel
 
     /// <summary>A link over a whole picture, shape or text box.</summary>
     public Task<Comment?> LinkObjectAsync(Comment item) => LinkAreaAsync(item.PageIndex, item.Rect);
+
+    /// <summary>The link on picked words, if they are (partly) linked already.</summary>
+    public Comment? LinkOn(PickedText words) => Session.Comments.LastOrDefault(c => c.IsLink && c.PageIndex == words.Page
+        && (c.Quads.Count > 0 ? c.Quads : [c.Rect]).Any(q => words.Lines.Any(w => Overlaps(q, w))));
+
+    private static bool Overlaps(PdfRect a, PdfRect b)
+    {
+        var w = Math.Min(a.Right, b.Right) - Math.Max(a.Left, b.Left);
+        var h = Math.Min(a.Top, b.Top) - Math.Max(a.Bottom, b.Bottom);
+        return w > 1 && h > 0.5 * Math.Min(a.Top - a.Bottom, b.Top - b.Bottom);
+    }
 
     /// <summary>The link covering just this area (an object's own link), if there is one.</summary>
     public Comment? LinkOver(int page, PdfRect area) => Session.Comments.FirstOrDefault(c => c.IsLink && c.Quads.Count == 0 && c.PageIndex == page

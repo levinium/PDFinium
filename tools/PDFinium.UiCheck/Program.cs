@@ -966,7 +966,8 @@ Shot("12b-picked-text");
 Check(doc.CopyCommand.CanExecute(null), "Copy is on for picked words");
 doc.CopyCommand.Execute(null);
 Check(copiedText == "Membership application", $"Copy puts the picked words on the clipboard ({copiedText})");
-Click(PagePoint(titleFirst.Left + 20, titleMiddle + 34));
+// In the margin left of the title: clear of the words and of the bar under them.
+Click(PagePoint(titleFirst.Left - 30, titleMiddle));
 Check(doc.PickedText == null, "a click off the text lets go of the words");
 var applicationAt = pageText.Chars[titleAt + "Membership ".Length + 3].Box;
 Pump(700);
@@ -1165,6 +1166,24 @@ string? copiedAddress = null;
 doc.CopyText = t => copiedAddress = t;
 doc.CopyLinkAddress(wordsLink!);
 Check(copiedAddress == "https://example.com/terms", "Copy Address copies it");
+
+// Picking linked words shows Edit Link and Remove Link on the bar; Remove Link takes it away.
+DragTo(PagePoint(termsFirst.Left + 1, termsMiddle), PagePoint(termsLast.Right - 1, termsMiddle));
+Pump(400);
+var linkedBar = canvas.ActionBarForCheck;
+Check(linkedBar.Select(b => b.Tag as string).SequenceEqual(["Copy", "Highlight", "Underline", "Strike", "Edit Link", "Remove Link"]),
+    $"picked linked words offer Edit Link and Remove Link ({string.Join(", ", linkedBar.Select(b => b.Tag))})");
+Shot("16g-linked-words-bar");
+if (linkedBar.FirstOrDefault(b => (string?)b.Tag == "Remove Link") is { } removeButton)
+{
+    Click(removeButton.TranslatePoint(new Point(removeButton.Bounds.Width / 2, removeButton.Bounds.Height / 2), window)!.Value);
+    Pump(300);
+}
+
+Check(!doc.Session.Comments.Any(c => c.IsLink || c.MarkOf != null), "Remove Link on the bar takes the link and its underline away");
+doc.Session.Undo.Undo();
+Check(doc.Session.Comments.Contains(wordsLink!) && doc.UnderlineOf(wordsLink!) != null, "undo brings the link back");
+doc.PickedText = null;
 
 // Edit Link: the popup shows it as it is; Underline off takes the underline away.
 _ = doc.EditLinkAsync(wordsLink!);
@@ -1374,6 +1393,22 @@ if (typingBox != null && linkButton != null)
     Check(renewLink is { Link.Uri: "https://example.org/renew", Quads.Count: 1 } && Math.Abs(renewLink.Quads[0].Left - wordLeft) < 1.5 && Math.Abs(renewLink.Quads[0].Right - wordRight) < 1.5
         && doc.Session.TextOf(titleLine) == "Membership renewal",
         $"just that word is linked, where the page draws it ({renewLink?.Quads.FirstOrDefault().Left:0.0}-{renewLink?.Quads.FirstOrDefault().Right:0.0} vs {wordLeft:0.0}-{wordRight:0.0})");
+
+    // While editing, a plain click on the linked word edits it; Ctrl+click opens the link.
+    var renewPoint = PagePoint((wordLeft + wordRight) / 2, renewalMid);
+    opened = null;
+    window.MouseMove(renewPoint);
+    Pump(200);
+    Check(canvas.HoverLinkForCheck == renewLink, "pointing at the link while editing shows where it goes and how to open it");
+    Shot("17d-edit-link-hover");
+    Click(renewPoint);
+    Pump(300);
+    Check(opened == null && canvas.TypingBoxForCheck != null, "a plain click on a link while editing edits the words");
+    window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+    Pump(200);
+    Click(renewPoint, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);
+    Pump(300);
+    Check(opened == "https://example.org/renew" && canvas.TypingBoxForCheck == null, $"Ctrl+click on a link while editing opens it ({opened})");
 
     // Moving the line with Edit takes its link along; undo brings both back.
     var renewBefore = renewLink!.Rect;

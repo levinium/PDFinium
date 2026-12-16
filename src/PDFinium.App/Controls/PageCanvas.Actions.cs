@@ -168,6 +168,13 @@ public sealed partial class PageCanvas
         var copy = Icon.Copy;
         var link = new BarAction("Link", Icon.Link, () => doc.LinkCommand.Execute(null));
 
+        // Linked already: change it or take it away, in place of Link.
+        List<BarAction> LinkOrEdit(Comment? existing) => existing == null ? [link] :
+        [
+            new BarAction("Edit Link", Icon.Link, () => _ = doc.EditLinkAsync(existing)),
+            new BarAction("Remove Link", Icon.LinkDismiss, () => doc.RemoveLink(existing)),
+        ];
+
         // Words being typed, with some picked.
         if (((TextBox?)_lineEditor ?? _boxEditor) is { } box && Picked(box) is var (pickFrom, pickTo) && pickFrom != pickTo)
         {
@@ -195,7 +202,7 @@ public sealed partial class PageCanvas
                 new BarAction("Highlight", Icon.Highlight, () => Mark(CommentKind.Highlight)),
                 new BarAction("Underline", Icon.TextUnderline, () => Mark(CommentKind.Underline)),
                 new BarAction("Strike", Icon.TextStrikethrough, () => Mark(CommentKind.StrikeOut)),
-                link,
+                .. LinkOrEdit(doc.LinkOn(words)),
             ]);
         }
 
@@ -214,10 +221,9 @@ public sealed partial class PageCanvas
         // A picture, shape or text box comment.
         if (doc.SelectedComment is { } item && DocumentViewModel.Linkable(item) && item.PageIndex < _pageTops.Length && doc.FieldsFill)
         {
-            var linked = doc.LinkOver(item.PageIndex, item.Rect) != null;
             return (() => ToView(item.PageIndex, item.Rect),
             [
-                new BarAction(linked ? "Edit Link" : "Link", Icon.Link, () => doc.LinkCommand.Execute(null)),
+                .. LinkOrEdit(doc.LinkOver(item.PageIndex, item.Rect)),
                 new BarAction("Delete", Icon.Delete, () => doc.DeleteComment(item)),
             ]);
         }
@@ -225,10 +231,9 @@ public sealed partial class PageCanvas
         // A piece of the page picked with Edit.
         if (doc.Tool == EditorTool.EditContent && _selectedItem is { } piece && piece.PageIndex < _pageTops.Length)
         {
-            var linked = doc.LinkOver(piece.PageIndex, doc.Session.BoundsOf(piece)) != null;
             return (() => _selectedItem == piece ? ToView(piece.PageIndex, doc.Session.BoundsOf(piece)) : null,
             [
-                new BarAction(linked ? "Edit Link" : "Link", Icon.Link, () => doc.LinkCommand.Execute(null)),
+                .. LinkOrEdit(doc.LinkOver(piece.PageIndex, doc.Session.BoundsOf(piece))),
                 new BarAction("Delete", Icon.Delete, () => DeleteSelectedItem(doc)),
             ]);
         }
