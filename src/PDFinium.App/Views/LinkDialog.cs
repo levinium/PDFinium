@@ -18,6 +18,11 @@ public static class LinkDialog
             return null;
         }
 
+        if (text.StartsWith("tel:", StringComparison.OrdinalIgnoreCase))
+        {
+            return LinkTarget.IsSafeUri(text) ? text : null;
+        }
+
         if (!text.Contains("://", StringComparison.Ordinal) && !text.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase))
         {
             text = text.Contains('@') && !text.Contains('/') ? "mailto:" + text : "https://" + text;

@@ -691,6 +691,7 @@ public sealed class PageCanvas : Control
             DrawInk(context, [[.. _inkPoints]], pen.Width * Scale, pen.Color, pen.Opacity);
         }
 
+        DrawHoverLink(context, doc);
         if (doc.ColorPickTarget != null && _pickHint is { } hint)
         {
             var words = Text("Click to take this colour (Esc to cancel)", 11, Brushes.White, Typeface.Default);
@@ -3600,9 +3601,68 @@ public sealed class PageCanvas : Control
 
     private static Point Clamp(Point p, Rect r) => new(Math.Clamp(p.X, r.Left, r.Right), Math.Clamp(p.Y, r.Top, r.Bottom));
 
+    /// <summary>The link under the pointer: outlined, with where it goes beside it.</summary>
+    private Comment? _hoverLink;
+
+    /// <summary>For the UI check: the link the pointer is on, if any.</summary>
+    internal Comment? HoverLinkForCheck => _hoverLink;
+
+    private void HoverLink(Comment? link)
+    {
+        if (!ReferenceEquals(link, _hoverLink))
+        {
+            _hoverLink = link;
+            InvalidateVisual();
+        }
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        if (Document != null)
+        {
+            HoverLink(null);
+        }
+    }
+
+    /// <summary>Where a link goes, in words: its address, or the page.</summary>
+    private static string LinkWords(Comment link) => link.Link switch
+    {
+        { Uri: { } uri } when uri.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase) => "Email " + Uri.UnescapeDataString(uri[7..]),
+        { Uri: { } uri } when uri.StartsWith("tel:", StringComparison.OrdinalIgnoreCase) => "Call " + Uri.UnescapeDataString(uri[4..]),
+        { Uri: { } uri } => uri,
+        { Page: >= 0 } target => $"Go to page {target.Page + 1}",
+        _ => "Link",
+    };
+
+    private void DrawHoverLink(DrawingContext context, DocumentViewModel doc)
+    {
+        if (_hoverLink is not { } link || doc.Tool == EditorTool.Link || ReferenceEquals(doc.SelectedComment, link) || link.PageIndex >= _pageTops.Length)
+        {
+            return;
+        }
+
+        var box = ToView(link.PageIndex, link.Rect);
+        context.DrawRectangle(LinkFill, LinkPen, box);
+        var words = Text(LinkWords(link), 11, Brushes.White, Typeface.Default);
+        var width = Math.Min(words.Width, 420);
+        var tag = new Rect(box.X, box.Bottom + 4, width + 12, words.Height + 6);
+        if (tag.Bottom > Bounds.Height - 4)
+        {
+            tag = tag.WithY(box.Y - tag.Height - 4);
+        }
+
+        context.DrawRectangle(new SolidColorBrush(Color.FromArgb(225, 40, 40, 40)), null, tag, 4, 4);
+        using (context.PushClip(tag.Deflate(new Thickness(6, 0))))
+        {
+            context.DrawText(words, new Point(tag.X + 6, tag.Y + 3));
+        }
+    }
+
     private void UpdateCursor(Point p)
     {
         var doc = Document!;
+        HoverLink(doc.Tool != EditorTool.Link && FieldAt(p) == null ? LinkAt(p) : null);
         if (doc.ColorPickTarget != null || doc.IsInkTool)
         {
             Cursor = ToolCursor();
@@ -3619,7 +3679,7 @@ public sealed class PageCanvas : Control
         {
             Cursor = FillsHere(doc, p) && FieldAt(p) is { } f
                 ? new Cursor(f.IsTextLike ? StandardCursorType.Ibeam : StandardCursorType.Hand)
-                : doc.IsFillMode ? Cursor.Default : ToolCursor();
+                : doc.IsFillMode ? (LinkAt(p) != null ? new Cursor(StandardCursorType.Hand) : Cursor.Default) : ToolCursor();
             return;
         }
 

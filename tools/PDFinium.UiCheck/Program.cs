@@ -1068,8 +1068,19 @@ Check(!doc.Threads.Any(t => t.Note.IsLink), "links aren't listed as comments");
 Shot("16c-links");
 doc.SetToolCommand.Execute(EditorTool.Select);
 doc.SelectComment(null);
+window.MouseMove(PagePoint(400, 400));
+Pump(100);
+window.MouseMove(PagePoint(220, 301));
+Pump(200);
+Check(ReferenceEquals(canvas.HoverLinkForCheck, drawnLink), "pointing at a link outlines it and shows where it goes");
+Shot("16d-link-hover");
+window.MouseMove(PagePoint(400, 400));
+Pump(100);
+Check(canvas.HoverLinkForCheck == null, "moving off the link hides that again");
 Click(PagePoint(220, 301));
 Check(opened == "https://example.org/help", $"clicking a link with Select opens its address ({opened})");
+Check(PDFinium.Core.Annotations.LinkTarget.IsSafeUri("tel:(212)%20744-4900") && PDFinium.App.Views.LinkDialog.WebAddress("tel:+12125551234") == "tel:+12125551234",
+    "phone links open (in the computer's calling app)");
 doc.Session.Undo.Undo();
 Check(!doc.Session.Comments.Any(c => c.IsLink), "adding a link undoes");
 

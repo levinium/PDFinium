@@ -45,9 +45,9 @@ public sealed record LinkTarget(int Page, double? Top, string? Uri)
     /// <summary>For a person: "Page 3", the web address, or "No page".</summary>
     public string Text => Uri ?? (Page >= 0 ? $"Page {Page + 1}" : "No page");
 
-    /// <summary>Web and mail addresses only: a file may name a program or a script, which is never opened.</summary>
+    /// <summary>Web, email and phone addresses only: a file may name a program or a script, which is never opened.</summary>
     public static bool IsSafeUri(string? uri) =>
-        System.Uri.TryCreate(uri, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" or "mailto";
+        System.Uri.TryCreate(uri, UriKind.Absolute, out var u) && u.Scheme is "http" or "https" or "mailto" or "tel";
 }
 
 /// <summary>
