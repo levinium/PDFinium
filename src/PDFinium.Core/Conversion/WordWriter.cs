@@ -132,11 +132,12 @@ public static class WordWriter
         var rows = new List<Row>();
         foreach (var line in lines)
         {
-            var piece = new Piece(line.Text, line.Family, line.Size, line.Bold, line.Italic, line.Color, line.Bounds.Left);
+            var pieces = PiecesOf(line);
+            var piece = pieces[0];
             var row = rows.LastOrDefault(r => Math.Abs(r.Baseline - line.Y) < 0.3 * Math.Max(r.Size, line.Size) && line.Bounds.Left >= r.Right - 1);
             if (row == null)
             {
-                rows.Add(new Row([piece], line.Y, line.Size, line.Bounds.Top, line.Bounds.Bottom, line.Bounds.Left, line.Bounds.Right));
+                rows.Add(new Row(pieces, line.Y, line.Size, line.Bounds.Top, line.Bounds.Bottom, line.Bounds.Left, line.Bounds.Right));
                 continue;
             }
 
@@ -153,6 +154,7 @@ public static class WordWriter
             }
 
             row.Pieces.Add(piece);
+            row.Pieces.AddRange(pieces.Skip(1));
             rows[rows.IndexOf(row)] = row with { Top = Math.Max(row.Top, line.Bounds.Top), Bottom = Math.Min(row.Bottom, line.Bounds.Bottom), Right = line.Bounds.Right, Size = size };
         }
 
@@ -194,6 +196,18 @@ public static class WordWriter
 
         blocks.Sort((a, b) => b.Top != a.Top ? b.Top.CompareTo(a.Top) : a.Left.CompareTo(b.Left));
         return blocks;
+    }
+
+    /// <summary>A line's words as pieces in their looks: one piece, or one for each look of a line in several.</summary>
+    private static List<Piece> PiecesOf(TextLine line)
+    {
+        if (line.Spans.Count < 2)
+        {
+            return [new Piece(line.Text, line.Family, line.Size, line.Bold, line.Italic, line.Color, line.Bounds.Left)];
+        }
+
+        return [.. line.Spans.Where(s => s.Start < line.Text.Length).Select(s => new Piece(
+            line.Text.Substring(s.Start, Math.Min(s.Length, line.Text.Length - s.Start)), s.Style.Family, s.Style.Size, s.Style.Bold, s.Style.Italic, s.Style.Color, line.Bounds.Left))];
     }
 
     private static bool Continues(List<Row> run, Row next)

@@ -26,6 +26,12 @@ public sealed record TextRun(
     public double Angle { get; init; }
 
     /// <summary>
+    /// Set on the pieces of one piece of text that PDFinium wrote (its words in several looks, or
+    /// on several lines): read back, they are edited as one again.
+    /// </summary>
+    public string? Group { get; init; }
+
+    /// <summary>
     /// The page's form object (reusable content, a Form XObject) it is drawn inside, by its index
     /// on the page; <see cref="Index"/> is then its index inside that form. Null at the top level.
     /// </summary>
@@ -159,6 +165,9 @@ public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, ui
 public sealed record NewText(string Text, string FontName, double Size, double X, double Y, uint Color)
 {
     public int? FontOf { get; init; }
+
+    /// <summary>Marks the words as a piece of one piece of text, shared with its other pieces (see <see cref="TextRun.Group"/>).</summary>
+    public string? Group { get; init; }
 
     /// <summary>Its baseline's direction, in degrees anticlockwise, turning about (X, Y).</summary>
     public double Angle { get; init; }
@@ -351,7 +360,7 @@ public sealed partial class PdfiumDocument
             FontName(font), Native.FPDFFont_GetFlags(font), Native.FPDFFont_GetWeight(font), angle,
             Rgb(red, green, blue),
             Native.FPDFTextObj_GetTextRenderMode(obj), upright)
-        { Advances = advances, Turned = turned, Angle = turned ? Math.Atan2(m.B, m.A) * 180 / Math.PI : 0 };
+        { Advances = advances, Turned = turned, Angle = turned ? Math.Atan2(m.B, m.A) * 180 / Math.PI : 0, Group = GroupOf(obj) };
     }
 
     private static unsafe string ObjectText(nint obj, nint textPage)
@@ -626,6 +635,7 @@ public sealed partial class PdfiumDocument
                         Native.FPDFText_SetText(text, r.Text);
                         Native.FPDFPageObj_SetFillColor(text, (r.Color >> 16) & 0xFF, (r.Color >> 8) & 0xFF, r.Color & 0xFF, Alpha(r.Opacity));
                         MarkArtifact(doc, text, edit.Artifact);
+                        MarkGroup(doc, text, r.Group);
                         if (r.Invisible)
                         {
                             Native.FPDFTextObj_SetTextRenderMode(text, 3);
@@ -798,6 +808,45 @@ public sealed partial class PdfiumDocument
     }
 
     private static uint Alpha(double opacity) => (uint)Math.Round(Math.Clamp(opacity, 0, 1) * 255);
+
+    /// <summary>The mark PDFinium puts on the pieces of one piece of text; other readers pass over it.</summary>
+    private const string GroupMark = "PDFinium";
+
+    private static void MarkGroup(nint doc, nint obj, string? group)
+    {
+        if (group != null && Native.FPDFPageObj_AddMark(obj, GroupMark) is var mark && mark != 0)
+        {
+            Native.FPDFPageObjMark_SetStringParam(doc, obj, mark, "Item", group);
+        }
+    }
+
+    /// <summary>The piece of text an object is a piece of, if PDFinium wrote it as one.</summary>
+    private static string? GroupOf(nint obj)
+    {
+        var buffer = Marshal.AllocHGlobal(256);
+        try
+        {
+            for (var m = 0; m < Native.FPDFPageObj_CountMarks(obj); m++)
+            {
+                var mark = Native.FPDFPageObj_GetMark(obj, new CULong((uint)m));
+                if (mark == 0 || Native.FPDFPageObjMark_GetName(mark, buffer, new CULong(256), out var nameLength) == 0
+                    || nameLength.Value is < 2 or > 256 || Marshal.PtrToStringUni(buffer, (int)(nameLength.Value / 2) - 1) != GroupMark)
+                {
+                    continue;
+                }
+
+                return Native.FPDFPageObjMark_GetParamStringValue(mark, "Item", buffer, new CULong(256), out var length) != 0 && length.Value is >= 2 and <= 256
+                    ? Marshal.PtrToStringUni(buffer, (int)(length.Value / 2) - 1)
+                    : null;
+            }
+
+            return null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
 
     private static void MarkArtifact(nint doc, nint obj, PageArtifact? artifact)
     {

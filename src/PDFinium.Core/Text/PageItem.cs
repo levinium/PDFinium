@@ -82,6 +82,21 @@ public sealed record AddedShape(int PageIndex, PdfRect Bounds, Annotations.Comme
     public double Opacity { get; init; } = 1;
 }
 
+/// <summary>Words drawn in one style: a piece of rich text.</summary>
+public sealed record StyledRun(string Text, TextStyle Style);
+
+/// <summary>
+/// A stretch of a line's (or paragraph's) words drawn in one of the file's fonts and one look:
+/// from letter <paramref name="Start"/>, <paramref name="Length"/> letters long. The spans of a
+/// line follow on from each other and cover all its words.
+/// </summary>
+/// <param name="Object">One of its text objects, whose font can draw new words in it.</param>
+public sealed record LineSpan(int Start, int Length, TextStyle Style, string OwnFont, IReadOnlyDictionary<char, double> Advances, int Object)
+{
+    /// <summary>Whether its font has every letter of <paramref name="text"/>.</summary>
+    public bool Has(string text) => Advances.Count > 0 && text.All(c => c == '\n' || Advances.ContainsKey(c));
+}
+
 /// <summary>How text is drawn: font, size, weight, slant and colour.</summary>
 public sealed record TextStyle(FieldFont Family, double Size, bool Bold, bool Italic, uint Color)
 {
@@ -95,6 +110,12 @@ public sealed record ItemEdit
 {
     /// <summary>New words for a line of text.</summary>
     public string? Text { get; init; }
+
+    /// <summary>
+    /// Text in more than one style: its words piece by piece, each with its own font, size,
+    /// weight, slant and colour. <see cref="Text"/> then holds all its words together.
+    /// </summary>
+    public IReadOnlyList<StyledRun>? Runs { get; init; }
 
     /// <summary>
     /// Where the item is now. Pictures and graphics fill it; text keeps its size and moves by
@@ -149,7 +170,7 @@ public sealed record ItemEdit
     public LineDash? Dash { get; init; }
 
     /// <summary>Text drawn again in a standard font (rather than kept and moved or recoloured).</summary>
-    public bool Redraws => Text != null || Size != null || Family != null || Bold != null || Italic != null;
+    public bool Redraws => Text != null || Runs != null || Size != null || Family != null || Bold != null || Italic != null;
 
     public bool IsEmpty => this == new ItemEdit();
 }
@@ -181,6 +202,12 @@ public sealed record TextLine(
 
     /// <summary>Its baseline's direction, in degrees anticlockwise: 0 for upright text.</summary>
     public double Angle { get; init; }
+
+    /// <summary>Its words by the look they are drawn in: one span when it is all in one.</summary>
+    public IReadOnlyList<LineSpan> Spans { get; init; } = [];
+
+    /// <summary>The piece of text PDFinium wrote it as part of, if it did (see <see cref="TextRun.Group"/>).</summary>
+    public string? PieceOf { get; init; }
 
     /// <summary>The width of <paramref name="text"/> in its own font at <paramref name="size"/>.</summary>
     public double MeasureOwn(string text, double size) => text.Sum(c => Advances.GetValueOrDefault(c)) * size;
@@ -228,9 +255,9 @@ public sealed record TextLine(
         }
 
         TextLine Line(List<TextRun> current) =>
-            Make(pageIndex, current) with
+            Make(pageIndex, current, advances) with
             {
-                OwnFont = current[0].FontName, Advances = advances[current[0].FontName], Angle = current[0].Angle, Container = current[0].Container,
+                OwnFont = current[0].FontName, Advances = advances[current[0].FontName], Angle = current[0].Angle, Container = current[0].Container, PieceOf = current[0].Group,
             };
 
         var lines = new List<TextLine>();
@@ -256,9 +283,21 @@ public sealed record TextLine(
 
     private static bool Continues(TextRun last, TextRun next)
     {
-        if (next.Container != last.Container || next.FontName != last.FontName || next.Color != last.Color || Math.Abs(next.Size - last.Size) >= 0.05 * last.Size)
+        if (next.Container != last.Container)
         {
             return false;
+        }
+
+        var sameLook = next.FontName == last.FontName && next.Color == last.Color && Math.Abs(next.Size - last.Size) < 0.05 * last.Size;
+        if (!sameLook)
+        {
+            // Words in another look on the same baseline, right after: one line in more than one
+            // style (a bold word in a sentence). Pieces PDFinium wrote as one always join.
+            var size = Math.Max(last.Size, next.Size);
+            var together = last.Group != null && last.Group == next.Group;
+            return last.Upright && next.Upright && Math.Abs(next.Y - last.Y) < 0.2 * Math.Min(last.Size, next.Size)
+                && next.Bounds.Left >= last.Bounds.Left - 0.5
+                && next.Bounds.Left - last.Bounds.Right < (together ? 1.5 : 0.5) * size;
         }
 
         if (last.Upright && next.Upright)
@@ -293,33 +332,70 @@ public sealed record TextLine(
     private static double Gap(TextRun before, TextRun after) =>
         before.Upright ? after.Bounds.Left - before.Bounds.Right : Along(before, after).Along - Advance(before);
 
-    private static TextLine Make(int pageIndex, List<TextRun> runs)
+    /// <summary>The standard look closest to how a run is drawn: its font's family, weight and slant, its size and colour.</summary>
+    public static TextStyle LookOf(TextRun run)
+    {
+        var lower = run.FontName.ToLowerInvariant();
+
+        // PDF font flags: 1 fixed pitch, 2 serif, 64 italic.
+        var family = lower.Contains("courier") || lower.Contains("mono") || lower.Contains("consola") || (run.FontFlags & 1) != 0 ? FieldFont.Courier
+            : lower.Contains("times") || lower.Contains("serif") && !lower.Contains("sans") || lower.Contains("georgia") || lower.Contains("garamond")
+              || lower.Contains("cambria") || lower.Contains("book") || ((run.FontFlags & 2) != 0 && !lower.Contains("sans")) ? FieldFont.Times
+            : FieldFont.Helvetica;
+        var bold = run.FontWeight >= 600 || lower.Contains("bold") || lower.Contains("black") || lower.Contains("heavy") || lower.Contains("semibold");
+        var italic = run.ItalicAngle != 0 || (run.FontFlags & 64) != 0 || lower.Contains("italic") || lower.Contains("oblique");
+        return new TextStyle(family, run.Size, bold, italic, run.Color);
+    }
+
+    private static TextLine Make(int pageIndex, List<TextRun> runs, Dictionary<string, Dictionary<char, double>>? advances = null)
     {
         var text = new System.Text.StringBuilder(runs[0].Text);
+        var spans = new List<LineSpan>();
+        LineSpan Span(TextRun run, int start) =>
+            new(start, 0, LookOf(run), run.FontName, advances?.GetValueOrDefault(run.FontName) ?? run.Advances, run.Index);
+
+        var current = Span(runs[0], 0);
+        var plain = current.Style;
         for (var i = 1; i < runs.Count; i++)
         {
             var gap = Gap(runs[i - 1], runs[i]);
-            if (gap > 0.15 * runs[i].Size && !char.IsWhiteSpace(text[^1]) && !char.IsWhiteSpace(runs[i].Text[0]))
+            var spaced = gap > 0.15 * runs[i].Size && !char.IsWhiteSpace(text[^1]) && !char.IsWhiteSpace(runs[i].Text[0]);
+            if (spaced)
             {
                 text.Append(' ');
+            }
+
+            // A space between two looks goes with the line's own look, so a bold word is just the word.
+            var look = Span(runs[i], spaced && current.Style != plain ? text.Length - 1 : text.Length);
+            if (look.Style != current.Style || look.OwnFont != current.OwnFont)
+            {
+                spans.Add(current with { Length = text.Length - current.Start });
+                current = look;
             }
 
             text.Append(char.IsWhiteSpace(text[^1]) ? runs[i].Text.TrimStart() : runs[i].Text);
         }
 
-        var first = runs[0];
-        var name = first.FontName;
-        var lower = name.ToLowerInvariant();
+        var words = text.ToString().TrimEnd();
+        spans.Add(current with { Length = words.Length - current.Start });
+        spans = [.. spans.Where(s => s.Length > 0)];
 
-        // PDF font flags: 1 fixed pitch, 2 serif, 64 italic.
-        var family = lower.Contains("courier") || lower.Contains("mono") || lower.Contains("consola") || (first.FontFlags & 1) != 0 ? FieldFont.Courier
-            : lower.Contains("times") || lower.Contains("serif") && !lower.Contains("sans") || lower.Contains("georgia") || lower.Contains("garamond")
-              || lower.Contains("cambria") || lower.Contains("book") || ((first.FontFlags & 2) != 0 && !lower.Contains("sans")) ? FieldFont.Times
-            : FieldFont.Helvetica;
-        var bold = first.FontWeight >= 600 || lower.Contains("bold") || lower.Contains("black") || lower.Contains("heavy") || lower.Contains("semibold");
-        var italic = first.ItalicAngle != 0 || (first.FontFlags & 64) != 0 || lower.Contains("italic") || lower.Contains("oblique");
+        // Spaces at the end of a word in another look (a bold word) go with the line's own look after it.
+        for (var i = 0; i + 1 < spans.Count; i++)
+        {
+            while (spans[i].Style != plain && spans[i].Length > 1 && char.IsWhiteSpace(words[spans[i].Start + spans[i].Length - 1]))
+            {
+                spans[i] = spans[i] with { Length = spans[i].Length - 1 };
+                spans[i + 1] = spans[i + 1] with { Start = spans[i + 1].Start - 1, Length = spans[i + 1].Length + 1 };
+            }
+        }
+
+        var first = spans.Count > 0 ? spans[0].Style : LookOf(runs[0]);
         var bounds = new PdfRect(runs.Min(r => r.Bounds.Left), runs.Min(r => r.Bounds.Bottom), runs.Max(r => r.Bounds.Right), runs.Max(r => r.Bounds.Top));
-        return new TextLine(pageIndex, [.. runs.Select(r => r.Index)], text.ToString().TrimEnd(), bounds, first.X, first.Y, first.Size, family, bold, italic, first.Color);
+        return new TextLine(pageIndex, [.. runs.Select(r => r.Index)], words, bounds, runs[0].X, runs[0].Y, runs[0].Size, first.Family, first.Bold, first.Italic, runs[0].Color)
+        {
+            Spans = spans,
+        };
     }
 }
 
@@ -335,6 +411,9 @@ public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, Pd
     : PageItem(PageIndex, Objects, Bounds)
 {
     public TextLine First => Lines[0];
+
+    /// <summary>Its words by the look they are drawn in, across its lines (see <see cref="TextLine.Spans"/>).</summary>
+    public IReadOnlyList<LineSpan> Spans { get; init; } = [];
 
     /// <summary>Lines one under the other become paragraphs; a line on its own stays a line.</summary>
     public static List<PageItem> Gather(IReadOnlyList<TextLine> lines)
@@ -363,6 +442,11 @@ public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, Pd
     private static bool Follows(List<TextLine> run, TextLine next)
     {
         var first = run[0];
+        if (next.PieceOf != null && next.PieceOf == first.PieceOf && next.Angle == 0 && next.Container == first.Container)
+        {
+            return true; // Lines PDFinium wrote as one piece of text.
+        }
+
         if (next.Angle != 0 || first.Angle != 0 || next.Container != first.Container || next.OwnFont != first.OwnFont || next.Family != first.Family || next.Bold != first.Bold || next.Italic != first.Italic || next.Color != first.Color
             || Math.Abs(next.Size - first.Size) > 0.05 * first.Size || Math.Abs(next.X - first.X) > 0.5 * first.Size)
         {
@@ -384,17 +468,39 @@ public sealed record TextParagraph(int PageIndex, IReadOnlyList<int> Objects, Pd
         // A line nearly as wide as the widest runs on into the next; a shorter one ended where the writer ended it.
         var widest = run.Max(l => l.Bounds.Width);
         var text = new System.Text.StringBuilder(run[0].Text);
+        var spans = new List<LineSpan>(run[0].Spans);
         for (var i = 1; i < run.Count; i++)
         {
             var before = run[i - 1];
             text.Append(before.Bounds.Width < 0.75 * widest ? "\n" : before.Text.EndsWith('-') ? "" : " ");
+
+            // The joining space or newline goes with the span before it, so the spans cover every letter.
+            if (spans.Count > 0)
+            {
+                spans[^1] = spans[^1] with { Length = text.Length - spans[^1].Start };
+            }
+
+            var start = text.Length;
             text.Append(run[i].Text);
+            foreach (var span in run[i].Spans)
+            {
+                var moved = span with { Start = span.Start + start };
+                if (spans.Count > 0 && spans[^1].Style == moved.Style && spans[^1].OwnFont == moved.OwnFont)
+                {
+                    spans[^1] = spans[^1] with { Length = moved.Start + moved.Length - spans[^1].Start };
+                }
+                else
+                {
+                    spans.Add(moved);
+                }
+            }
         }
 
         var bounds = new PdfRect(run.Min(l => l.Bounds.Left), run.Min(l => l.Bounds.Bottom), run.Max(l => l.Bounds.Right), run.Max(l => l.Bounds.Top));
         return new TextParagraph(run[0].PageIndex, [.. run.SelectMany(l => l.Objects)], bounds, run, (run[0].Y - run[^1].Y) / (run.Count - 1), text.ToString())
         {
             Container = run[0].Container,
+            Spans = spans,
         };
     }
 }

@@ -65,6 +65,11 @@ public sealed partial class DocumentSession
     public TextStyle StyleOf(PageItem item)
     {
         var e = EditOf(item);
+        if (e.Runs is { Count: > 0 } runs)
+        {
+            return runs[0].Style; // Text in more than one style: its first words' look.
+        }
+
         var line = item as TextLine ?? (item as TextParagraph)?.First;
         return new TextStyle(
             e.Family ?? line?.Family ?? FieldFont.Helvetica,
@@ -101,6 +106,11 @@ public sealed partial class DocumentSession
             return [.. kept.Lines.Select(l => l.Text)];
         }
 
+        if (EditOf(item).Runs != null)
+        {
+            return [.. LayOut(item, box).Select(l => l.Text)];
+        }
+
         var style = StyleOf(item);
         var width = (box ?? EditOf(item).Bounds ?? item.Bounds).Width;
         return AppearanceBuilder.Wrap(t => Measure(item, t, style.Size), TextOf(item), Math.Max(style.Size, width));
@@ -134,6 +144,11 @@ public sealed partial class DocumentSession
     /// <summary>Where wrapping text sits if its box is <paramref name="box"/>: that top, left and width, as tall as its lines.</summary>
     public PdfRect TextBoundsAt(PageItem item, PdfRect box)
     {
+        if (EditOf(item).Runs != null)
+        {
+            return RichBoundsAt(item, box);
+        }
+
         var lines = Math.Max(1, LinesOf(item, box).Count);
         if (item is TextParagraph p)
         {
@@ -178,7 +193,11 @@ public sealed partial class DocumentSession
         }
 
         var bounds = line.Bounds;
-        if (edit.Redraws)
+        if (edit.Runs != null)
+        {
+            bounds = line.Angle == 0 ? RichLineBounds(line) : TurnedBounds(line, Math.Max(4, LayOut(line)[0].Width), LayOut(line)[0].Size);
+        }
+        else if (edit.Redraws)
         {
             var size = edit.Size ?? line.Size;
             var k = size / line.Size;
@@ -215,8 +234,8 @@ public sealed partial class DocumentSession
     public void Edit(PageItem item, Func<ItemEdit, ItemEdit> change, string description, object? mergeKey = null)
     {
         var before = EditOf(item);
-        var after = change(before);
-        if (((item as TextLine)?.Text ?? (item as TextParagraph)?.Text) is { } own && after.Text == own)
+        var after = CarryStyle(item, before, change(before));
+        if (after.Runs == null && ((item as TextLine)?.Text ?? (item as TextParagraph)?.Text) is { } own && after.Text == own)
         {
             after = after with { Text = null }; // Its own words again: no new words to draw.
         }
@@ -497,6 +516,11 @@ public sealed partial class DocumentSession
         {
             var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
             var style = StyleOf(line);
+            if (edit.Runs != null)
+            {
+                return result with { Replace = true, Texts = RichTexts(line, LayOut(line), [line.Y + dy], line.X + dx, line.Angle) };
+            }
+
             return edit.Redraws
                 ? result with { Replace = true, Texts = [new NewText(TextOf(line), style.StandardFont, style.Size, line.X + dx, line.Y + dy, style.Color) { FontOf = OwnFontOf(line)?.Objects[0], Angle = line.Angle }] }
                 : result with { Transform = ObjectMatrix.Translate(dx, dy), Fill = edit.Color };
@@ -512,26 +536,40 @@ public sealed partial class DocumentSession
             }
 
             var style = StyleOf(para);
+            var piece = Guid.NewGuid().ToString("N")[..12];
             var step = LineStepOf(para);
             var first = FirstBaselineAt(para, box);
             var x = para.First.X + dx;
+            if (edit.Runs != null)
+            {
+                var laid = LayOut(para, box);
+                return result with { Replace = true, Texts = RichTexts(para, laid, Baselines(para, laid, box.Top), x) };
+            }
+
             return result with
             {
                 Replace = true,
-                Texts = [.. LinesOf(para, box).Select((text, i) => new NewText(text, style.StandardFont, style.Size, x, first - i * step, style.Color) { FontOf = OwnFontOf(para)?.Objects[0] })],
+                Texts = [.. LinesOf(para, box).Select((text, i) => new NewText(text, style.StandardFont, style.Size, x, first - i * step, style.Color) { FontOf = OwnFontOf(para)?.Objects[0], Group = piece })],
             };
         }
 
         if (item is AddedText added)
         {
             var style = StyleOf(added);
+            var piece = Guid.NewGuid().ToString("N")[..12];
             var box = BoundsOf(added);
             var step = LineStepOf(added);
             var top = FirstBaselineAt(added, box);
+            if (edit.Runs != null)
+            {
+                var laid = LayOut(added, box);
+                return result with { Replace = true, Texts = RichTexts(added, laid, Baselines(added, laid, box.Top), box.Left) };
+            }
+
             return result with
             {
                 Replace = true,
-                Texts = [.. LinesOf(added).Select((text, i) => new NewText(text, style.StandardFont, style.Size, box.Left, top - i * step, style.Color))],
+                Texts = [.. LinesOf(added).Select((text, i) => new NewText(text, style.StandardFont, style.Size, box.Left, top - i * step, style.Color) { Group = piece })],
             };
         }
 
