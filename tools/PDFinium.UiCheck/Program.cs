@@ -1404,6 +1404,18 @@ if (typingBox != null && linkButton != null)
     Click(renewPoint);
     Pump(300);
     Check(opened == null && canvas.TypingBoxForCheck != null, "a plain click on a link while editing edits the words");
+    if (canvas.TypingBoxForCheck is { } caretBox)
+    {
+        caretBox.SelectionStart = caretBox.SelectionEnd = 14;
+        Pump(300);
+        var caretBar = canvas.ActionBarForCheck.Select(b => b.Tag as string).ToList();
+        Check(caretBar.SequenceEqual(["Edit Link", "Remove Link"]), $"the caret in a linked word, nothing picked, offers Edit Link and Remove Link ({string.Join(", ", caretBar)})");
+        Shot("17e-caret-in-link");
+        caretBox.SelectionStart = caretBox.SelectionEnd = 3;
+        Pump(300);
+        Check(canvas.ActionBarForCheck.Count == 0, "the caret in words with no link shows no bar");
+    }
+
     window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
     Pump(200);
     Click(renewPoint, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control);

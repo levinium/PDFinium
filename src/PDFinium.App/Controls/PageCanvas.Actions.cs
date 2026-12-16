@@ -182,6 +182,30 @@ public sealed partial class PageCanvas
                 [new BarAction("Copy", copy, box.Copy), .. LinkOrEdit(typedLink)]);
         }
 
+        // The caret resting in linked words: their link can be edited or removed without picking them all.
+        if (((TextBox?)_lineEditor ?? _boxEditor) is { IsFocused: true } caretBox && (caretBox.Text ?? "") is { Length: > 0 } typing)
+        {
+            var page = _editingLine?.PageIndex ?? _boxDraft?.PageIndex ?? 0;
+            var at = Math.Clamp(caretBox.CaretIndex, 0, typing.Length);
+            Comment? under = null;
+            foreach (var i in new[] { at, at - 1 }.Where(i => i >= 0 && i < typing.Length && !char.IsWhiteSpace(typing[i])))
+            {
+                var rects = EditorRects(caretBox, i, i + 1);
+                if (rects.Count > 0 && page < _pageTops.Length && doc.LinkOn(new PickedText(page, [.. rects.Select(r => ToUser(page, r))], typing[i..(i + 1)])) is { } found)
+                {
+                    under = found;
+                    break;
+                }
+            }
+
+            if (under != null)
+            {
+                var linkPage = under.PageIndex;
+                var quads = under.Quads.Count > 0 ? under.Quads : [under.Rect];
+                return (() => linkPage < _pageTops.Length ? Union(quads.Select(q => ToView(linkPage, q))) : null, LinkOrEdit(under));
+            }
+        }
+
         if (_lineEditor != null || _boxEditor != null || _editor != null)
         {
             return (null, []);
