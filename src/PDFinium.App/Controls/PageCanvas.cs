@@ -3767,7 +3767,8 @@ public sealed partial class PageCanvas : Control
 
     private void DrawHoverLink(DrawingContext context, DocumentViewModel doc)
     {
-        if (_hoverLink is not { } link || doc.Tool == EditorTool.Link || ReferenceEquals(doc.SelectedComment, link) || link.PageIndex >= _pageTops.Length)
+        // Not while the bar is up: it offers what the tag would say, and the tag would show behind it.
+        if (_hoverLink is not { } link || doc.Tool == EditorTool.Link || ReferenceEquals(doc.SelectedComment, link) || link.PageIndex >= _pageTops.Length || _bar is { IsVisible: true })
         {
             return;
         }

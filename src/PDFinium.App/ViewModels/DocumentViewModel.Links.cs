@@ -371,6 +371,9 @@ public sealed partial class DocumentViewModel
         [.. Session.Comments.Where(c => c.IsLink && c.PageIndex == page
             && c.Rect.Left >= area.Left - 1 && c.Rect.Right <= area.Right + 1 && c.Rect.Bottom >= area.Bottom - 1 && c.Rect.Top <= area.Top + 1)];
 
+    /// <summary>A link lying inside an area of a page (on some of a text's words, say), if there is one.</summary>
+    public Comment? LinkIn(int page, PdfRect area) => LinksIn(page, area).LastOrDefault();
+
     /// <summary>A piece of the page was deleted: the links on it go too.</summary>
     public void DropLinks(int page, PdfRect area)
     {

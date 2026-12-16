@@ -117,18 +117,16 @@ public sealed partial class PageCanvas
             _barRow.Children.Clear();
             foreach (var a in actions)
             {
+                // Icons only, so the bar stays small; the words show when pointing at one.
                 var b = new Button
                 {
-                    Content = new StackPanel
-                    {
-                        Classes = { "iconText" },
-                        Children = { new FluentIcons.Avalonia.FluentIcon { Icon = a.Icon, FontSize = 16 }, new TextBlock { Text = a.Label, FontSize = 12 } },
-                    },
-                    Padding = new Thickness(7, 4),
+                    Content = new FluentIcons.Avalonia.FluentIcon { Icon = a.Icon, FontSize = 18 },
+                    Padding = new Thickness(7, 5),
                     Background = Brushes.Transparent,
                     BorderThickness = new Thickness(0),
                     Tag = a.Label,
                 };
+                ToolTip.SetTip(b, a.Label);
                 var act = a.Act;
                 b.Click += (_, _) => act();
                 _barRow.Children.Add(b);
@@ -178,8 +176,10 @@ public sealed partial class PageCanvas
         // Words being typed, with some picked.
         if (((TextBox?)_lineEditor ?? _boxEditor) is { } box && Picked(box) is var (pickFrom, pickTo) && pickFrom != pickTo)
         {
+            var page = _editingLine?.PageIndex ?? _boxDraft?.PageIndex ?? 0;
+            var typedLink = EditorPick(box, page, wholeIfEmpty: false) is { } typed ? doc.LinkOn(typed) : null;
             return (() => Union(EditorRects(box)),
-                [new BarAction("Copy", copy, box.Copy), link]);
+                [new BarAction("Copy", copy, box.Copy), .. LinkOrEdit(typedLink)]);
         }
 
         if (_lineEditor != null || _boxEditor != null || _editor != null)
@@ -233,7 +233,7 @@ public sealed partial class PageCanvas
         {
             return (() => _selectedItem == piece ? ToView(piece.PageIndex, doc.Session.BoundsOf(piece)) : null,
             [
-                .. LinkOrEdit(doc.LinkOver(piece.PageIndex, doc.Session.BoundsOf(piece))),
+                .. LinkOrEdit(doc.LinkOver(piece.PageIndex, doc.Session.BoundsOf(piece)) ?? doc.LinkIn(piece.PageIndex, doc.Session.BoundsOf(piece))),
                 new BarAction("Delete", Icon.Delete, () => DeleteSelectedItem(doc)),
             ]);
         }

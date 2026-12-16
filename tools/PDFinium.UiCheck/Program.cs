@@ -1421,7 +1421,7 @@ if (typingBox != null && linkButton != null)
     Pump(300);
     Check(Math.Abs(renewLink.Rect.Bottom - (renewBefore.Bottom - 10)) < 0.5 && Math.Abs(renewLink.Rect.Left - renewBefore.Left) < 0.5, $"nudging the line moves its link with it ({renewLink.Rect.Bottom - renewBefore.Bottom:0.0}pt)");
     var pieceBar = canvas.ActionBarForCheck.Select(b => b.Tag as string).ToList();
-    Check(pieceBar.SequenceEqual(["Link", "Delete"]), $"a piece picked with Edit shows Link and Delete under it ({string.Join(", ", pieceBar)})");
+    Check(pieceBar.SequenceEqual(["Edit Link", "Remove Link", "Delete"]), $"a line with a linked word, picked with Edit, offers Edit Link, Remove Link and Delete ({string.Join(", ", pieceBar)})");
     doc.Session.Undo.Undo();
     Check(renewLink.Rect == renewBefore, "undo puts the link back with the line");
 
