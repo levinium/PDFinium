@@ -14,17 +14,23 @@ public sealed partial class PageItemSettings : ObservableObject
 {
     private readonly DocumentSession _session;
 
-    public PageItemSettings(DocumentSession session, PageItem item)
+    private readonly Func<ITypingLooks?> _typing;
+
+    public PageItemSettings(DocumentSession session, PageItem item, Func<ITypingLooks?>? typing = null)
     {
         _session = session;
         Item = item;
+        _typing = typing ?? (() => null);
     }
+
+    /// <summary>The item's words being typed, if they are: the looks shown and changed are those of the picked words.</summary>
+    private ITypingLooks? Typing => _typing() is { } t && ReferenceEquals(t.Item, Item) ? t : null;
 
     public PageItem Item { get; }
 
     private ItemEdit Edit => _session.EditOf(Item);
 
-    private TextStyle Style => _session.StyleOf(Item);
+    private TextStyle Style => Typing?.Look ?? _session.StyleOf(Item);
 
     private PageGraphic? Graphic => Item as PageGraphic;
 
@@ -67,7 +73,7 @@ public sealed partial class PageItemSettings : ObservableObject
     public FieldFont Family
     {
         get => Style.Family;
-        set => Change(e => e with { Family = value }, "Change font");
+        set => Restyle(s => s with { Family = value }, e => e with { Family = value }, "Change font");
     }
 
     public double FontSize
@@ -77,7 +83,7 @@ public sealed partial class PageItemSettings : ObservableObject
         {
             if (value >= 1 && value <= 400 && Math.Abs(value - FontSize) > 0.01)
             {
-                Change(e => e with { Size = value }, "Change text size", "size");
+                Restyle(s => s with { Size = value }, e => e with { Size = value }, "Change text size", "size");
             }
         }
     }
@@ -85,13 +91,13 @@ public sealed partial class PageItemSettings : ObservableObject
     public bool Bold
     {
         get => Style.Bold;
-        set => Change(e => e with { Bold = value }, value ? "Bold" : "Not bold");
+        set => Restyle(s => s with { Bold = value }, e => e with { Bold = value }, value ? "Bold" : "Not bold");
     }
 
     public bool Italic
     {
         get => Style.Italic;
-        set => Change(e => e with { Italic = value }, value ? "Italic" : "Not italic");
+        set => Restyle(s => s with { Italic = value }, e => e with { Italic = value }, value ? "Italic" : "Not italic");
     }
 
     public double StrokeWidth
@@ -108,7 +114,11 @@ public sealed partial class PageItemSettings : ObservableObject
 
     /// <summary>Text colour, or a graphic's fill.</summary>
     [RelayCommand]
-    private void SetColor(string rgb) => Change(e => e with { Color = Convert.ToUInt32(rgb, 16), NoFill = false }, IsText ? "Change text colour" : "Change fill");
+    private void SetColor(string rgb)
+    {
+        var color = Convert.ToUInt32(rgb, 16);
+        Restyle(s => s with { Color = color }, e => e with { Color = color, NoFill = false }, IsText ? "Change text colour" : "Change fill");
+    }
 
     /// <summary>Whether a graphic is filled now.</summary>
     private bool Filled => !Edit.NoFill && (Edit.Color ?? Graphic?.Fill) != null;
@@ -160,7 +170,18 @@ public sealed partial class PageItemSettings : ObservableObject
     public Avalonia.Media.Color PickedColor
     {
         get => ToColor(IsText ? Style.Color : Edit.Color ?? Graphic?.Fill ?? 0xFFFFFF);
-        set => Change(e => e with { Color = ToRgb(value), NoFill = false }, IsText ? "Change text colour" : "Change fill", "color");
+        set
+        {
+            var rgb = ToRgb(value);
+            if (IsText)
+            {
+                Restyle(s => s with { Color = rgb }, e => e with { Color = rgb }, "Change text colour", "color");
+            }
+            else
+            {
+                Change(e => e with { Color = rgb, NoFill = false }, "Change fill", "color");
+            }
+        }
     }
 
     /// <summary>The full colour picker's line colour.</summary>
@@ -214,6 +235,19 @@ public sealed partial class PageItemSettings : ObservableObject
 
     [RelayCommand]
     private void Reset() => _session.Edit(Item, _ => new ItemEdit(), "Undo changes");
+
+    /// <summary>A text look: to the picked words while they are being typed, else to the whole item.</summary>
+    private void Restyle(Func<TextStyle, TextStyle> look, Func<ItemEdit, ItemEdit> change, string description, string? merge = null)
+    {
+        if (Typing is { } typing)
+        {
+            typing.Restyle(look);
+            Refresh();
+            return;
+        }
+
+        Change(change, description, merge);
+    }
 
     private void Change(Func<ItemEdit, ItemEdit> change, string description, string? merge = null) =>
         _session.Edit(Item, change, description, merge == null ? null : (Item, merge));

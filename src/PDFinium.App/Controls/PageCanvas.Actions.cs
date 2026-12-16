@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -35,10 +36,15 @@ public sealed partial class PageCanvas
     internal IReadOnlyList<Button> ActionBarForCheck =>
         _bar is { IsVisible: true } && _barRow != null ? [.. _barRow.Children.OfType<Button>()] : [];
 
-    private sealed record BarAction(string Label, Icon Icon, Action Act);
+    /// <param name="Typing">For words being typed: the button doesn't take the focus, so typing goes on.</param>
+    /// <param name="Menu">Opens this instead of acting (the colours).</param>
+    private sealed record BarAction(string Label, Icon Icon, Action Act, bool Typing = false, FlyoutBase? Menu = null);
 
     /// <summary>A button of the bar is being pressed: the bar stays as it is until it is let go, so the click lands.</summary>
     private bool _barPressed;
+
+    /// <summary>The button pressed is one for words being typed: the editor stays open, and gets the focus back.</summary>
+    private bool _barTyping;
 
     private void WatchForBar()
     {
@@ -47,6 +53,7 @@ public sealed partial class PageCanvas
             if (_bar is { IsVisible: true, IsPointerOver: true })
             {
                 _barPressed = true;
+                _barTyping = _barRow?.Children.OfType<Button>().Any(b => b.IsPointerOver && !b.Focusable) == true;
             }
             else
             {
@@ -125,10 +132,20 @@ public sealed partial class PageCanvas
                     Background = Brushes.Transparent,
                     BorderThickness = new Thickness(0),
                     Tag = a.Label,
+                    Focusable = !a.Typing,
+                    Flyout = a.Menu,
                 };
                 ToolTip.SetTip(b, a.Label);
                 var act = a.Act;
-                b.Click += (_, _) => act();
+                var typing = a.Typing;
+                b.Click += (_, _) =>
+                {
+                    act();
+                    if (typing && a.Menu == null && _lineEditor is { } editing)
+                    {
+                        Dispatcher.UIThread.Post(() => editing.Focus(), DispatcherPriority.Input);
+                    }
+                };
                 _barRow.Children.Add(b);
             }
 
@@ -137,6 +154,31 @@ public sealed partial class PageCanvas
 
         _bar.IsVisible = true;
         InvalidateArrange();
+    }
+
+    /// <summary>The text colours, for the picked words being typed.</summary>
+    private Flyout ColourMenu(RichTextBox box)
+    {
+        var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6 };
+        var menu = new Flyout { Content = row, Placement = PlacementMode.Bottom };
+        foreach (var (name, rgb) in new (string, uint)[] { ("Black", 0x000000), ("Grey", 0x666666), ("Blue", 0x1565C0), ("Red", 0xC62828), ("Green", 0x2E7D32), ("White", 0xFFFFFF) })
+        {
+            var swatch = new Button
+            {
+                Width = 22, Height = 22, Padding = default, Background = RichTextBox.BrushOf(rgb), Tag = name,
+                BorderBrush = Brushes.Gray, BorderThickness = new Thickness(1), Focusable = false,
+            };
+            ToolTip.SetTip(swatch, name);
+            swatch.Click += (_, _) =>
+            {
+                box.Restyle(s => s with { Color = rgb });
+                menu.Hide();
+                Dispatcher.UIThread.Post(() => box.Focus(), DispatcherPriority.Input);
+            };
+            row.Children.Add(swatch);
+        }
+
+        return menu;
     }
 
     /// <summary>Puts the bar just under what it is for, or above it when there's no room below.</summary>
@@ -178,8 +220,16 @@ public sealed partial class PageCanvas
         {
             var page = _editingLine?.PageIndex ?? _boxDraft?.PageIndex ?? 0;
             var typedLink = EditorPick(box, page, wholeIfEmpty: false) is { } typed ? doc.LinkOn(typed) : null;
+            List<BarAction> looks = box is RichTextBox rich
+                ?
+                [
+                    new BarAction("Bold (Ctrl+B)", Icon.TextBold, () => rich.Toggle(bold: true), Typing: true),
+                    new BarAction("Italic (Ctrl+I)", Icon.TextItalic, () => rich.Toggle(bold: false), Typing: true),
+                    new BarAction("Colour", Icon.TextColor, () => { }, Typing: true, Menu: ColourMenu(rich)),
+                ]
+                : [];
             return (() => Union(EditorRects(box)),
-                [new BarAction("Copy", copy, box.Copy), .. LinkOrEdit(typedLink)]);
+                [new BarAction("Copy", copy, box.Copy), .. looks, .. LinkOrEdit(typedLink)]);
         }
 
         // The caret resting in linked words: their link can be edited or removed without picking them all.

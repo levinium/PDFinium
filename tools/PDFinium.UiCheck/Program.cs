@@ -1368,7 +1368,7 @@ if (typingBox != null && linkButton != null)
     typingBox.SelectionEnd = 18;
     Pump(300);
     var typingBar = canvas.ActionBarForCheck.Select(b => b.Tag as string).ToList();
-    Check(typingBar.SequenceEqual(["Copy", "Link"]), $"picking a word while editing shows Copy and Link under it ({string.Join(", ", typingBar)})");
+    Check(typingBar.SequenceEqual(["Copy", "Bold (Ctrl+B)", "Italic (Ctrl+I)", "Colour", "Link"]), $"picking a word while editing shows Copy, Bold, Italic, Colour and Link under it ({string.Join(", ", typingBar)})");
     Shot("17a-editing-bar");
     Click(linkButton.TranslatePoint(new Point(linkButton.Bounds.Width / 2, linkButton.Bounds.Height / 2), window)!.Value);
     Pump(800);
@@ -1490,6 +1490,55 @@ ribbon.SelectedIndex = ribbonBefore;
 Pump();
 doc.SetToolCommand.Execute(EditorTool.EditContent);
 Pump();
+
+// Rich text: words picked while typing take their own look, from Ctrl+B, the bar and the panel.
+Click(PagePoint(titleLine.Bounds.Left + 30, 792 - (titleLine.Bounds.Top + titleLine.Bounds.Bottom) / 2));
+Pump(300);
+if (canvas.TypingBoxForCheck is PDFinium.App.Controls.RichTextBox rich)
+{
+    rich.SelectionStart = 0;
+    rich.SelectionEnd = 10;
+    Pump(200);
+    var command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+    window.KeyPress(Key.B, command, PhysicalKey.B, null);
+    Pump(200);
+    Check(rich.Runs.Count == 2 && rich.Runs[0] is { Text: "Membership", Style.Bold: true } && !rich.Runs[1].Style.Bold,
+        $"Ctrl+B while typing makes just the picked word bold ({string.Join(" | ", rich.Runs.Select(r => r.Text + (r.Style.Bold ? " (bold)" : "")))})");
+    Check(doc.ItemSettings?.Bold == true, "the panel shows the picked word's look");
+    if (canvas.ActionBarForCheck.FirstOrDefault(b => (string?)b.Tag == "Italic (Ctrl+I)") is { } italicButton)
+    {
+        Click(italicButton.TranslatePoint(new Point(italicButton.Bounds.Width / 2, italicButton.Bounds.Height / 2), window)!.Value);
+        Pump(300);
+    }
+
+    Check(canvas.TypingBoxForCheck == rich && rich.Runs[0].Style.Italic && !rich.Runs[1].Style.Italic,
+        $"Italic on the bar makes the picked word italic and typing goes on (box {canvas.TypingBoxForCheck == rich}, bar {string.Join(",", canvas.ActionBarForCheck.Select(b => b.Tag))}, runs {string.Join(" | ", rich.Runs.Select(r => r.Text + (r.Style.Italic ? " (italic)" : "")))}, focus {rich.IsFocused}, sel {rich.SelectionStart}-{rich.SelectionEnd})");
+    if (doc.ItemSettings is { } typingSettings)
+    {
+        typingSettings.SetColorCommand.Execute("C62828");
+        Pump(300);
+    }
+
+    Check(canvas.TypingBoxForCheck == rich && rich.Runs[0].Style.Color == 0xC62828 && rich.Runs[1].Style.Color != 0xC62828,
+        $"a colour in the panel colours just the picked word, and typing goes on ({rich.Runs[0].Style.Color:X6})");
+    rich.SelectionStart = rich.SelectionEnd = 10;
+    Pump(100);
+    Check(doc.ItemSettings?.Bold == true, "the panel shows the look at the caret");
+    Shot("17f-rich-typing");
+    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+    Pump(400);
+    var richSaved = doc.Session.RunsOf(titleLine);
+    Check(richSaved.Count == 2 && richSaved[0] is { Text: "Membership", Style: { Bold: true, Italic: true, Color: 0xC62828 } } && richSaved[1].Text.Trim() == "renewal" && !richSaved[1].Style.Bold,
+        $"Enter puts the words on the page in their looks ({string.Join(" | ", richSaved.Select(r => $"{r.Text} {r.Style.Bold} {r.Style.Italic} {r.Style.Color:X6}"))})");
+    Shot("17g-rich-on-page");
+    doc.Session.Undo.Undo();
+    Pump(200);
+    Check(!doc.Session.IsMixed(titleLine), "one undo takes the looks back");
+}
+else
+{
+    Check(false, "clicking text with Edit opens the rich editor");
+}
 
 // The properties panel shows what is picked, and changes it.
 var planLine = lines.First(l => l.Text == "Plan");

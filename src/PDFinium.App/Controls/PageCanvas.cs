@@ -410,7 +410,9 @@ public sealed partial class PageCanvas : Control
                     _lineEditor.Text ?? "", Math.Max(style.Size, box.Width)).Count;
                 var step = LineStep(lineDoc, editingLine);
                 var corner = ViewPoint(editingLine.PageIndex, box.Left, box.Top);
-                _lineEditor.Arrange(new Rect(corner.X - 1, corner.Y - 1, box.Width * s + 2, (Math.Max(1, lines) + 1) * step * s + 2));
+                _lineEditor.Measure(new Size(box.Width * s + 2, double.PositiveInfinity));
+                var tall = Math.Max((Math.Max(1, lines) + 1) * step * s + 2, _lineEditor.DesiredSize.Height + step * s);
+                _lineEditor.Arrange(new Rect(corner.X - 1, corner.Y - 1, box.Width * s + 2, tall));
             }
             else if (editingLine is TextLine { Angle: not 0 } turned)
             {
@@ -431,7 +433,9 @@ public sealed partial class PageCanvas : Control
             {
                 // From the line's left to the page's right edge, so longer words have room.
                 var r = ToView(editingLine.PageIndex, lineDoc.Session.BoundsOf(editingLine)).Inflate(new Thickness(2, 3));
-                _lineEditor.Arrange(new Rect(r.Left, r.Top, Math.Max(r.Width, linePage.Right - r.Left), r.Height));
+                _lineEditor.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                var grow = Math.Max(0, _lineEditor.DesiredSize.Height - r.Height); // Bigger words typed: room above, on the same baseline.
+                _lineEditor.Arrange(new Rect(r.Left, r.Top - grow, Math.Max(r.Width, linePage.Right - r.Left), r.Height + grow));
             }
         }
 
@@ -809,7 +813,10 @@ public sealed partial class PageCanvas : Control
     private PdfRect? _typingBounds;
     private int _typingSide;
     private PdfRect _typingStart;
-    private TextBox? _lineEditor;
+    private RichTextBox? _lineEditor;
+
+    /// <summary>The look new text had when it was last applied to the draft being typed.</summary>
+    private TextStyle? _draftLook;
 
     // A move or delete the page picture doesn't show yet: drawn over it until a picture made
     // after the change arrives.
@@ -1445,14 +1452,8 @@ public sealed partial class PageCanvas : Control
         var style = draft ? doc.PageTextStyle : doc.Session.StyleOf(item);
         var multi = item.Wraps;
         var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
-        var box = new TextBox
+        var box = new RichTextBox(draft ? [new StyledRun("", style)] : doc.Session.RunsOf(item), s)
         {
-            Text = draft ? "" : doc.Session.TextOf(item),
-            FontFamily = FontFamilyFor(style.Family),
-            FontWeight = style.Bold ? FontWeight.Bold : FontWeight.Normal,
-            FontStyle = style.Italic ? FontStyle.Italic : FontStyle.Normal,
-            FontSize = Math.Max(4, style.Size * s),
-            Foreground = new SolidColorBrush(color),
             CaretBrush = CaretBrushFor(color),
             SelectionBrush = OnPageSelection,
             AcceptsReturn = multi,
@@ -1484,7 +1485,7 @@ public sealed partial class PageCanvas : Control
         // a press on one of the editor's grips resizes it and gives the focus back.
         box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            if (_lineEditor == box && !box.IsFocused && _drag != Drag.TypingWidth && !(draft && FocusInPanel()))
+            if (_lineEditor == box && !box.IsFocused && _drag != Drag.TypingWidth && !FocusInPanel() && !(_barPressed && _barTyping))
             {
                 var typed = LeftForElsewhere ? EditorPick(box, item.PageIndex, wholeIfEmpty: false) : null;
                 CloseLineEditor(commit: true);
@@ -1497,6 +1498,16 @@ public sealed partial class PageCanvas : Control
         }
 
         AddLinking(box);
+        box.LooksChanged += (_, _) => { InvalidateArrange(); doc.ItemSettings?.Refresh(); doc.RefreshNewText(); };
+        box.PropertyChanged += (_, e) =>
+        {
+            if ((e.Property == TextBox.SelectionStartProperty || e.Property == TextBox.SelectionEndProperty) && box.IsFocused)
+            {
+                doc.ItemSettings?.Refresh();
+            }
+        };
+        _draftLook = draft ? style : null;
+        doc.Typing = new TypingLooks(box, draft ? null : item, () => Dispatcher.UIThread.Post(() => BackToTyping(box), DispatcherPriority.Input));
         _editingLine = item;
         _editingDraft = draft;
         _typingBounds = null;
@@ -1539,13 +1550,24 @@ public sealed partial class PageCanvas : Control
             return;
         }
 
+        // What changed in the look for new text reaches the picked words, or all of them; the rest of each look stays.
         var style = doc.PageTextStyle;
+        var was = _draftLook ?? style;
+        _draftLook = style;
+        if (style == was)
+        {
+            return;
+        }
+
+        box.Restyle(s => s with
+        {
+            Family = style.Family != was.Family ? style.Family : s.Family,
+            Size = Math.Abs(style.Size - was.Size) > 0.001 ? style.Size : s.Size,
+            Bold = style.Bold != was.Bold ? style.Bold : s.Bold,
+            Italic = style.Italic != was.Italic ? style.Italic : s.Italic,
+            Color = style.Color != was.Color ? style.Color : s.Color,
+        }, all: box.Range.From == box.Range.To);
         var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
-        box.FontFamily = FontFamilyFor(style.Family);
-        box.FontWeight = style.Bold ? FontWeight.Bold : FontWeight.Normal;
-        box.FontStyle = style.Italic ? FontStyle.Italic : FontStyle.Normal;
-        box.FontSize = Math.Max(4, style.Size * Scale);
-        box.Foreground = new SolidColorBrush(color);
         box.CaretBrush = CaretBrushFor(color);
         if (box.AcceptsReturn)
         {
@@ -1554,12 +1576,30 @@ public sealed partial class PageCanvas : Control
 
         InvalidateArrange();
         InvalidateVisual();
+        BackToTyping(box);
+    }
 
-        // Back to typing, unless a size is being typed or a colour dragged in the panel.
+    /// <summary>Back to typing after a look is picked in the panel, unless a size is being typed or a colour dragged there.</summary>
+    private void BackToTyping(RichTextBox box)
+    {
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
-        if (focused?.FindAncestorOfType<NumericUpDown>(includeSelf: true) == null && (focused == null || TopLevel.GetTopLevel(focused) is not Avalonia.Controls.Primitives.PopupRoot))
+        if (_lineEditor == box && focused?.FindAncestorOfType<NumericUpDown>(includeSelf: true) == null && (focused == null || TopLevel.GetTopLevel(focused) is not Avalonia.Controls.Primitives.PopupRoot))
         {
             Dispatcher.UIThread.Post(() => box.Focus(), DispatcherPriority.Input);
+        }
+    }
+
+    /// <summary>The Properties panel's way to the looks of words being typed.</summary>
+    private sealed class TypingLooks(RichTextBox box, PageItem? item, Action refocus) : ViewModels.ITypingLooks
+    {
+        public PageItem? Item => item;
+
+        public TextStyle Look => box.LookHere;
+
+        public void Restyle(Func<TextStyle, TextStyle> change)
+        {
+            box.Restyle(change, all: box.Range.From == box.Range.To);
+            refocus();
         }
     }
 
@@ -1590,15 +1630,18 @@ public sealed partial class PageCanvas : Control
         _lineEditor = null;
         _editingLine = null;
         _editingDraft = false;
+        _draftLook = null;
+        doc.Typing = null;
         VisualChildren.Remove(editor);
         LogicalChildren.Remove(editor);
         var text = editor.Text ?? "";
+        var runs = TrimEnd(editor.Runs);
         if (commit && draft)
         {
             if (text.Trim().Length > 0)
             {
                 var b = typedBox ?? item.Bounds;
-                doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, text.TrimEnd());
+                doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, runs);
             }
         }
         else if (commit && item.Wraps && text.Trim().Length == 0)
@@ -1616,11 +1659,42 @@ public sealed partial class PageCanvas : Control
                     doc.Session.MoveItem(item, resized);
                 }
 
-                doc.Session.EditText(item, text);
+                // Words in one look, the one they had: just new words, so they keep the file's own font where they can.
+                if (runs.Count == 1 && runs[0].Style == doc.Session.StyleOf(item) && !doc.Session.IsMixed(item))
+                {
+                    doc.Session.EditText(item, text);
+                }
+                else
+                {
+                    doc.Session.EditRuns(item, Tidy(editor.Runs));
+                }
             }
         }
 
+        doc.ItemSettings?.Refresh();
         InvalidateVisual();
+    }
+
+    private static List<StyledRun> Tidy(IReadOnlyList<StyledRun> runs) => DocumentSession.Tidy(runs);
+
+    /// <summary>Runs without the spaces and line breaks after the last word.</summary>
+    private static List<StyledRun> TrimEnd(IReadOnlyList<StyledRun> runs)
+    {
+        var trimmed = Tidy(runs);
+        while (trimmed.Count > 0 && trimmed[^1].Text.TrimEnd() is var t && t.Length < trimmed[^1].Text.Length)
+        {
+            if (t.Length == 0)
+            {
+                trimmed.RemoveAt(trimmed.Count - 1);
+            }
+            else
+            {
+                trimmed[^1] = trimmed[^1] with { Text = t };
+                break;
+            }
+        }
+
+        return trimmed.Count > 0 ? trimmed : [.. runs.Take(1)];
     }
 
     private IEnumerable<Comment> Images() =>

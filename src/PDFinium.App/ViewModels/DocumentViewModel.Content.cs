@@ -21,7 +21,7 @@ public sealed partial class DocumentViewModel
             }
 
             _selectedItem = value;
-            ItemSettings = value == null ? null : new PageItemSettings(Session, value);
+            ItemSettings = value == null ? null : new PageItemSettings(Session, value, () => _typing);
             if (value != null)
             {
                 SidePanel = SidePanel.Properties; // Its settings are on the Properties side.
@@ -115,6 +115,40 @@ public sealed partial class DocumentViewModel
     {
         PickAdded(Session.AddText(page, x, top, width, text, PageTextStyle));
     }
+
+    /// <summary>New text in one or more looks, as one undo step.</summary>
+    public void AddPageText(int page, double x, double top, double width, IReadOnlyList<StyledRun> runs)
+    {
+        using (Session.Undo.Group("Add text"))
+        {
+            var added = Session.AddText(page, x, top, width, string.Concat(runs.Select(r => r.Text)), runs[0].Style);
+            if (runs.Count > 1)
+            {
+                Session.EditRuns(added, runs, "Add text");
+            }
+
+            PickAdded(added);
+        }
+    }
+
+    /// <summary>The words being typed on the page, while their editor is open: the panel's looks apply to them.</summary>
+    public ITypingLooks? Typing
+    {
+        get => _typing;
+        set
+        {
+            _typing = value;
+            ItemSettings?.Refresh();
+        }
+    }
+
+    private ITypingLooks? _typing;
+
+    /// <summary>The words being typed changed look: the panel for new text shows the look at the caret.</summary>
+    public void RefreshNewText() => OnPropertyChanged(nameof(TypingLook));
+
+    /// <summary>The look at the caret in new text being typed, or the look for new text.</summary>
+    public TextStyle TypingLook => _typing is { Item: null } t ? t.Look : PageTextStyle;
 
     public void AddPageShape(PDFinium.Core.Annotations.CommentKind kind, int page, PDFinium.Pdfium.PdfRect drawn)
     {
