@@ -122,8 +122,12 @@ a PDF and finds its fields. That step uses Microsoft Word on Windows or the free
 Text boxes, multi-line boxes, check boxes, radio buttons, dropdowns, list boxes, dates and
 signature boxes: pick one, click the page, drag to size. Fields snap to each other, line up and
 space out evenly from the ribbon, and copy with Ctrl+drag or **Across Pages**. Select several to
-change them together. The tab order shows as numbers on the page. **Preview & Fill** shows the
-form the way the person filling it in will see it.
+change them together. Check boxes and radio buttons take a **Style** (check, circle, cross,
+diamond, square or star), and forms that already have one keep it. The tab order shows as numbers
+on the page. **Preview & Fill** shows the form the way the person filling it in will see it.
+
+Fields are drawn the way Acrobat and Chrome draw them: **Auto** text size fits the words to the
+box, a long list scrolls to its chosen item, and a signature box keeps the look its form gave it.
 
 ![A field picked, with its settings beside it](docs/screenshots/form-fields.png)
 
@@ -138,6 +142,15 @@ a corner to resize, change colours and sizes in the panel on the right, or delet
 **Picture**, **Rectangle**, **Line** and the rest on the Home tab add new content that becomes part
 of the page, as if it had always been there.
 
+Text works the way it does in Word. Mix bold, italic, underline, colours, sizes, superscript and
+subscript in one line, start new paragraphs and set their spacing. A text box can fit its words or
+have a set width and height, with the words aligned to its top, middle or bottom, and its grips
+stay on while you type.
+
+**Link** turns words, a picture or a shape into a link to a web page, an email address or a phone
+number. Pointing at a link shows where it goes; Ctrl+click (Cmd on a Mac) follows
+it while editing. With **Select**, drag across the page's own text or double-click a word to copy it.
+
 **Draw** lets you write or sketch freehand with a pen, a pencil or a highlighter, each keeping its
 own colour and size. On the Home tab the ink goes into the page; on the Comment tab each stroke is a
 comment you can move, recolour or delete. Any colour box has an eyedropper that takes a colour
@@ -150,6 +163,8 @@ straight from the page.
 Sticky notes, highlights, underlines, strikethroughs, text boxes, shapes, arrows, pictures and freehand drawing.
 Reply to a note, mark it resolved, and put your own name on new ones. They are standard PDF
 comments, so Acrobat, Edge, Chrome and Preview show them, and their comments show up here.
+Text box comments have a faint yellow outline, so they never pass for text on the page, and their
+settings are on hand while you type.
 
 ![A note with a reply](docs/screenshots/comments.png)
 
