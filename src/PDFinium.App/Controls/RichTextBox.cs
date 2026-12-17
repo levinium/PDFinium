@@ -22,14 +22,17 @@ namespace PDFinium.App.Controls;
 public sealed class RichTextBox : TextBox
 {
     private readonly List<TextStyle> _looks = [];
+    private readonly List<ParagraphStyle> _paragraphs = [];
     private string _known = "";
     private TextStyle? _pending;
     private RichPresenter? _presenter;
 
-    public RichTextBox(IReadOnlyList<StyledRun> runs, double scale)
+    public RichTextBox(IReadOnlyList<StyledRun> runs, double scale, IReadOnlyList<ParagraphStyle>? paragraphs = null)
     {
         Scale = scale;
         Template = RichTemplate;
+        NewLine = TextBreaks.Paragraph.ToString(); // Enter starts a paragraph; never a Windows line ending.
+        AcceptsReturn = true;
         ClearSelectionOnLostFocus = false; // The picked words stay picked, and shown, while a look is chosen for them.
         Base = runs.Count > 0 ? runs[0].Style : new TextStyle(PDFinium.Core.Forms.FieldFont.Helvetica, 12, false, false, 0);
         foreach (var run in runs)
@@ -38,6 +41,12 @@ public sealed class RichTextBox : TextBox
         }
 
         _known = string.Concat(runs.Select(r => r.Text));
+        var count = TextBreaks.Paragraphs(_known);
+        for (var i = 0; i < count; i++)
+        {
+            _paragraphs.Add(paragraphs is { Count: > 0 } given ? given[Math.Min(i, given.Count - 1)] : ParagraphStyle.Default);
+        }
+
         Text = _known;
         ApplyBase();
     }
@@ -78,6 +87,43 @@ public sealed class RichTextBox : TextBox
 
             return runs;
         }
+    }
+
+    /// <summary>How each paragraph is set, first to last: one for each paragraph the words have.</summary>
+    public IReadOnlyList<ParagraphStyle> Paragraphs
+    {
+        get
+        {
+            Sync(Text ?? "");
+            return [.. _paragraphs];
+        }
+    }
+
+    /// <summary>The paragraphs the picked letters (or the caret) are in.</summary>
+    public (int First, int Last) ParagraphRange
+    {
+        get
+        {
+            var text = Text ?? "";
+            Sync(text);
+            var (from, to) = Range;
+            return (TextBreaks.ParagraphAt(text, from), TextBreaks.ParagraphAt(text, to));
+        }
+    }
+
+    /// <summary>How the paragraph at the caret (or the first picked one) is set: what the panel shows.</summary>
+    public ParagraphStyle ParagraphHere => Paragraphs[Math.Min(ParagraphRange.First, _paragraphs.Count - 1)];
+
+    /// <summary>Changes how the paragraphs the picked letters (or the caret) are in are set, as Word's Paragraph settings do.</summary>
+    public void SetParagraphs(Func<ParagraphStyle, ParagraphStyle> change)
+    {
+        var (first, last) = ParagraphRange;
+        for (var i = first; i <= last && i < _paragraphs.Count; i++)
+        {
+            _paragraphs[i] = change(_paragraphs[i]);
+        }
+
+        Redraw();
     }
 
     /// <summary>Whether the words are in more than one look.</summary>
@@ -174,6 +220,14 @@ public sealed class RichTextBox : TextBox
             return;
         }
 
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.Shift && !IsReadOnly)
+        {
+            // Shift+Enter: a new line in the same paragraph, as in Word.
+            RaiseEvent(new TextInputEventArgs { RoutedEvent = TextInputEvent, Text = TextBreaks.Line.ToString() });
+            e.Handled = true;
+            return;
+        }
+
         base.OnKeyDown(e);
     }
 
@@ -214,6 +268,19 @@ public sealed class RichTextBox : TextBox
 
         var removed = old.Length - prefix - suffix;
         var added = text.Length - prefix - suffix;
+
+        // Paragraphs as Word keeps them: deleting a paragraph's end joins it to the next and takes
+        // the next one's settings; each new paragraph end makes one more with the same settings.
+        var at = TextBreaks.ParagraphAt(old, prefix);
+        var joined = old.Substring(prefix, removed).Count(c => c == TextBreaks.Paragraph);
+        var split = text.Substring(prefix, added).Count(c => c == TextBreaks.Paragraph);
+        if ((joined > 0 || split > 0) && _paragraphs.Count > 0)
+        {
+            var kept = _paragraphs[Math.Min(at + joined, _paragraphs.Count - 1)];
+            _paragraphs.RemoveRange(at, Math.Min(joined + 1, _paragraphs.Count - at));
+            _paragraphs.InsertRange(at, Enumerable.Repeat(kept, split + 1));
+        }
+
         var look = _pending ?? (removed > 0 ? _looks[prefix] : prefix > 0 ? _looks[prefix - 1] : _looks.Count > 0 ? _looks[0] : Base);
         _looks.RemoveRange(prefix, removed);
         _looks.InsertRange(prefix, Enumerable.Repeat(look, added));
@@ -258,6 +325,21 @@ public sealed class RichTextBox : TextBox
     }
 
     internal static IBrush BrushOf(uint rgb) => new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+
+    /// <summary>
+    /// Whether the words need laying out piece by piece: in more than one look, with line breaks,
+    /// or with paragraphs aligned or spaced their own way.
+    /// </summary>
+    private bool NeedsOwnLayout(string text) =>
+        text == _known && _looks.Count == text.Length
+        && (_looks.Any(l => l != _looks[0]) || text.Contains(TextBreaks.Line) || _paragraphs.Any(p => p.Align != ParagraphAlign.Left || p.Spacing != null || p.Exactly != null));
+
+    /// <summary>How a letter is drawn on screen: its look at the box's scale.</summary>
+    private GenericTextRunProperties RunProperties(TextStyle look)
+    {
+        var typeface = new Typeface(PageCanvas.FontFamilyFor(look.Family), look.Italic ? FontStyle.Italic : FontStyle.Normal, look.Bold ? FontWeight.Bold : FontWeight.Normal);
+        return new GenericTextRunProperties(typeface, Math.Max(4, look.Size * Scale), foregroundBrush: BrushOf(look.Color));
+    }
 
     /// <summary>The letters' looks for drawing, as spans of the words; null when there is only one.</summary>
     private List<ValueSpan<TextRunProperties>>? Overrides(string text)
@@ -335,14 +417,89 @@ public sealed class RichTextBox : TextBox
         protected override TextLayout CreateTextLayout()
         {
             var text = Text ?? "";
-            if (!string.IsNullOrEmpty(PreeditText) || Constraint?.GetValue(this) is not Size room || box.Overrides(text) is not { } spans)
+            if (!string.IsNullOrEmpty(PreeditText) || Constraint?.GetValue(this) is not Size room || !box.NeedsOwnLayout(text))
             {
                 return base.CreateTextLayout();
             }
 
+            // Piece by piece: each letter in its look, each paragraph aligned and spaced its own way.
             var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch);
-            return new TextLayout(text, typeface, FontSize, Foreground, TextAlignment, TextWrapping, TextTrimming.None, null, FlowDirection,
-                room.Width, room.Height, LineHeight, LetterSpacing, 0, FontFeatures, spans);
+            var props = new ParagraphProperties(new GenericTextRunProperties(typeface, FontSize, foregroundBrush: Foreground), TextWrapping);
+            return new TextLayout(new Source(box, text, props, double.IsNaN(LineHeight) ? FontSize * 1.15 : LineHeight), props, TextTrimming.None, room.Width, room.Height, 0);
+        }
+    }
+
+    /// <summary>
+    /// Paragraph settings that follow the words as they are laid out: the layout asks for them as
+    /// each line is set, just after asking <see cref="Source"/> for that line's first letters.
+    /// </summary>
+    private sealed class ParagraphProperties(TextRunProperties defaults, TextWrapping wrapping) : TextParagraphProperties
+    {
+        public TextAlignment Align { get; set; } = TextAlignment.Left;
+
+        public double Height { get; set; }
+
+        public override FlowDirection FlowDirection => FlowDirection.LeftToRight;
+
+        public override TextAlignment TextAlignment => Align;
+
+        public override double LineHeight => Height;
+
+        public override bool FirstLineInParagraph => true;
+
+        public override TextRunProperties DefaultTextRunProperties => defaults;
+
+        public override TextWrapping TextWrapping => wrapping;
+
+        public override double Indent => 0;
+    }
+
+    /// <summary>The box's words for the layout, in runs of one look, broken at paragraph and line ends.</summary>
+    private sealed class Source(RichTextBox box, string text, ParagraphProperties props, double single) : ITextSource
+    {
+        private readonly int[] _paragraphAt = ParagraphStarts(text);
+
+        private static int[] ParagraphStarts(string text)
+        {
+            var at = new int[text.Length + 1];
+            for (var i = 0; i < text.Length; i++)
+            {
+                at[i + 1] = at[i] + (text[i] == TextBreaks.Paragraph ? 1 : 0);
+            }
+
+            return at;
+        }
+
+        public TextRun? GetTextRun(int textSourceIndex)
+        {
+            var i = textSourceIndex;
+            if (i >= text.Length)
+            {
+                return new TextEndOfParagraph();
+            }
+
+            if (TextBreaks.IsBreak(text[i]))
+            {
+                return new TextEndOfLine(1);
+            }
+
+            var set = box._paragraphs[Math.Min(_paragraphAt[i], box._paragraphs.Count - 1)];
+            props.Align = set.Align switch
+            {
+                ParagraphAlign.Center => TextAlignment.Center,
+                ParagraphAlign.Right => TextAlignment.Right,
+                ParagraphAlign.Justify => TextAlignment.Justify,
+                _ => TextAlignment.Left,
+            };
+            props.Height = set.Exactly is { } exactly ? exactly * box.Scale : set.Spacing is { } spacing ? single * spacing : 0;
+
+            var end = i + 1;
+            while (end < text.Length && !TextBreaks.IsBreak(text[end]) && box._looks[end] == box._looks[i])
+            {
+                end++;
+            }
+
+            return new TextCharacters(text.AsMemory(i, end - i), box.RunProperties(box._looks[i]));
         }
     }
 }

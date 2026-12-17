@@ -4,19 +4,43 @@ using PDFinium.Pdfium;
 
 namespace PDFinium.Core;
 
-/// <summary>A piece of a laid-out line of rich text: its words, their look, where it starts and how wide it is.</summary>
-public sealed record LaidPiece(string Text, TextStyle Style, double X, double Width);
-
-/// <summary>A line of rich text as it is drawn: its pieces left to right, its width, and its largest size.</summary>
-public sealed record LaidLine(IReadOnlyList<LaidPiece> Pieces, double Width, double Size)
+/// <summary>
+/// A piece of a laid-out line of rich text: its words, their look, where it starts (from the
+/// left of the text's box) and how wide it is. <see cref="Spread"/> is what a justified line adds
+/// after each of its spaces.
+/// </summary>
+public sealed record LaidPiece(string Text, TextStyle Style, double X, double Width)
 {
-    public string Text => string.Concat(Pieces.Select(p => p.Text));
+    public double Spread { get; init; }
 }
 
 /// <summary>
-/// Rich text: the page's text and added text with words in more than one style. Text in one
-/// style is kept as it always was (its words and one style); more than one style is kept as
-/// runs, each drawn in its own font, size, weight, slant and colour.
+/// A line of rich text as it is drawn: its pieces left to right, its width, its largest size, the
+/// paragraph it is in, and whether it starts that paragraph.
+/// </summary>
+public sealed record LaidLine(IReadOnlyList<LaidPiece> Pieces, double Width, double Size)
+{
+    public string Text => string.Concat(Pieces.Select(p => p.Text));
+
+    public int Paragraph { get; init; }
+
+    public bool FirstInParagraph { get; init; } = true;
+
+    /// <summary>Where its words start, from the left of the text's box: its indent and alignment.</summary>
+    public double Left { get; init; }
+
+    /// <summary>Where its words end, from the left of the text's box.</summary>
+    public double Right => Left + Width;
+}
+
+/// <summary>A piece of text placed on the page: its words, look, where its baseline starts, and the space a justified line adds after each space.</summary>
+public sealed record PlacedPiece(string Text, TextStyle Style, double X, double Y, double Spread);
+
+/// <summary>
+/// Rich text: the page's text and added text with words in more than one style, in paragraphs
+/// set as Word sets them (alignment, line spacing, space before and after, indents) and with
+/// letter and word spacing. Text in one plain style is kept as it always was (its words and one
+/// style); anything more is kept as runs and paragraph settings, laid out here.
 /// </summary>
 public sealed partial class DocumentSession
 {
@@ -34,9 +58,14 @@ public sealed partial class DocumentSession
             : [new StyledRun(TextOf(item), StyleOf(item))];
     }
 
-    /// <summary>An item's words as the file draws them: by the looks its spans have.</summary>
+    /// <summary>An item's words as the file draws them: by the looks its spans have, or as PDFinium wrote them.</summary>
     private IReadOnlyList<StyledRun> OwnRuns(PageItem item)
     {
+        if (item is AddedText { Source: { } source })
+        {
+            return source.Runs;
+        }
+
         var text = TextOf(item);
         var spans = SpansOf(item);
         if (spans.Count < 2)
@@ -54,6 +83,7 @@ public sealed partial class DocumentSession
         TextParagraph { Spans.Count: > 0 } p => p.Spans,
         TextLine l => [new LineSpan(0, l.Text.Length, new TextStyle(l.Family, l.Size, l.Bold, l.Italic, l.Color), l.OwnFont, l.Advances, l.Objects.Count > 0 ? l.Objects[0] : -1)],
         TextParagraph p => SpansOf(p.First),
+        AddedText a => a.Fonts,
         _ => [],
     };
 
@@ -67,6 +97,11 @@ public sealed partial class DocumentSession
     /// <summary>How an item's text was drawn before any change to it.</summary>
     private static TextStyle OwnStyleOf(PageItem item)
     {
+        if (item is AddedText { Source.Runs: [var first, ..] })
+        {
+            return first.Style;
+        }
+
         var line = item as TextLine ?? (item as TextParagraph)?.First;
         return new TextStyle(line?.Family ?? FieldFont.Helvetica, line?.Size ?? 12, line?.Bold ?? false, line?.Italic ?? false, line?.Color ?? 0);
     }
@@ -96,10 +131,25 @@ public sealed partial class DocumentSession
     }
 
     /// <summary>
-    /// Gives an item new words in one or more styles, as one undo step. Words in one style are kept
-    /// as words and a style (only what differs from the item's own look is recorded).
+    /// How each paragraph of an item's words is set, one for each paragraph it has now (see
+    /// <see cref="TextBreaks"/>): as changed, as PDFinium wrote them, or Word's defaults.
     /// </summary>
-    public void EditRuns(PageItem item, IReadOnlyList<StyledRun> runs, string description = "Edit text")
+    public IReadOnlyList<ParagraphStyle> ParagraphsOf(PageItem item)
+    {
+        var set = EditOf(item).Paragraphs ?? (item as AddedText)?.Source?.Paragraphs ?? [];
+        return Fit(set, TextBreaks.Paragraphs(TextOf(item)));
+    }
+
+    /// <summary>Paragraph settings for <paramref name="count"/> paragraphs: the last one's carry on to new ones, as Enter carries them in Word.</summary>
+    private static List<ParagraphStyle> Fit(IReadOnlyList<ParagraphStyle> set, int count) =>
+        [.. Enumerable.Range(0, count).Select(i => i < set.Count ? set[i] : set.Count > 0 ? set[^1] : ParagraphStyle.Default)];
+
+    /// <summary>
+    /// Gives an item new words in one or more styles (and, when given, its paragraphs' settings),
+    /// as one undo step. Words in one plain style are kept as words and a style (only what differs
+    /// from the item's own look is recorded).
+    /// </summary>
+    public void EditRuns(PageItem item, IReadOnlyList<StyledRun> runs, string description = "Edit text", IReadOnlyList<ParagraphStyle>? paragraphs = null, object? mergeKey = null)
     {
         var tidy = Tidy(runs);
         var text = string.Concat(tidy.Select(r => r.Text));
@@ -109,18 +159,40 @@ public sealed partial class DocumentSession
         }
 
         var current = RunsOf(item);
-        if (current.Count == tidy.Count && current.Zip(tidy).All(p => p.First == p.Second))
+        var sameParagraphs = paragraphs == null || paragraphs.SequenceEqual(ParagraphsOf(item));
+        if (current.Count == tidy.Count && current.Zip(tidy).All(p => p.First == p.Second) && sameParagraphs)
         {
             return;
         }
 
-        Edit(item, e => OneStyle(item, e, tidy, text), description);
+        Edit(item, e => KeepParagraphs(item, OneStyle(item, e, tidy, text), paragraphs), description, mergeKey);
     }
 
-    /// <summary>The edit for words in the given runs: plain words and a style when there is only one.</summary>
+    /// <summary>The paragraph settings to keep with an edit: those given, else the item's own, fitted to its paragraphs; null when all are Word's defaults on text without its own.</summary>
+    private ItemEdit KeepParagraphs(PageItem item, ItemEdit e, IReadOnlyList<ParagraphStyle>? given)
+    {
+        var text = e.Text ?? TextOf(item);
+        var set = Fit(given ?? e.Paragraphs ?? (item as AddedText)?.Source?.Paragraphs ?? [], TextBreaks.Paragraphs(text));
+        var own = item is AddedText { Source: not null };
+        return e with { Paragraphs = !own && set.All(p => p == ParagraphStyle.Default) ? null : set };
+    }
+
+    /// <summary>
+    /// Changes how the paragraphs from letter <paramref name="from"/> to <paramref name="to"/> are
+    /// set (the paragraph at the caret when they are the same), as one undo step.
+    /// </summary>
+    public void SetParagraphs(PageItem item, int from, int to, Func<ParagraphStyle, ParagraphStyle> change, string description, object? mergeKey = null)
+    {
+        var text = TextOf(item);
+        var (first, last) = (TextBreaks.ParagraphAt(text, from), TextBreaks.ParagraphAt(text, Math.Max(from, to)));
+        var set = ParagraphsOf(item).Select((p, i) => i >= first && i <= last ? change(p) : p).ToList();
+        Edit(item, e => KeepParagraphs(item, e, set), description, mergeKey);
+    }
+
+    /// <summary>The edit for words in the given runs: plain words and a style when there is only one plain look and nothing else to keep.</summary>
     private static ItemEdit OneStyle(PageItem item, ItemEdit e, IReadOnlyList<StyledRun> runs, string text)
     {
-        if (runs.Count > 1)
+        if (runs.Count > 1 || runs[0].Style.Spaced || text.Contains(TextBreaks.Line) || (item is TextLine && TextBreaks.HasBreak(text)))
         {
             return e with { Runs = runs, Text = text };
         }
@@ -143,7 +215,7 @@ public sealed partial class DocumentSession
     /// Changes the look of the words from <paramref name="from"/> to <paramref name="to"/> (letter
     /// positions in its words) as one undo step; the rest keep theirs.
     /// </summary>
-    public void StyleRange(PageItem item, int from, int to, Func<TextStyle, TextStyle> change, string description)
+    public void StyleRange(PageItem item, int from, int to, Func<TextStyle, TextStyle> change, string description, object? mergeKey = null)
     {
         var runs = RunsOf(item);
         var result = new List<StyledRun>();
@@ -164,7 +236,7 @@ public sealed partial class DocumentSession
             result.Add(run with { Text = run.Text[(b - start)..] });
         }
 
-        EditRuns(item, result, description);
+        EditRuns(item, result, description, mergeKey: mergeKey);
     }
 
     /// <summary>
@@ -174,7 +246,8 @@ public sealed partial class DocumentSession
     private ItemEdit CarryStyle(PageItem item, ItemEdit before, ItemEdit after)
     {
         var runs = before.Runs;
-        if (runs == null && after.Runs == null && before.IsEmpty && OwnRuns(item) is { Count: > 1 } own
+        if (runs == null && after.Runs == null && before.Text == null && before.Family == null && before.Size == null && before.Bold == null
+            && before.Italic == null && before.Color == null && OwnRuns(item) is var own && (own.Count > 1 || own.Any(r => r.Style.Spaced))
             && (after.Family != null || after.Size != null || after.Bold != null || after.Italic != null || after.Color != null))
         {
             runs = own; // The file's own words in several looks: a change to all of them keeps the rest of each look.
@@ -205,7 +278,10 @@ public sealed partial class DocumentSession
             mapped = [new StyledRun(after.Text, mapped.Count > 0 ? mapped[0].Style : new TextStyle(FieldFont.Helvetica, 12, false, false, 0))];
         }
 
-        return mapped.Count > 1 ? after with { Runs = mapped, Text = string.Concat(mapped.Select(r => r.Text)) } : after with { Runs = null, Text = mapped.FirstOrDefault()?.Text ?? "" };
+        var joined = string.Concat(mapped.Select(r => r.Text));
+        return mapped.Count > 1 || mapped.Any(r => r.Style.Spaced) || joined.Contains(TextBreaks.Line) || (item is TextLine && TextBreaks.HasBreak(joined))
+            ? after with { Runs = mapped, Text = joined }
+            : after with { Runs = null, Text = mapped.FirstOrDefault()?.Text ?? "" };
     }
 
     /// <summary>How wide words are in a look: in one of the item's own fonts when it has that look and the letters.</summary>
@@ -214,20 +290,22 @@ public sealed partial class DocumentSession
             ? text.Sum(c => own.Advances.GetValueOrDefault(c)) * style.Size
             : FontMetrics.Measure(style.Family, style.Bold, style.Italic, text, style.Size);
 
+    /// <summary>How far words reach: their letters, with the look's letter and word spacing and <paramref name="spread"/> after each space.</summary>
+    private double Advance(PageItem item, string text, TextStyle style, double spread = 0) =>
+        MeasureIn(item, text, style) + style.LetterSpacing * text.Length + (style.WordSpacing + spread) * text.Count(c => c == ' ');
+
     /// <summary>
-    /// Rich text laid out: a line of text as one line, wrapping text wrapped to its width (or to
-    /// <paramref name="box"/>'s), as <see cref="AppearanceBuilder.Wrap(Func{string, double}, string, double)"/> wraps words.
+    /// Text laid out as Word lays it out: paragraph by paragraph (Enter), a new line at each line
+    /// break (Shift+Enter), wrapped to the box's width (or <paramref name="box"/>'s) less the
+    /// paragraph's indents, each line placed by the paragraph's alignment. A line of the file's
+    /// text doesn't wrap: its lines are aligned across the widest of them.
     /// </summary>
     public List<LaidLine> LayOut(PageItem item, PdfRect? box = null)
     {
         var runs = RunsOf(item);
         var text = string.Concat(runs.Select(r => r.Text));
-        if (item is TextLine)
-        {
-            text = text.ReplaceLineEndings(" ");
-        }
 
-        // The run each letter is in.
+        // The look each letter is in.
         var styleAt = new TextStyle[text.Length];
         var at = 0;
         foreach (var run in runs)
@@ -238,10 +316,13 @@ public sealed partial class DocumentSession
             }
         }
 
-        LaidLine Line(int start, int end)
+        var fallback = runs.Count > 0 ? runs[0].Style : StyleOf(item);
+        TextStyle LookAt(int i) => text.Length == 0 ? fallback : styleAt[Math.Clamp(i, 0, text.Length - 1)];
+
+        List<LaidPiece> Pieces(int start, int end, double left, double spread)
         {
             var pieces = new List<LaidPiece>();
-            var x = 0.0;
+            var x = left;
             var i = start;
             while (i < end)
             {
@@ -252,26 +333,133 @@ public sealed partial class DocumentSession
                 }
 
                 var words = text[i..j];
-                var width = MeasureIn(item, words, styleAt[i]);
-                pieces.Add(new LaidPiece(words, styleAt[i], x, width));
+                var width = Advance(item, words, styleAt[i], spread);
+                pieces.Add(new LaidPiece(words, styleAt[i], x, width) { Spread = spread });
                 x += width;
                 i = j;
             }
 
-            var size = pieces.Count > 0 ? pieces.Max(p => p.Style.Size) : (runs.Count > 0 ? runs[0].Style.Size : 12);
-            return new LaidLine(pieces, x, size);
+            return pieces;
         }
 
-        double Width(int start, int end) => Line(start, end).Width;
+        double Width(int start, int end) => Pieces(start, end, 0, 0).Sum(p => p.Width);
 
-        if (item is TextLine || !item.Wraps)
+        var paragraphs = ParagraphsOf(item);
+        var wraps = item.Wraps;
+        var largest = runs.Count > 0 ? runs.Max(r => r.Style.Size) : fallback.Size;
+        var limit = wraps ? Math.Max(largest, (box ?? EditOf(item).Bounds ?? item.Bounds).Width) : double.PositiveInfinity;
+
+        // The lines' letters: by paragraph, then by line break, then wrapped.
+        var raw = new List<(int Start, int End, int Paragraph, bool First, bool Ends)>();
+        var p = 0;
+        for (var k = 0; ; k++)
         {
-            return [Line(0, text.Length)];
+            var paraEnd = text.IndexOf(TextBreaks.Paragraph, p);
+            paraEnd = paraEnd < 0 ? text.Length : paraEnd;
+            var set = paragraphs[Math.Min(k, paragraphs.Count - 1)];
+            var first = true;
+            var s = p;
+            while (true)
+            {
+                var lineBreak = text.IndexOf(TextBreaks.Line, s, paraEnd - s);
+                var segmentEnd = lineBreak < 0 ? paraEnd : lineBreak;
+                var room = limit - set.LeftIndent - set.RightIndent;
+                var ranges = WrapSegment(text, s, segmentEnd, Width, Math.Max(largest, room - (first ? set.FirstIndent : 0)), Math.Max(largest, room));
+                for (var r = 0; r < ranges.Count; r++)
+                {
+                    // A justified line is spread to the width unless it ends its paragraph or a line break ends it.
+                    raw.Add((ranges[r].Start, ranges[r].End, k, first, r == ranges.Count - 1));
+                    first = false;
+                }
+
+                if (lineBreak < 0)
+                {
+                    break;
+                }
+
+                s = lineBreak + 1;
+            }
+
+            if (paraEnd >= text.Length)
+            {
+                break;
+            }
+
+            p = paraEnd + 1;
         }
 
-        var size0 = runs.Max(r => r.Style.Size);
-        var limit = Math.Max(size0, (box ?? EditOf(item).Bounds ?? item.Bounds).Width);
-        return [.. WrapRanges(text, Width, limit).Select(r => Line(r.Start, r.End))];
+        var natural = raw.Select(r => Width(r.Start, r.End)).ToList();
+        if (!wraps)
+        {
+            limit = 0;
+            for (var i = 0; i < raw.Count; i++)
+            {
+                var set = paragraphs[Math.Min(raw[i].Paragraph, paragraphs.Count - 1)];
+                limit = Math.Max(limit, set.LeftIndent + (raw[i].First ? set.FirstIndent : 0) + natural[i] + set.RightIndent);
+            }
+        }
+
+        var lines = new List<LaidLine>();
+        for (var i = 0; i < raw.Count; i++)
+        {
+            var (start, end, k, first, ends) = raw[i];
+            var set = paragraphs[Math.Min(k, paragraphs.Count - 1)];
+            var indent = set.LeftIndent + (first ? set.FirstIndent : 0);
+            var room = limit - indent - set.RightIndent;
+            var left = indent;
+            var spread = 0.0;
+            var spaces = text[start..end].Count(c => c == ' ');
+            switch (set.Align)
+            {
+                case ParagraphAlign.Center:
+                    left += (room - natural[i]) / 2;
+                    break;
+                case ParagraphAlign.Right:
+                    left += room - natural[i];
+                    break;
+                case ParagraphAlign.Justify when !ends && spaces > 0 && room > natural[i]:
+                    spread = (room - natural[i]) / spaces;
+                    break;
+            }
+
+            var pieces = Pieces(start, end, left, spread);
+            var size = pieces.Count > 0 ? pieces.Max(x => x.Style.Size) : LookAt(start).Size;
+            lines.Add(new LaidLine(pieces, pieces.Sum(x => x.Width), size) { Paragraph = k, FirstInParagraph = first, Left = left });
+        }
+
+        return lines;
+    }
+
+    /// <summary>A stretch of words without breaks wrapped at spaces: the first line to <paramref name="firstWidth"/>, the rest to <paramref name="width"/>.</summary>
+    private static List<(int Start, int End)> WrapSegment(string text, int start, int end, Func<int, int, double> measure, double firstWidth, double width)
+    {
+        var lines = new List<(int, int)>();
+        var lineStart = start;
+        var lineEnd = start;
+        var any = false;
+        var w = start;
+        while (true)
+        {
+            var space = w < end ? text.IndexOf(' ', w, end - w) : -1;
+            var wordEnd = space < 0 ? end : space;
+            if (any && measure(lineStart, wordEnd) > (lines.Count == 0 ? firstWidth : width))
+            {
+                lines.Add((lineStart, lineEnd));
+                lineStart = w;
+            }
+
+            lineEnd = wordEnd;
+            any = true;
+            if (space < 0)
+            {
+                break;
+            }
+
+            w = space + 1;
+        }
+
+        lines.Add((lineStart, lineEnd));
+        return lines;
     }
 
     /// <summary>The letter ranges of wrapped lines, breaking as the plain-text wrap does: at spaces, and always at a newline.</summary>
@@ -283,31 +471,7 @@ public sealed partial class DocumentSession
         {
             var newline = text.IndexOf('\n', p);
             var paraEnd = newline < 0 ? text.Length : newline;
-            var lineStart = p;
-            var lineEnd = p; // The end of the words on the line so far.
-            var any = false;
-            var w = p;
-            while (true)
-            {
-                var space = text.IndexOf(' ', w, paraEnd - w);
-                var wordEnd = space < 0 ? paraEnd : space;
-                if (any && measure(lineStart, wordEnd) > width)
-                {
-                    lines.Add((lineStart, lineEnd));
-                    lineStart = w;
-                }
-
-                lineEnd = wordEnd;
-                any = true;
-                if (space < 0)
-                {
-                    break;
-                }
-
-                w = space + 1;
-            }
-
-            lines.Add((lineStart, lineEnd));
+            lines.AddRange(WrapSegment(text, p, paraEnd, measure, width, width));
             if (newline < 0)
             {
                 break;
@@ -319,79 +483,225 @@ public sealed partial class DocumentSession
         return lines;
     }
 
-    /// <summary>The distance between two baselines of rich wrapping text, for a line whose largest size is <paramref name="size"/>.</summary>
-    private double StepFor(PageItem item, double size) =>
-        item is TextParagraph p ? p.Step * size / p.First.Size : size * AddedLineSpacing;
+    /// <summary>Single spacing: the distance between two baselines of an item's words of <paramref name="size"/>.</summary>
+    private static double SingleStep(PageItem item, double size) => item switch
+    {
+        TextParagraph p => p.Step * size / p.First.Size,
+        AddedText a => size * a.LineFactor,
+        _ => size * AddedLineSpacing,
+    };
+
+    /// <summary>The distance from the baseline before to a line whose largest size is <paramref name="size"/>, in a paragraph set as <paramref name="set"/>.</summary>
+    private static double StepFor(PageItem item, double size, ParagraphStyle set) =>
+        set.Exactly is { } exactly ? exactly : SingleStep(item, size) * (set.Spacing ?? 1);
+
+    /// <summary>How far below the first line's baseline each line's baseline is: line spacing, and the space after and before paragraphs.</summary>
+    private List<double> Drops(PageItem item, IReadOnlyList<LaidLine> lines)
+    {
+        var paragraphs = ParagraphsOf(item);
+        ParagraphStyle SetOf(LaidLine line) => paragraphs[Math.Min(line.Paragraph, paragraphs.Count - 1)];
+        var drops = new List<double>();
+        var y = 0.0;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (i > 0)
+            {
+                y += StepFor(item, lines[i].Size, SetOf(lines[i]));
+                if (lines[i].FirstInParagraph)
+                {
+                    y += SetOf(lines[i - 1]).After + SetOf(lines[i]).Before;
+                }
+            }
+
+            drops.Add(y);
+        }
+
+        return drops;
+    }
+
+    /// <summary>Where wrapping text's first baseline falls when its box's top is <paramref name="top"/>: under the first paragraph's space before.</summary>
+    private double FirstBaseline(PageItem item, IReadOnlyList<LaidLine> lines, double top)
+    {
+        var first = lines.Count > 0 ? lines[0] : null;
+        var size = first?.Size ?? StyleOf(item).Size;
+        var before = ParagraphsOf(item)[0].Before;
+        if (item is TextParagraph para)
+        {
+            return top - before - (para.Bounds.Top - para.First.Y) * size / para.First.Size;
+        }
+
+        var family = first is { Pieces.Count: > 0 } ? first.Pieces.MaxBy(p => p.Style.Size)!.Style.Family : StyleOf(item).Family;
+        var (ascent, _) = FontMetrics.Vertical(family);
+        return top - before - (StepFor(item, size, ParagraphsOf(item)[0]) - size) / 2 - size * ascent;
+    }
 
     /// <summary>Where each line's baseline falls, top first, for rich wrapping text whose box's top is <paramref name="top"/>.</summary>
     private List<double> Baselines(PageItem item, IReadOnlyList<LaidLine> lines, double top)
     {
-        var result = new List<double>();
-        if (lines.Count == 0)
-        {
-            return result;
-        }
-
-        var first = lines[0];
-        var family = first.Pieces.Count > 0 ? first.Pieces.MaxBy(p => p.Style.Size)!.Style.Family : FieldFont.Helvetica;
-        double y;
-        if (item is TextParagraph para)
-        {
-            y = top - (para.Bounds.Top - para.First.Y) * first.Size / para.First.Size;
-        }
-        else
-        {
-            var (ascent, _) = FontMetrics.Vertical(family);
-            y = top - (StepFor(item, first.Size) - first.Size) / 2 - first.Size * ascent;
-        }
-
-        result.Add(y);
-        for (var i = 1; i < lines.Count; i++)
-        {
-            y -= StepFor(item, lines[i].Size);
-            result.Add(y);
-        }
-
-        return result;
+        var first = FirstBaseline(item, lines, top);
+        return [.. Drops(item, lines).Select(d => first - d)];
     }
 
     /// <summary>Where rich wrapping text sits if its box is <paramref name="box"/>: that top, left and width, as tall as its lines.</summary>
     private PdfRect RichBoundsAt(PageItem item, PdfRect box)
     {
+        // As tall as its lines' spacing: the first's space before, every step down, and a step for the last line.
         var lines = LayOut(item, box);
-        var baselines = Baselines(item, lines, box.Top);
+        var paragraphs = ParagraphsOf(item);
         var last = lines.Count > 0 ? lines[^1] : null;
-        var (_, descent) = FontMetrics.Vertical(last?.Pieces.FirstOrDefault()?.Style.Family ?? FieldFont.Helvetica);
-        var bottom = baselines.Count > 0 ? baselines[^1] - descent * (last?.Size ?? 12) - (StepFor(item, last?.Size ?? 12) - (last?.Size ?? 12)) / 2 : box.Top - 12;
+        var set = last == null ? paragraphs[0] : paragraphs[Math.Min(last.Paragraph, paragraphs.Count - 1)];
+        var bottom = box.Top - paragraphs[0].Before - (lines.Count > 0 ? Drops(item, lines)[^1] : 0) - StepFor(item, last?.Size ?? StyleOf(item).Size, set);
         return new PdfRect(box.Left, Math.Min(bottom, box.Top - 1), box.Right, box.Top);
     }
 
-    /// <summary>A line of the file's text in more than one style: how wide and tall it is drawn now.</summary>
+    /// <summary>A line of the file's text with looks, breaks or paragraph settings: how wide and tall it is drawn now.</summary>
     private PdfRect RichLineBounds(TextLine line)
     {
-        var laid = LayOut(line)[0];
-        var ascent = laid.Pieces.Count > 0 ? laid.Pieces.Max(p => FontMetrics.Vertical(p.Style.Family).Ascent * p.Style.Size) : line.Bounds.Top - line.Y;
-        var descent = laid.Pieces.Count > 0 ? laid.Pieces.Max(p => FontMetrics.Vertical(p.Style.Family).Descent * p.Style.Size) : line.Y - line.Bounds.Bottom;
-        return new PdfRect(line.Bounds.Left, line.Y - descent, line.Bounds.Left + Math.Max(4, laid.Width), line.Y + ascent);
+        var lines = LayOut(line);
+        var drops = Drops(line, lines);
+        double Ascent(LaidLine l) => l.Pieces.Count > 0 ? l.Pieces.Max(p => FontMetrics.Vertical(p.Style.Family).Ascent * p.Style.Size) : line.Bounds.Top - line.Y;
+        double Descent(LaidLine l) => l.Pieces.Count > 0 ? l.Pieces.Max(p => FontMetrics.Vertical(p.Style.Family).Descent * p.Style.Size) : line.Y - line.Bounds.Bottom;
+        var left = lines.Count > 0 ? lines.Min(l => l.Left) : 0;
+        var right = lines.Count > 0 ? lines.Max(l => l.Right) : 4;
+        return new PdfRect(
+            line.Bounds.Left + left,
+            line.Y - drops[^1] - Descent(lines[^1]),
+            line.Bounds.Left + Math.Max(left + 4, right),
+            line.Y + Ascent(lines[0]));
     }
 
-    /// <summary>The words to draw for rich text: each piece of each line in its own look, from the baselines given.</summary>
-    private List<NewText> RichTexts(PageItem item, IReadOnlyList<LaidLine> lines, IReadOnlyList<double> baselines, double x, double angle = 0)
+    /// <summary>
+    /// An item's words placed on the page, piece by piece, as they are written: wrapping text in
+    /// <paramref name="box"/> (or its own box), a line of the file's text from its baseline.
+    /// </summary>
+    public List<PlacedPiece> PlacedPieces(PageItem item, PdfRect? box = null)
     {
-        var group = Guid.NewGuid().ToString("N")[..12];
-        var texts = new List<NewText>();
+        var (lines, x, baselines, _) = Placement(item, box);
+        var placed = new List<PlacedPiece>();
         for (var i = 0; i < lines.Count && i < baselines.Count; i++)
         {
-            foreach (var piece in lines[i].Pieces.Where(p => p.Text.Trim().Length > 0))
+            placed.AddRange(lines[i].Pieces.Select(p => new PlacedPiece(p.Text, p.Style, x + p.X, baselines[i], p.Spread)));
+        }
+
+        return placed;
+    }
+
+    /// <summary>An item's laid-out lines, where their left edge is, each line's baseline, and the box to keep with it so it reopens in the same place.</summary>
+    private (List<LaidLine> Lines, double X, List<double> Baselines, PdfRect Box) Placement(PageItem item, PdfRect? box)
+    {
+        var edit = EditOf(item);
+        List<LaidLine> lines;
+        double x;
+        List<double> baselines;
+        double width;
+        if (item is TextLine line)
+        {
+            var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
+            lines = LayOut(line);
+            x = line.X + dx;
+            baselines = [.. Drops(line, lines).Select(d => line.Y + dy - d)];
+            width = (lines.Count > 0 ? lines.Max(l => l.Right) : 4) + 0.5;
+        }
+        else
+        {
+            var area = box ?? edit.Bounds ?? item.Bounds;
+            lines = LayOut(item, area);
+            x = item is TextParagraph p ? p.First.X + (area.Left - p.Bounds.Left) : area.Left;
+            baselines = Baselines(item, lines, area.Top);
+            width = area.Width;
+        }
+
+        // The top that puts the first baseline where it is for text added to the page.
+        var top = baselines.Count > 0 ? baselines[0] : 0;
+        if (lines.Count > 0)
+        {
+            var first = lines[0];
+            var family = first.Pieces.Count > 0 ? first.Pieces.MaxBy(p => p.Style.Size)!.Style.Family : StyleOf(item).Family;
+            var set = ParagraphsOf(item)[0];
+            top += set.Before + (StepFor(item, first.Size, set) - first.Size) / 2 + first.Size * FontMetrics.Vertical(family).Ascent;
+        }
+
+        var bottom = baselines.Count > 0 ? baselines[^1] : top - 12;
+        return (lines, x, baselines, new PdfRect(x, Math.Min(bottom, top - 1), x + width, top));
+    }
+
+    /// <summary>
+    /// Whether text has to keep how it was typed to reopen as it was: on more than one line, with
+    /// breaks, paragraph settings or spacing. A single line reads back as a line without it.
+    /// </summary>
+    private bool NeedsSource(PageItem item, int lines) =>
+        lines > 1 || TextBreaks.HasBreak(TextOf(item)) || ParagraphsOf(item).Any(p => p != ParagraphStyle.Default) || RunsOf(item).Any(r => r.Style.Spaced);
+
+    /// <summary>
+    /// The words to write for rich text: each piece of each line in its own look. Letters spaced
+    /// out are written one by one, and words spread apart (word spacing, justified lines) word by
+    /// word, since a PDF's text objects here can't carry spacing. The first piece carries how to
+    /// make the text again.
+    /// </summary>
+    private List<NewText> RichTexts(PageItem item, PdfRect? box = null)
+    {
+        var (lines, x, baselines, sourceBox) = Placement(item, box);
+        var angle = (item as TextLine)?.Angle ?? 0;
+        var group = Guid.NewGuid().ToString("N")[..12];
+        var (cos, sin) = (Math.Cos(angle * Math.PI / 180), Math.Sin(angle * Math.PI / 180));
+        var origin = baselines.Count > 0 ? baselines[0] : 0;
+        var texts = new List<NewText>();
+        void Put(string words, TextStyle style, double along, double drop)
+        {
+            if (words.Trim().Length == 0)
             {
-                var (cos, sin) = (Math.Cos(angle * Math.PI / 180), Math.Sin(angle * Math.PI / 180));
-                texts.Add(new NewText(piece.Text, piece.Style.StandardFont, piece.Style.Size, x + piece.X * cos, baselines[i] + piece.X * sin, piece.Style.Color)
-                {
-                    FontOf = OwnFontFor(item, piece.Text, piece.Style)?.Object,
-                    Angle = angle,
-                    Group = group,
-                });
+                return;
             }
+
+            texts.Add(new NewText(words, style.StandardFont, style.Size, x + along * cos + drop * sin, origin + along * sin - drop * cos, style.Color)
+            {
+                FontOf = OwnFontFor(item, words, style)?.Object,
+                Angle = angle,
+                Group = group,
+            });
+        }
+
+        for (var i = 0; i < lines.Count && i < baselines.Count; i++)
+        {
+            var drop = origin - baselines[i];
+            foreach (var piece in lines[i].Pieces)
+            {
+                var style = piece.Style;
+                if (style.LetterSpacing != 0)
+                {
+                    var along = piece.X;
+                    foreach (var c in piece.Text)
+                    {
+                        Put(c.ToString(), style, along, drop);
+                        along += Advance(item, c.ToString(), style, piece.Spread);
+                    }
+                }
+                else if (style.WordSpacing != 0 || piece.Spread != 0)
+                {
+                    var along = piece.X;
+                    foreach (var word in piece.Text.Split(' '))
+                    {
+                        Put(word, style, along, drop);
+                        along += MeasureIn(item, word, style) + MeasureIn(item, " ", style) + style.WordSpacing + piece.Spread;
+                    }
+                }
+                else
+                {
+                    Put(piece.Text, style, piece.X, drop);
+                }
+            }
+        }
+
+        if (texts.Count > 0 && NeedsSource(item, lines.Count))
+        {
+            var lineFactor = item switch
+            {
+                AddedText a => a.LineFactor,
+                TextParagraph p => p.Step / p.First.Size,
+                _ => AddedLineSpacing,
+            };
+            var source = new TextSource(RunsOf(item), ParagraphsOf(item), sourceBox, lineFactor);
+            texts[0] = texts[0] with { Source = source.Write() };
         }
 
         return texts;

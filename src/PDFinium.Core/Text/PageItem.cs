@@ -36,7 +36,35 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
     /// </summary>
     public static List<PageItem> Read(int pageIndex, PageObjects objects, double pageWidth, double pageHeight)
     {
-        var items = TextParagraph.Gather(TextLine.Group(pageIndex, objects.Text));
+        // Text PDFinium wrote, with how to make it again: read back as it was typed.
+        var written = new List<PageItem>();
+        var sources = objects.Text.Where(r => r is { Group: not null, Source: not null }).GroupBy(r => r.Group!).ToDictionary(g => g.Key, g => g.First().Source!);
+        var fileText = new List<TextRun>();
+        foreach (var group in objects.Text.GroupBy(r => r.Group != null && sources.ContainsKey(r.Group) ? r.Group : null))
+        {
+            if (group.Key == null)
+            {
+                fileText.AddRange(group);
+            }
+            else if (TextSource.Parse(sources[group.Key]) is { } source)
+            {
+                var pieces = TextLine.Group(pageIndex, [.. group]);
+                written.Add(new AddedText(pageIndex, source.Box, [.. group.Select(r => r.Index)])
+                {
+                    Source = source,
+                    LineFactor = source.LineFactor,
+                    Fonts = [.. pieces.SelectMany(p => p.Spans)],
+                    Container = group.First().Container,
+                });
+            }
+            else
+            {
+                fileText.AddRange(group);
+            }
+        }
+
+        var items = TextParagraph.Gather(TextLine.Group(pageIndex, [.. objects.Text.Where(fileText.Contains)]));
+        items.AddRange(written);
         foreach (var shape in objects.Shapes)
         {
             if (shape.IsPicture)
@@ -62,9 +90,87 @@ public record PageGraphic(int PageIndex, IReadOnlyList<int> Objects, PdfRect Bou
 
 /// <summary>
 /// Text added to the page: its words wrap to the width of <see cref="PageItem.Bounds"/> under
-/// its top edge; its height follows from the words.
+/// its top edge; its height follows from the words. Text PDFinium wrote earlier reads back as
+/// added text too, its pieces in <paramref name="Written"/>.
 /// </summary>
-public sealed record AddedText(int PageIndex, PdfRect Bounds) : PageItem(PageIndex, [], Bounds);
+public sealed record AddedText(int PageIndex, PdfRect Bounds, IReadOnlyList<int>? Written = null) : PageItem(PageIndex, Written ?? [], Bounds)
+{
+    /// <summary>Text PDFinium wrote: its words, looks and paragraphs as they were typed.</summary>
+    public TextSource? Source { get; init; }
+
+    /// <summary>The distance between its baselines, for single spacing, in sizes of its words.</summary>
+    public double LineFactor { get; init; } = 1.15;
+
+    /// <summary>The file's fonts its words were written in, which can draw them again.</summary>
+    public IReadOnlyList<LineSpan> Fonts { get; init; } = [];
+}
+
+/// <summary>How the letters of text break: Enter starts a paragraph, Shift+Enter a line within one, as in Word.</summary>
+public static class TextBreaks
+{
+    public const char Paragraph = '\n';
+
+    public const char Line = '\u2028';
+
+    public static bool IsBreak(char c) => c is Paragraph or Line;
+
+    public static bool HasBreak(string text) => text.Contains(Paragraph) || text.Contains(Line);
+
+    /// <summary>How many paragraphs words make.</summary>
+    public static int Paragraphs(string text) => text.Count(c => c == Paragraph) + 1;
+
+    /// <summary>The paragraph a letter is in.</summary>
+    public static int ParagraphAt(string text, int at)
+    {
+        var count = 0;
+        for (var i = 0; i < Math.Min(at, text.Length); i++)
+        {
+            if (text[i] == Paragraph)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+}
+
+/// <summary>How a paragraph's lines sit across its width.</summary>
+public enum ParagraphAlign
+{
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+/// <summary>
+/// How a paragraph is set, as in Word's Paragraph settings: its alignment, its line spacing (a
+/// multiple of the words' size, or an exact distance in points; neither keeps the text's own),
+/// the space before and after it, and its indents in points (a negative first line hangs).
+/// </summary>
+public sealed record ParagraphStyle
+{
+    public static readonly ParagraphStyle Default = new();
+
+    public ParagraphAlign Align { get; init; }
+
+    /// <summary>Line spacing as a multiple of single spacing (1 single, 1.5, 2 double); null keeps the text's own.</summary>
+    public double? Spacing { get; init; }
+
+    /// <summary>Line spacing as an exact distance between baselines, in points; set, it wins over <see cref="Spacing"/>.</summary>
+    public double? Exactly { get; init; }
+
+    public double Before { get; init; }
+
+    public double After { get; init; }
+
+    public double LeftIndent { get; init; }
+
+    public double RightIndent { get; init; }
+
+    public double FirstIndent { get; init; }
+}
 
 /// <summary>
 /// A rectangle, ellipse, line or arrow added to the page. Lines and arrows run from
@@ -97,10 +203,20 @@ public sealed record LineSpan(int Start, int Length, TextStyle Style, string Own
     public bool Has(string text) => Advances.Count > 0 && text.All(c => c == '\n' || Advances.ContainsKey(c));
 }
 
-/// <summary>How text is drawn: font, size, weight, slant and colour.</summary>
+/// <summary>
+/// How text is drawn: font, size, weight, slant and colour, and its character spacing as in
+/// Word's Font settings: points added after each letter, and after each space.
+/// </summary>
 public sealed record TextStyle(FieldFont Family, double Size, bool Bold, bool Italic, uint Color)
 {
     public string StandardFont => TextLine.FontName(Family, Bold, Italic);
+
+    public double LetterSpacing { get; init; }
+
+    public double WordSpacing { get; init; }
+
+    /// <summary>Spaced out (or in): its letters can't be written as one piece of words.</summary>
+    public bool Spaced => LetterSpacing != 0 || WordSpacing != 0;
 }
 
 /// <summary>
@@ -116,6 +232,9 @@ public sealed record ItemEdit
     /// weight, slant and colour. <see cref="Text"/> then holds all its words together.
     /// </summary>
     public IReadOnlyList<StyledRun>? Runs { get; init; }
+
+    /// <summary>How each paragraph of its words is set (see <see cref="TextBreaks"/>), first to last; null leaves them as they are.</summary>
+    public IReadOnlyList<ParagraphStyle>? Paragraphs { get; init; }
 
     /// <summary>
     /// Where the item is now. Pictures and graphics fill it; text keeps its size and moves by
@@ -170,7 +289,7 @@ public sealed record ItemEdit
     public LineDash? Dash { get; init; }
 
     /// <summary>Text drawn again in a standard font (rather than kept and moved or recoloured).</summary>
-    public bool Redraws => Text != null || Runs != null || Size != null || Family != null || Bold != null || Italic != null;
+    public bool Redraws => Text != null || Runs != null || Paragraphs != null || Size != null || Family != null || Bold != null || Italic != null;
 
     public bool IsEmpty => this == new ItemEdit();
 }

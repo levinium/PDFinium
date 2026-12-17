@@ -32,6 +32,12 @@ public sealed record TextRun(
     public string? Group { get; init; }
 
     /// <summary>
+    /// On one piece of each piece of text PDFinium wrote: how to make that text again (its words,
+    /// looks, paragraphs and box), so it reopens as it was typed. See <see cref="NewText.Source"/>.
+    /// </summary>
+    public string? Source { get; init; }
+
+    /// <summary>
     /// The page's form object (reusable content, a Form XObject) it is drawn inside, by its index
     /// on the page; <see cref="Index"/> is then its index inside that form. Null at the top level.
     /// </summary>
@@ -168,6 +174,9 @@ public sealed record NewText(string Text, string FontName, double Size, double X
 
     /// <summary>Marks the words as a piece of one piece of text, shared with its other pieces (see <see cref="TextRun.Group"/>).</summary>
     public string? Group { get; init; }
+
+    /// <summary>Kept with the words for PDFinium to read back (see <see cref="TextRun.Source"/>); other readers pass over it.</summary>
+    public string? Source { get; init; }
 
     /// <summary>Its baseline's direction, in degrees anticlockwise, turning about (X, Y).</summary>
     public double Angle { get; init; }
@@ -355,12 +364,13 @@ public sealed partial class PdfiumDocument
             }
         }
 
+        var marks = GroupOf(obj);
         return new TextRun(
             index, text, new PdfRect(l, b, r, t), m.E, m.F, size * scaleY,
             FontName(font), Native.FPDFFont_GetFlags(font), Native.FPDFFont_GetWeight(font), angle,
             Rgb(red, green, blue),
             Native.FPDFTextObj_GetTextRenderMode(obj), upright)
-        { Advances = advances, Turned = turned, Angle = turned ? Math.Atan2(m.B, m.A) * 180 / Math.PI : 0, Group = GroupOf(obj) };
+        { Advances = advances, Turned = turned, Angle = turned ? Math.Atan2(m.B, m.A) * 180 / Math.PI : 0, Group = marks.Group, Source = marks.Source };
     }
 
     private static unsafe string ObjectText(nint obj, nint textPage)
@@ -635,7 +645,7 @@ public sealed partial class PdfiumDocument
                         Native.FPDFText_SetText(text, r.Text);
                         Native.FPDFPageObj_SetFillColor(text, (r.Color >> 16) & 0xFF, (r.Color >> 8) & 0xFF, r.Color & 0xFF, Alpha(r.Opacity));
                         MarkArtifact(doc, text, edit.Artifact);
-                        MarkGroup(doc, text, r.Group);
+                        MarkGroup(doc, text, r.Group, r.Source);
                         if (r.Invisible)
                         {
                             Native.FPDFTextObj_SetTextRenderMode(text, 3);
@@ -812,16 +822,20 @@ public sealed partial class PdfiumDocument
     /// <summary>The mark PDFinium puts on the pieces of one piece of text; other readers pass over it.</summary>
     private const string GroupMark = "PDFinium";
 
-    private static void MarkGroup(nint doc, nint obj, string? group)
+    private static void MarkGroup(nint doc, nint obj, string? group, string? source)
     {
         if (group != null && Native.FPDFPageObj_AddMark(obj, GroupMark) is var mark && mark != 0)
         {
             Native.FPDFPageObjMark_SetStringParam(doc, obj, mark, "Item", group);
+            if (source != null)
+            {
+                Native.FPDFPageObjMark_SetStringParam(doc, obj, mark, "Src", source);
+            }
         }
     }
 
-    /// <summary>The piece of text an object is a piece of, if PDFinium wrote it as one.</summary>
-    private static string? GroupOf(nint obj)
+    /// <summary>The piece of text an object is a piece of, if PDFinium wrote it as one, and how to make that text again.</summary>
+    private static (string? Group, string? Source) GroupOf(nint obj)
     {
         var buffer = Marshal.AllocHGlobal(256);
         try
@@ -835,12 +849,34 @@ public sealed partial class PdfiumDocument
                     continue;
                 }
 
-                return Native.FPDFPageObjMark_GetParamStringValue(mark, "Item", buffer, new CULong(256), out var length) != 0 && length.Value is >= 2 and <= 256
+                var group = Native.FPDFPageObjMark_GetParamStringValue(mark, "Item", buffer, new CULong(256), out var length) != 0 && length.Value is >= 2 and <= 256
                     ? Marshal.PtrToStringUni(buffer, (int)(length.Value / 2) - 1)
                     : null;
+                return (group, group == null ? null : LongParam(mark, "Src"));
             }
 
+            return (null, null);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    /// <summary>A mark's string value of any length, or null.</summary>
+    private static string? LongParam(nint mark, string key)
+    {
+        if (Native.FPDFPageObjMark_GetParamStringValue(mark, key, 0, new CULong(0), out var needed) == 0 || needed.Value < 2 || needed.Value > 4_000_000)
+        {
             return null;
+        }
+
+        var buffer = Marshal.AllocHGlobal((int)needed.Value);
+        try
+        {
+            return Native.FPDFPageObjMark_GetParamStringValue(mark, key, buffer, needed, out var length) != 0 && length.Value >= 2
+                ? Marshal.PtrToStringUni(buffer, (int)(length.Value / 2) - 1)
+                : null;
         }
         finally
         {

@@ -224,7 +224,8 @@ public class RichTextTests
             {
                 var items = await doc.PageItemsAsync(0);
                 var piece = Assert.Single(items, i => doc.TextOf(i).Contains("BIG", StringComparison.Ordinal));
-                Assert.IsType<TextParagraph>(piece);
+                Assert.IsType<AddedText>(piece); // As it was typed: added text that wraps to its width.
+                Assert.Equal(120, doc.BoundsOf(piece).Width, 0.5);
                 Assert.Equal("Small words then BIG words at the end", doc.TextOf(piece));
                 Assert.Equal("BIG", Assert.Single(doc.RunsOf(piece), r => r.Style.Bold).Text.Trim());
             }

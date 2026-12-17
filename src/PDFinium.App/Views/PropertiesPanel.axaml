@@ -15,7 +15,7 @@
       <Border IsVisible="{Binding ShowsNewText}">
       <StackPanel DataContext="{Binding NewText}" x:DataType="vm:NewTextSettings">
         <TextBlock Classes="hint" Margin="0,6,0,0" Text="New Text on the Page" />
-        <TextBlock Classes="hint" Margin="0,3,0,0" Text="Click the page to type, or drag to set the width it wraps to. The words you are typing change as you pick here, and the next text starts the same way." />
+        <TextBlock Classes="hint" Margin="0,3,0,0" Text="Click the page to type, or drag to set the width it wraps to. Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. The words you are typing change as you pick here, and the next text starts the same way." />
         <TextBlock Classes="section" Text="Text" />
         <Grid ColumnDefinitions="*,8,118">
           <StackPanel>
@@ -48,6 +48,7 @@
           <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
           <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
         </WrapPanel>
+        <v:TextLayoutPanel x:Name="NewTextLayout" DataContext="{Binding Layout}" />
       </StackPanel>
       </Border>
 
@@ -99,6 +100,7 @@
               <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
               <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
           </WrapPanel>
+          <v:TextLayoutPanel x:Name="ItemTextLayout" DataContext="{Binding Layout}" />
         </StackPanel>
 
         <StackPanel IsVisible="{Binding IsGraphic}">

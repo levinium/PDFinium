@@ -83,13 +83,15 @@ public class AddContentTests
             await using (var doc = await DocumentSession.OpenAsync(path))
             {
                 var items = await doc.PageItemsAsync(0);
-                // Wrapped lines read back as one paragraph.
-                var paragraph = Assert.Single(items.OfType<TextParagraph>(), p => p.First.Y < 650);
-                Assert.Equal("Thank you for joining us this year", paragraph.Text);
-                var lines = paragraph.Lines;
-                Assert.Equal(["Thank you for joining us", "this year"], lines.Select(l => l.Text));
-                Assert.Equal((FieldFont.Times, true, 14.0, 0x1565C0u), (lines[0].Family, lines[0].Bold, Math.Round(lines[0].Size, 1), lines[0].Color));
-                Assert.Equal(72, lines[0].X, 0.5);
+                // Wrapped lines read back as the added text they were: its words, look, place and width.
+                var added = Assert.Single(items.OfType<AddedText>());
+                Assert.Equal("Thank you for joining us this year", doc.TextOf(added));
+                Assert.Equal(["Thank you for joining us", "this year"], doc.LinesOf(added));
+                var look = doc.StyleOf(added);
+                Assert.Equal((FieldFont.Times, true, 14.0, 0x1565C0u), (look.Family, look.Bold, Math.Round(look.Size, 1), look.Color));
+                Assert.Equal(72, doc.BoundsOf(added).Left, 0.5);
+                Assert.Equal(150, doc.BoundsOf(added).Width, 0.5);
+                Assert.Equal(600, doc.BoundsOf(added).Top, 0.5);
 
                 var picture = Assert.Single(items.OfType<PagePicture>());
                 Assert.Equal(300, picture.Bounds.Left, 0.5);

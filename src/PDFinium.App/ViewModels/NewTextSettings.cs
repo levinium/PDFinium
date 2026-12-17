@@ -9,22 +9,51 @@ namespace PDFinium.App.ViewModels;
 /// What the properties panel shows while the Text tool is on: how the text being typed (and the
 /// next text) looks. Text being typed takes each change straight away.
 /// </summary>
-public sealed partial class NewTextSettings(DocumentViewModel doc) : ObservableObject
+public sealed partial class NewTextSettings : ObservableObject
 {
-    private TextStyle Style
+    private readonly DocumentViewModel _doc;
+
+    public NewTextSettings(DocumentViewModel doc)
     {
-        get => doc.PageTextStyle;
-        set
-        {
-            doc.PageTextStyle = value;
-            OnPropertyChanged(string.Empty);
-        }
+        _doc = doc;
+        Layout = new TextLayoutSettings(
+            () => Style,
+            (change, _, _) => Apply(change),
+            () => Typing?.Paragraph ?? _doc.PageParagraph,
+            (change, _, _) =>
+            {
+                Typing?.SetParagraphs(change);
+                _doc.PageParagraph = change(_doc.PageParagraph);
+            });
+    }
+
+    /// <summary>New text being typed, if it is.</summary>
+    private ITypingLooks? Typing => _doc.Typing is { Item: null } t ? t : null;
+
+    /// <summary>The look at the caret of the new text being typed, else the look new text starts in.</summary>
+    private TextStyle Style => _doc.TypingLook;
+
+    /// <summary>Character spacing and paragraph settings, for the text being typed and the next.</summary>
+    public TextLayoutSettings Layout { get; }
+
+    /// <summary>A look: to the words being typed (the picked ones, or all), and to the next text.</summary>
+    private void Apply(Func<TextStyle, TextStyle> change)
+    {
+        Typing?.Restyle(change);
+        _doc.PageTextStyle = change(_doc.PageTextStyle);
+        Refresh();
+    }
+
+    public void Refresh()
+    {
+        OnPropertyChanged(string.Empty);
+        Layout.Refresh();
     }
 
     public FieldFont Family
     {
         get => Style.Family;
-        set => Style = Style with { Family = value };
+        set => Apply(s => s with { Family = value });
     }
 
     public double FontSize
@@ -34,7 +63,7 @@ public sealed partial class NewTextSettings(DocumentViewModel doc) : ObservableO
         {
             if (value >= 1 && value <= 400 && Math.Abs(value - Style.Size) > 0.01)
             {
-                Style = Style with { Size = value };
+                Apply(s => s with { Size = value });
             }
         }
     }
@@ -42,21 +71,29 @@ public sealed partial class NewTextSettings(DocumentViewModel doc) : ObservableO
     public bool Bold
     {
         get => Style.Bold;
-        set => Style = Style with { Bold = value };
+        set => Apply(s => s with { Bold = value });
     }
 
     public bool Italic
     {
         get => Style.Italic;
-        set => Style = Style with { Italic = value };
+        set => Apply(s => s with { Italic = value });
     }
 
     [RelayCommand]
-    private void SetColor(string rgb) => Style = Style with { Color = Convert.ToUInt32(rgb, 16) };
+    private void SetColor(string rgb)
+    {
+        var color = Convert.ToUInt32(rgb, 16);
+        Apply(s => s with { Color = color });
+    }
 
     public Avalonia.Media.Color PickedColor
     {
         get => PageItemSettings.ToColor(Style.Color);
-        set => Style = Style with { Color = PageItemSettings.ToRgb(value) };
+        set
+        {
+            var color = PageItemSettings.ToRgb(value);
+            Apply(s => s with { Color = color });
+        }
     }
 }

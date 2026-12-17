@@ -118,6 +118,9 @@ Point PagePoint(double x, double y)
     return scroller.TranslatePoint(local, window)!.Value;
 }
 
+// Ctrl+Enter (Cmd+Enter on a Mac) finishes text typed on the page: Enter starts a paragraph, as in Word.
+RawInputModifiers FinishMods = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+
 void Click(Point p, RawInputModifiers mods = RawInputModifiers.None)
 {
     window.MouseMove(p, mods);
@@ -1320,7 +1323,7 @@ Pump();
 Click(PagePoint(titleLine.Bounds.Left + 30, 792 - (titleLine.Bounds.Top + titleLine.Bounds.Bottom) / 2));
 Pump();
 window.KeyTextInput("Membership renewal");
-window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
 Pump(800);
 Check(doc.Session.TextOf(titleLine) == "Membership renewal",
     $"clicking the title with Edit text and typing replaces its words ({doc.Session.TextOf(titleLine)})");
@@ -1525,7 +1528,7 @@ if (canvas.TypingBoxForCheck is PDFinium.App.Controls.RichTextBox rich)
     Pump(100);
     Check(doc.ItemSettings?.Bold == true, "the panel shows the look at the caret");
     Shot("17f-rich-typing");
-    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+    window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
     Pump(400);
     var richSaved = doc.Session.RunsOf(titleLine);
     Check(richSaved.Count == 2 && richSaved[0] is { Text: "Membership", Style: { Bold: true, Italic: true, Color: 0xC62828 } } && richSaved[1].Text.Trim() == "renewal" && !richSaved[1].Style.Bold,
@@ -1553,7 +1556,7 @@ if (lineMoveGrip is { } tg && canvas.TypingBoxForCheck is { } movingBox)
     Pump(200);
     Shot("17h-typing-move-grip");
     Check(canvas.TypingBoxForCheck == movingBox && movingBox.IsFocused, "after the move the line is still being typed in");
-    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+    window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
     Pump(400);
     var titleAfter = doc.Session.BoundsOf(titleLine);
     Check(titleAfter.Left > titleBefore.Left + 5 && titleAfter.Top < titleBefore.Top - 5 && Math.Abs(titleAfter.Width - titleBefore.Width) < 0.5,
@@ -1561,6 +1564,36 @@ if (lineMoveGrip is { } tg && canvas.TypingBoxForCheck is { } movingBox)
     doc.Session.Undo.Undo();
     Pump(200);
     Check(doc.Session.BoundsOf(titleLine).Equals(titleBefore), "one undo puts the line back");
+}
+
+// Enter starts a paragraph and Shift+Enter a line within one, as in Word; Ctrl+Enter finishes.
+Click(PagePoint(titleLine.Bounds.Left + 30, 792 - (titleLine.Bounds.Top + titleLine.Bounds.Bottom) / 2));
+Pump(300);
+if (canvas.TypingBoxForCheck is PDFinium.App.Controls.RichTextBox breaking)
+{
+    breaking.CaretIndex = breaking.Text?.Length ?? 0;
+    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+    window.KeyTextInput("Second paragraph");
+    window.KeyPress(Key.Enter, RawInputModifiers.Shift, PhysicalKey.Enter, null);
+    window.KeyTextInput("on a new line");
+    Pump(200);
+    Check(canvas.TypingBoxForCheck == breaking && breaking.Text == "Membership renewal\nSecond paragraph\u2028on a new line" && breaking.Paragraphs.Count == 2,
+        $"Enter and Shift+Enter add a paragraph and a line while typing ({breaking.Text?.Replace("\n", "[P]").Replace("\u2028", "[L]")}, {breaking.Paragraphs.Count} paragraphs)");
+    Shot("17i-typing-paragraphs");
+    window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
+    Pump(400);
+    var broken = doc.Session.LayOut(titleLine).Select(l => l.Text).ToList();
+    Check(canvas.TypingBoxForCheck == null && broken.SequenceEqual(["Membership renewal", "Second paragraph", "on a new line"]),
+        $"Ctrl+Enter puts the lines on the page ({string.Join(" | ", broken)})");
+    Check(doc.Session.BoundsOf(titleLine).Height > 2.5 * doc.Session.StyleOf(titleLine).Size, "the line grows down to hold its new lines");
+    Shot("17j-paragraphs-on-page");
+    doc.Session.Undo.Undo();
+    Pump(200);
+    Check(doc.Session.TextOf(titleLine) == "Membership renewal", "one undo takes the new lines away");
+}
+else
+{
+    Check(false, "clicking the title opens the editor again");
 }
 
 // The properties panel shows what is picked, and changes it.
@@ -1676,6 +1709,50 @@ if (newText != null)
         }
 
         Check(picker != null, "the Properties panel has a full colour picker beside the swatches");
+    }
+
+    // Paragraph settings and spacing from the panel: for all of the picked text, then while typing for the paragraph at the caret.
+    if (doc.ItemSettings is { } layoutSettings)
+    {
+        Check(window.GetVisualDescendants().OfType<ToggleButton>().Any(b => b.Name == "AlignCenter" && b.IsEffectivelyVisible), "the panel offers paragraph alignment for picked text");
+        layoutSettings.Layout.AlignCommand.Execute("Center");
+        Pump(400);
+        var centredWidth = doc.Session.BoundsOf(newText).Width;
+        var centred = doc.Session.LayOut(newText);
+        Check(doc.Session.ParagraphsOf(newText)[0].Align == PDFinium.Core.Text.ParagraphAlign.Center && layoutSettings.Layout.IsCenter
+            && centred.All(l => Math.Abs(l.Left - (centredWidth - l.Width) / 2) < 0.5),
+            $"Centre in the panel centres the picked text's lines ({string.Join(", ", centred.Select(l => $"{l.Left:0.#}"))})");
+        layoutSettings.Layout.LetterSpacing = 2;
+        Pump(400);
+        Check(doc.Session.RunsOf(newText).All(r => r.Style.LetterSpacing == 2) && layoutSettings.Layout.LetterSpacing == 2, "Letter spacing in the panel spaces out the picked text");
+        Shot("19e-text-centred-spaced");
+
+        var centreOf = doc.Session.BoundsOf(newText);
+        Click(PagePoint((centreOf.Left + centreOf.Right) / 2, 792 - (centreOf.Top - 8)));
+        Pump(300);
+        if (canvas.TypingBoxForCheck is PDFinium.App.Controls.RichTextBox paraBox)
+        {
+            paraBox.CaretIndex = paraBox.Text?.Length ?? 0;
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyTextInput("Second");
+            Pump(200);
+            doc.ItemSettings?.Layout.AlignCommand.Execute("Right");
+            Pump(300);
+            Check(canvas.TypingBoxForCheck == paraBox && paraBox.Paragraphs.Count == 2
+                && paraBox.Paragraphs[0].Align == PDFinium.Core.Text.ParagraphAlign.Center && paraBox.Paragraphs[1].Align == PDFinium.Core.Text.ParagraphAlign.Right,
+                $"while typing, alignment in the panel sets just the paragraph at the caret ({string.Join(", ", paraBox.Paragraphs.Select(p => p.Align))})");
+            Shot("19f-typing-paragraph-aligned");
+            window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
+            Pump(400);
+            Check(doc.Session.ParagraphsOf(newText).Select(p => p.Align).SequenceEqual([PDFinium.Core.Text.ParagraphAlign.Center, PDFinium.Core.Text.ParagraphAlign.Right])
+                && doc.Session.TextOf(newText).EndsWith("\nSecond", StringComparison.Ordinal),
+                $"Ctrl+Enter keeps each paragraph's alignment ({doc.Session.TextOf(newText).Replace("\n", "[P]")})");
+            Shot("19g-paragraphs-aligned-on-page");
+        }
+        else
+        {
+            Check(false, "clicking added text with Edit opens the editor on it");
+        }
     }
 }
 
@@ -1895,7 +1972,7 @@ if (turnedLine != null)
     var turnedEditor = window.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsFocused);
     Check(turnedEditor?.RenderTransform is Avalonia.Media.RotateTransform { Angle: < -44 and > -46 }, "the box being typed in is turned with the words");
     Shot("20b-turned-typing");
-    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+    window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
     Pump(600);
     Check(doc.Session.TextOf(turnedLine) == "Sideways words", $"Enter puts the new words at the same angle ({doc.Session.TextOf(turnedLine)})");
     Shot("20c-turned");

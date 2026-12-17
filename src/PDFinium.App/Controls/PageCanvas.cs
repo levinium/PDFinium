@@ -434,8 +434,16 @@ public sealed partial class PageCanvas : Control
                 // From the line's left to the page's right edge, so longer words have room.
                 var r = ToView(editingLine.PageIndex, _typingBounds ?? lineDoc.Session.BoundsOf(editingLine)).Inflate(new Thickness(2, 3));
                 _lineEditor.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                var grow = Math.Max(0, _lineEditor.DesiredSize.Height - r.Height); // Bigger words typed: room above, on the same baseline.
-                _lineEditor.Arrange(new Rect(r.Left, r.Top - grow, Math.Max(r.Width, linePage.Right - r.Left), r.Height + grow));
+                var grow = Math.Max(0, _lineEditor.DesiredSize.Height - r.Height);
+                var width = Math.Max(r.Width, linePage.Right - r.Left);
+                if (TextBreaks.HasBreak(_lineEditor.Text ?? ""))
+                {
+                    _lineEditor.Arrange(new Rect(r.Left, r.Top, width, r.Height + grow)); // Lines of its own: new ones go below, under the same top.
+                }
+                else
+                {
+                    _lineEditor.Arrange(new Rect(r.Left, r.Top - grow, width, r.Height + grow)); // Bigger words typed: room above, on the same baseline.
+                }
             }
         }
 
@@ -986,6 +994,29 @@ public sealed partial class PageCanvas : Control
         _ => false,
     };
 
+    /// <summary>Words and the spaces between them, each on its own, in order.</summary>
+    private static IEnumerable<string> SplitKeepingSpaces(string text)
+    {
+        var start = 0;
+        for (var i = 0; i <= text.Length; i++)
+        {
+            if (i == text.Length || text[i] == ' ')
+            {
+                if (i > start)
+                {
+                    yield return text[start..i];
+                }
+
+                if (i < text.Length)
+                {
+                    yield return " ";
+                }
+
+                start = i + 1;
+            }
+        }
+    }
+
     /// <summary>The distance between the lines of wrapping text being typed or drawn.</summary>
     private double LineStep(DocumentViewModel doc, PageItem item) =>
         _editingDraft && ReferenceEquals(item, _editingLine) ? doc.PageTextStyle.Size * DocumentSession.AddedLineSpacing : doc.Session.LineStepOf(item);
@@ -1080,18 +1111,29 @@ public sealed partial class PageCanvas : Control
         var session = doc.Session;
         if (item.Wraps)
         {
-            var style = session.StyleOf(item);
-            var lines = session.LinesOf(item, box);
-            var step = session.LineStepOf(item);
-            var baseline = session.FirstBaselineAt(item, box);
-            var x = item is TextParagraph para ? para.First.X + box.Left - para.Bounds.Left : box.Left;
-            var typeface = new Typeface(FontFamilyFor(style.Family), style.Italic ? FontStyle.Italic : FontStyle.Normal, style.Bold ? FontWeight.Bold : FontWeight.Normal);
-            var brush = new SolidColorBrush(Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color));
-            for (var i = 0; i < lines.Count; i++)
+            // Piece by piece as the page will have them: their looks, alignment and spacing.
+            foreach (var piece in session.PlacedPieces(item, box))
             {
-                var text = new FormattedText(lines[i], CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, style.Size * s), brush);
-                var at = ViewPoint(page, x, baseline - i * step);
-                context.DrawText(text, new Point(at.X, at.Y - text.Baseline));
+                var look = piece.Style;
+                var typeface = new Typeface(FontFamilyFor(look.Family), look.Italic ? FontStyle.Italic : FontStyle.Normal, look.Bold ? FontWeight.Bold : FontWeight.Normal);
+                var text = new FormattedText(piece.Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, look.Size * s), RichTextBox.BrushOf(look.Color));
+                var spacing = look.WordSpacing + piece.Spread;
+
+                var at = ViewPoint(page, piece.X, piece.Y);
+                if (look.LetterSpacing == 0 && spacing == 0)
+                {
+                    context.DrawText(text, new Point(at.X, at.Y - text.Baseline));
+                    continue;
+                }
+
+                // Spaced: letter by letter (or word by word), where the page puts them.
+                var along = 0.0;
+                foreach (var part in look.LetterSpacing != 0 ? piece.Text.Select(c => c.ToString()) : SplitKeepingSpaces(piece.Text))
+                {
+                    var bit = new FormattedText(part, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, look.Size * s), RichTextBox.BrushOf(look.Color));
+                    context.DrawText(bit, new Point(at.X + along * s, at.Y - bit.Baseline));
+                    along += session.MeasureIn(item, part, look) + look.LetterSpacing * part.Length + spacing * part.Count(c => c == ' ');
+                }
             }
 
             return;
@@ -1463,11 +1505,10 @@ public sealed partial class PageCanvas : Control
         var style = draft ? doc.PageTextStyle : doc.Session.StyleOf(item);
         var multi = item.Wraps;
         var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
-        var box = new RichTextBox(draft ? [new StyledRun("", style)] : doc.Session.RunsOf(item), s)
+        var box = new RichTextBox(draft ? [new StyledRun("", style)] : doc.Session.RunsOf(item), s, draft ? [doc.PageParagraph] : doc.Session.ParagraphsOf(item))
         {
             CaretBrush = CaretBrushFor(color),
             SelectionBrush = OnPageSelection,
-            AcceptsReturn = multi,
             TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap,
             Padding = new Thickness(0),
             BorderThickness = new Thickness(1),
@@ -1482,16 +1523,17 @@ public sealed partial class PageCanvas : Control
         }
 
         box.TextChanged += (_, _) => InvalidateArrange();
-        box.KeyDown += (_, e) =>
+        box.AddHandler(KeyDownEvent, (_, e) =>
         {
-            // Enter ends a line of the file's text; in added text it starts a new line.
-            if (e.Key == Key.Escape || (e.Key == Key.Enter && !multi))
+            // As in Word, Enter starts a paragraph and Shift+Enter a line; Ctrl+Enter finishes, Escape leaves the words as they were.
+            // On the way down, before the text box takes Enter as a new paragraph.
+            if (e.Key == Key.Escape || (e.Key == Key.Enter && e.KeyModifiers == PlatformKeys.Command))
             {
                 CloseLineEditor(commit: e.Key == Key.Enter);
                 Focus();
                 e.Handled = true;
             }
-        };
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         // Losing the focus finishes the text, but only after the click that took it is handled:
         // a press on one of the editor's grips resizes it and gives the focus back.
         box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
@@ -1515,6 +1557,7 @@ public sealed partial class PageCanvas : Control
             if ((e.Property == TextBox.SelectionStartProperty || e.Property == TextBox.SelectionEndProperty) && box.IsFocused)
             {
                 doc.ItemSettings?.Refresh();
+                doc.RefreshNewText();
             }
         };
         _draftLook = draft ? style : null;
@@ -1577,6 +1620,8 @@ public sealed partial class PageCanvas : Control
             Bold = style.Bold != was.Bold ? style.Bold : s.Bold,
             Italic = style.Italic != was.Italic ? style.Italic : s.Italic,
             Color = style.Color != was.Color ? style.Color : s.Color,
+            LetterSpacing = style.LetterSpacing != was.LetterSpacing ? style.LetterSpacing : s.LetterSpacing,
+            WordSpacing = style.WordSpacing != was.WordSpacing ? style.WordSpacing : s.WordSpacing,
         }, all: box.Range.From == box.Range.To);
         var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
         box.CaretBrush = CaretBrushFor(color);
@@ -1610,6 +1655,14 @@ public sealed partial class PageCanvas : Control
         public void Restyle(Func<TextStyle, TextStyle> change)
         {
             box.Restyle(change, all: box.Range.From == box.Range.To);
+            refocus();
+        }
+
+        public ParagraphStyle Paragraph => box.ParagraphHere;
+
+        public void SetParagraphs(Func<ParagraphStyle, ParagraphStyle> change)
+        {
+            box.SetParagraphs(change);
             refocus();
         }
     }
@@ -1647,12 +1700,13 @@ public sealed partial class PageCanvas : Control
         LogicalChildren.Remove(editor);
         var text = editor.Text ?? "";
         var runs = TrimEnd(editor.Runs);
+        var paragraphs = editor.Paragraphs.Take(TextBreaks.Paragraphs(string.Concat(runs.Select(r => r.Text)))).ToList();
         if (commit && draft)
         {
             if (text.Trim().Length > 0)
             {
                 var b = typedBox ?? item.Bounds;
-                doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, runs);
+                doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, runs, paragraphs);
             }
         }
         else if (commit && item.Wraps && text.Trim().Length == 0)
@@ -1676,14 +1730,14 @@ public sealed partial class PageCanvas : Control
                     }
                 }
 
-                // Words in one look, the one they had: just new words, so they keep the file's own font where they can.
-                if (runs.Count == 1 && runs[0].Style == doc.Session.StyleOf(item) && !doc.Session.IsMixed(item))
+                // Words in one look, the one they had, and paragraphs as they were: just new words, so they keep the file's own font where they can.
+                if (runs.Count == 1 && runs[0].Style == doc.Session.StyleOf(item) && !doc.Session.IsMixed(item) && paragraphs.SequenceEqual(doc.Session.ParagraphsOf(item)))
                 {
                     doc.Session.EditText(item, text);
                 }
                 else
                 {
-                    doc.Session.EditRuns(item, Tidy(editor.Runs));
+                    doc.Session.EditRuns(item, Tidy(editor.Runs), paragraphs: paragraphs);
                 }
             }
 

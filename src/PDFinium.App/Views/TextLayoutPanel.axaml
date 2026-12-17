@@ -1,0 +1,68 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PDFinium.App.ViewModels"
+             xmlns:ic="using:FluentIcons.Avalonia"
+             x:Class="PDFinium.App.Views.TextLayoutPanel"
+             x:DataType="vm:TextLayoutSettings">
+  <!-- Character spacing and paragraph settings, as Word's Font (Advanced) and Paragraph settings have them. -->
+  <StackPanel>
+    <TextBlock Classes="label" Text="Character Spacing (Points)" />
+    <Grid ColumnDefinitions="*,8,*">
+      <StackPanel>
+        <TextBlock Classes="label" Margin="0" Text="Letters" />
+        <NumericUpDown x:Name="LetterSpacingBox" Value="{Binding LetterSpacing}" Minimum="-20" Maximum="200" Increment="0.5" FormatString="0.##" ToolTip.Tip="Space added after each letter of the picked words; less than 0 draws them closer" />
+      </StackPanel>
+      <StackPanel Grid.Column="2">
+        <TextBlock Classes="label" Margin="0" Text="Words" />
+        <NumericUpDown x:Name="WordSpacingBox" Value="{Binding WordSpacing}" Minimum="-20" Maximum="200" Increment="0.5" FormatString="0.##" ToolTip.Tip="Space added after each space between the picked words" />
+      </StackPanel>
+    </Grid>
+
+    <TextBlock Classes="section" Text="Paragraph" />
+    <TextBlock Classes="label" Text="Alignment" />
+    <UniformGrid Classes="buttons compact" Columns="4">
+      <ToggleButton x:Name="AlignLeft" Command="{Binding AlignCommand}" CommandParameter="Left" IsChecked="{Binding IsLeft, Mode=OneWay}" Margin="0,0,6,0" ToolTip.Tip="Align Left" AutomationProperties.Name="Align Left"><ic:FluentIcon Icon="TextAlignLeft" FontSize="18" /></ToggleButton>
+      <ToggleButton x:Name="AlignCenter" Command="{Binding AlignCommand}" CommandParameter="Center" IsChecked="{Binding IsCenter, Mode=OneWay}" Margin="0,0,6,0" ToolTip.Tip="Centre" AutomationProperties.Name="Centre"><ic:FluentIcon Icon="TextAlignCenter" FontSize="18" /></ToggleButton>
+      <ToggleButton x:Name="AlignRight" Command="{Binding AlignCommand}" CommandParameter="Right" IsChecked="{Binding IsRight, Mode=OneWay}" Margin="0,0,6,0" ToolTip.Tip="Align Right" AutomationProperties.Name="Align Right"><ic:FluentIcon Icon="TextAlignRight" FontSize="18" /></ToggleButton>
+      <ToggleButton x:Name="AlignJustify" Command="{Binding AlignCommand}" CommandParameter="Justify" IsChecked="{Binding IsJustify, Mode=OneWay}" ToolTip.Tip="Justify" AutomationProperties.Name="Justify"><ic:FluentIcon Icon="TextAlignJustify" FontSize="18" /></ToggleButton>
+    </UniformGrid>
+
+    <Grid ColumnDefinitions="*,8,*">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Line Spacing" />
+        <ComboBox x:Name="LineSpacingBox" ItemsSource="{x:Static vm:TextLayoutSettings.SpacingChoices}" SelectedItem="{Binding LineSpacing}" HorizontalAlignment="Stretch" />
+      </StackPanel>
+      <StackPanel Grid.Column="2" IsVisible="{Binding IsExact}">
+        <TextBlock Classes="label" Text="At (Points)" />
+        <NumericUpDown x:Name="ExactSpacing" Value="{Binding ExactSpacing}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" ToolTip.Tip="The distance from one line's baseline to the next" />
+      </StackPanel>
+    </Grid>
+
+    <Grid ColumnDefinitions="*,8,*">
+      <StackPanel>
+        <TextBlock Classes="label" Text="Space Before (Points)" />
+        <NumericUpDown x:Name="SpaceBefore" Value="{Binding Before}" Minimum="0" Maximum="400" Increment="3" FormatString="0.#" />
+      </StackPanel>
+      <StackPanel Grid.Column="2">
+        <TextBlock Classes="label" Text="Space After (Points)" />
+        <NumericUpDown x:Name="SpaceAfter" Value="{Binding After}" Minimum="0" Maximum="400" Increment="3" FormatString="0.#" />
+      </StackPanel>
+    </Grid>
+
+    <TextBlock Classes="label" Text="Indents (Points)" />
+    <Grid ColumnDefinitions="*,8,*,8,*">
+      <StackPanel>
+        <TextBlock Classes="label" Margin="0" Text="Left" />
+        <NumericUpDown x:Name="LeftIndent" Value="{Binding LeftIndent}" Minimum="0" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" />
+      </StackPanel>
+      <StackPanel Grid.Column="2">
+        <TextBlock Classes="label" Margin="0" Text="Right" />
+        <NumericUpDown x:Name="RightIndent" Value="{Binding RightIndent}" Minimum="0" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" />
+      </StackPanel>
+      <StackPanel Grid.Column="4">
+        <TextBlock Classes="label" Margin="0" Text="First Line" />
+        <NumericUpDown x:Name="FirstIndent" Value="{Binding FirstIndent}" Minimum="-400" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" ToolTip.Tip="Below 0 hangs the first line out to the left" />
+      </StackPanel>
+    </Grid>
+  </StackPanel>
+</UserControl>

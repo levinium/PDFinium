@@ -14,4 +14,10 @@ public interface ITypingLooks
     TextStyle Look { get; }
 
     void Restyle(Func<TextStyle, TextStyle> change);
+
+    /// <summary>How the paragraph at the caret (or the first picked one) is set.</summary>
+    ParagraphStyle Paragraph { get; }
+
+    /// <summary>Changes how the paragraphs the picked words (or the caret) are in are set.</summary>
+    void SetParagraphs(Func<ParagraphStyle, ParagraphStyle> change);
 }

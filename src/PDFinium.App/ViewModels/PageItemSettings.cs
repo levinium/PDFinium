@@ -21,7 +21,25 @@ public sealed partial class PageItemSettings : ObservableObject
         _session = session;
         Item = item;
         _typing = typing ?? (() => null);
+        Layout = new TextLayoutSettings(
+            () => Style,
+            (look, description, merge) => Restyle(look, null, description, merge),
+            () => Typing?.Paragraph ?? _session.ParagraphsOf(Item)[0],
+            (change, description, merge) =>
+            {
+                if (Typing is { } typing)
+                {
+                    typing.SetParagraphs(change);
+                }
+                else
+                {
+                    _session.SetParagraphs(Item, 0, _session.TextOf(Item).Length, change, description, merge == null ? null : (Item, merge));
+                }
+            });
     }
+
+    /// <summary>Character spacing and paragraph settings: for the picked words while they are being typed, else for all of the text.</summary>
+    public TextLayoutSettings Layout { get; }
 
     /// <summary>The item's words being typed, if they are: the looks shown and changed are those of the picked words.</summary>
     private ITypingLooks? Typing => _typing() is { } t && ReferenceEquals(t.Item, Item) ? t : null;
@@ -57,9 +75,9 @@ public sealed partial class PageItemSettings : ObservableObject
 
     public string Hint => Item switch
     {
-        TextLine => "Click the words to change them; drag the four-arrow handle or the edge to move the line. It keeps its own font while that font has every letter typed; a new font, bold or italic draws it in the closest standard font.",
-        TextParagraph => "Click the words to change the whole paragraph; it rewraps to its width. Drag the four-arrow handle or the edge to move it, and the side grips to change its width. It keeps its own font while that font has every letter typed.",
-        AddedText => "Click the words to change them. Drag the four-arrow handle or the edge to move it, and the side grips to change the width it wraps to (also while typing).",
+        TextLine => "Click the words to change them: Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. Drag the four-arrow handle or the edge to move the line. It keeps its own font while that font has every letter typed; a new font, bold or italic draws it in the closest standard font.",
+        TextParagraph => "Click the words to change the whole paragraph; it rewraps to its width. Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. Drag the four-arrow handle or the edge to move it, and the side grips to change its width.",
+        AddedText => "Click the words to change them: Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. Drag the four-arrow handle or the edge to move it, and the side grips to change the width it wraps to (also while typing).",
         AddedShape { IsLine: true } => "Drag it to move it, or drag an end to move just that end (hold Shift to keep it level, upright or at 45 degrees).",
         PageGraphic { IsAdded: false } g when Math.Min(g.Bounds.Width, g.Bounds.Height) < 4 => "Drag it to move it, or drag an end to make it longer or shorter.",
         PagePicture => "Drag the picture to move it and a corner to resize it (hold Shift to stretch it).",
@@ -236,13 +254,22 @@ public sealed partial class PageItemSettings : ObservableObject
     [RelayCommand]
     private void Reset() => _session.Edit(Item, _ => new ItemEdit(), "Undo changes");
 
-    /// <summary>A text look: to the picked words while they are being typed, else to the whole item.</summary>
-    private void Restyle(Func<TextStyle, TextStyle> look, Func<ItemEdit, ItemEdit> change, string description, string? merge = null)
+    /// <summary>
+    /// A text look: to the picked words while they are being typed, else to the whole item (as an
+    /// edit of its own when it has one, else letter by letter, as spacing is).
+    /// </summary>
+    private void Restyle(Func<TextStyle, TextStyle> look, Func<ItemEdit, ItemEdit>? change, string description, string? merge = null)
     {
         if (Typing is { } typing)
         {
             typing.Restyle(look);
             Refresh();
+            return;
+        }
+
+        if (change == null)
+        {
+            _session.StyleRange(Item, 0, _session.TextOf(Item).Length, look, description, merge == null ? null : (Item, merge));
             return;
         }
 
@@ -256,6 +283,7 @@ public sealed partial class PageItemSettings : ObservableObject
     public void Refresh()
     {
         OnPropertyChanged(string.Empty);
+        Layout.Refresh();
         BringToFrontCommand.NotifyCanExecuteChanged();
         BringForwardCommand.NotifyCanExecuteChanged();
         SendBackwardCommand.NotifyCanExecuteChanged();

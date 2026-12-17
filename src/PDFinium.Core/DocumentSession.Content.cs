@@ -59,7 +59,11 @@ public sealed partial class DocumentSession
     public ItemEdit EditOf(PageItem item) => _edits.TryGetValue(item, out var e) ? e : new ItemEdit();
 
     /// <summary>The words a line of text, or added text, shows now.</summary>
-    public string TextOf(PageItem item) => EditOf(item).Text ?? (item as TextLine)?.Text ?? (item as TextParagraph)?.Text ?? "";
+    public string TextOf(PageItem item) => EditOf(item).Text ?? (item as TextLine)?.Text ?? (item as TextParagraph)?.Text ?? (item as AddedText)?.Source?.Text ?? "";
+
+    /// <summary>Text laid out by <see cref="LayOut"/>: added text, and text with several looks, line breaks or paragraph settings.</summary>
+    private bool Formatted(PageItem item) =>
+        item is AddedText || EditOf(item) is { Runs: not null } or { Paragraphs: not null } || TextOf(item).Contains(TextBreaks.Line);
 
     /// <summary>How text draws now: its own style with any changes made to it.</summary>
     public TextStyle StyleOf(PageItem item)
@@ -70,13 +74,12 @@ public sealed partial class DocumentSession
             return runs[0].Style; // Text in more than one style: its first words' look.
         }
 
-        var line = item as TextLine ?? (item as TextParagraph)?.First;
-        return new TextStyle(
-            e.Family ?? line?.Family ?? FieldFont.Helvetica,
-            e.Size ?? line?.Size ?? 12,
-            e.Bold ?? line?.Bold ?? false,
-            e.Italic ?? line?.Italic ?? false,
-            e.Color ?? line?.Color ?? 0);
+        var own = OwnStyleOf(item);
+        return new TextStyle(e.Family ?? own.Family, e.Size ?? own.Size, e.Bold ?? own.Bold, e.Italic ?? own.Italic, e.Color ?? own.Color)
+        {
+            LetterSpacing = own.LetterSpacing,
+            WordSpacing = own.WordSpacing,
+        };
     }
 
     /// <summary>
@@ -106,7 +109,7 @@ public sealed partial class DocumentSession
             return [.. kept.Lines.Select(l => l.Text)];
         }
 
-        if (EditOf(item).Runs != null)
+        if (Formatted(item))
         {
             return [.. LayOut(item, box).Select(l => l.Text)];
         }
@@ -125,8 +128,7 @@ public sealed partial class DocumentSession
     };
 
     /// <summary>The distance between the baselines of wrapping text: a paragraph keeps its own spacing.</summary>
-    public double LineStepOf(PageItem item) =>
-        item is TextParagraph p ? p.Step * StyleOf(p).Size / p.First.Size : StyleOf(item).Size * AddedLineSpacing;
+    public double LineStepOf(PageItem item) => StepFor(item, StyleOf(item).Size, ParagraphsOf(item)[0]);
 
     /// <summary>Where the first baseline of wrapping text falls when its box's top is <paramref name="box"/>'s.</summary>
     public double FirstBaselineAt(PageItem item, PdfRect box)
@@ -144,7 +146,7 @@ public sealed partial class DocumentSession
     /// <summary>Where wrapping text sits if its box is <paramref name="box"/>: that top, left and width, as tall as its lines.</summary>
     public PdfRect TextBoundsAt(PageItem item, PdfRect box)
     {
-        if (EditOf(item).Runs != null)
+        if (Formatted(item))
         {
             return RichBoundsAt(item, box);
         }
@@ -193,7 +195,7 @@ public sealed partial class DocumentSession
         }
 
         var bounds = line.Bounds;
-        if (edit.Runs != null)
+        if (edit.Runs != null || edit.Paragraphs != null)
         {
             bounds = line.Angle == 0 ? RichLineBounds(line) : TurnedBounds(line, Math.Max(4, LayOut(line)[0].Width), LayOut(line)[0].Size);
         }
@@ -337,8 +339,17 @@ public sealed partial class DocumentSession
     }
 
     /// <summary>Gives a line or added text new words (a line's own words again take the edit away).</summary>
-    public void EditText(PageItem item, string text) =>
-        Edit(item, e => e with { Text = item is TextLine ? text.ReplaceLineEndings(" ").TrimEnd() : text.TrimEnd() }, "Edit text");
+    public void EditText(PageItem item, string text)
+    {
+        var words = text.ReplaceLineEndings("\n").TrimEnd();
+        if (TextBreaks.HasBreak(words) && (item is TextLine || words.Contains(TextBreaks.Line)))
+        {
+            EditRuns(item, [new StyledRun(words, StyleOf(item))]); // Lines of their own: laid out, not one line of words.
+            return;
+        }
+
+        Edit(item, e => e with { Text = words }, "Edit text");
+    }
 
     public void MoveItem(PageItem item, PdfRect bounds)
     {
@@ -516,9 +527,9 @@ public sealed partial class DocumentSession
         {
             var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
             var style = StyleOf(line);
-            if (edit.Runs != null)
+            if (edit.Runs != null || edit.Paragraphs != null)
             {
-                return result with { Replace = true, Texts = RichTexts(line, LayOut(line), [line.Y + dy], line.X + dx, line.Angle) };
+                return result with { Replace = true, Texts = RichTexts(line) };
             }
 
             return edit.Redraws
@@ -540,10 +551,9 @@ public sealed partial class DocumentSession
             var step = LineStepOf(para);
             var first = FirstBaselineAt(para, box);
             var x = para.First.X + dx;
-            if (edit.Runs != null)
+            if (Formatted(para))
             {
-                var laid = LayOut(para, box);
-                return result with { Replace = true, Texts = RichTexts(para, laid, Baselines(para, laid, box.Top), x) };
+                return result with { Replace = true, Texts = RichTexts(para, box) };
             }
 
             return result with
@@ -555,22 +565,7 @@ public sealed partial class DocumentSession
 
         if (item is AddedText added)
         {
-            var style = StyleOf(added);
-            var piece = Guid.NewGuid().ToString("N")[..12];
-            var box = BoundsOf(added);
-            var step = LineStepOf(added);
-            var top = FirstBaselineAt(added, box);
-            if (edit.Runs != null)
-            {
-                var laid = LayOut(added, box);
-                return result with { Replace = true, Texts = RichTexts(added, laid, Baselines(added, laid, box.Top), box.Left) };
-            }
-
-            return result with
-            {
-                Replace = true,
-                Texts = [.. LinesOf(added).Select((text, i) => new NewText(text, style.StandardFont, style.Size, box.Left, top - i * step, style.Color) { Group = piece })],
-            };
+            return result with { Replace = true, Texts = RichTexts(added) };
         }
 
         var to = edit.Bounds ?? item.Bounds;

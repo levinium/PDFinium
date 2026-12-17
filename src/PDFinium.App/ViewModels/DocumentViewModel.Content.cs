@@ -100,6 +100,9 @@ public sealed partial class DocumentViewModel
 
     private TextStyle _pageTextStyle = new(PDFinium.Core.Forms.FieldFont.Helvetica, 12, false, false, 0);
 
+    /// <summary>How new text's paragraphs are set: the last settings used, Word's defaults to start.</summary>
+    public ParagraphStyle PageParagraph { get; set; } = ParagraphStyle.Default;
+
     public uint PageShapeColor { get; set; }
 
     public double PageShapeWidth { get; set; } = 1;
@@ -116,15 +119,15 @@ public sealed partial class DocumentViewModel
         PickAdded(Session.AddText(page, x, top, width, text, PageTextStyle));
     }
 
-    /// <summary>New text in one or more looks, as one undo step.</summary>
-    public void AddPageText(int page, double x, double top, double width, IReadOnlyList<StyledRun> runs)
+    /// <summary>New text in one or more looks and its paragraphs' settings, as one undo step.</summary>
+    public void AddPageText(int page, double x, double top, double width, IReadOnlyList<StyledRun> runs, IReadOnlyList<ParagraphStyle>? paragraphs = null)
     {
         using (Session.Undo.Group("Add text"))
         {
             var added = Session.AddText(page, x, top, width, string.Concat(runs.Select(r => r.Text)), runs[0].Style);
-            if (runs.Count > 1)
+            if (runs.Count > 1 || runs[0].Style.Spaced || (paragraphs != null && paragraphs.Any(p => p != ParagraphStyle.Default)) || runs[0].Text.Contains(TextBreaks.Line))
             {
-                Session.EditRuns(added, runs, "Add text");
+                Session.EditRuns(added, runs, "Add text", paragraphs);
             }
 
             PickAdded(added);
@@ -139,13 +142,18 @@ public sealed partial class DocumentViewModel
         {
             _typing = value;
             ItemSettings?.Refresh();
+            RefreshNewText();
         }
     }
 
     private ITypingLooks? _typing;
 
     /// <summary>The words being typed changed look: the panel for new text shows the look at the caret.</summary>
-    public void RefreshNewText() => OnPropertyChanged(nameof(TypingLook));
+    public void RefreshNewText()
+    {
+        OnPropertyChanged(nameof(TypingLook));
+        _newText?.Refresh();
+    }
 
     /// <summary>The look at the caret in new text being typed, or the look for new text.</summary>
     public TextStyle TypingLook => _typing is { Item: null } t ? t.Look : PageTextStyle;
