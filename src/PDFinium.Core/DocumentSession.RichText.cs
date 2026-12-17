@@ -360,7 +360,7 @@ public sealed partial class DocumentSession
     /// the file's text put in a box keeps its words where they were along any edge left where it
     /// was: the left edge where its letters start, the top where its first baseline is.
     /// </summary>
-    public void ResizeText(PageItem item, PdfRect box, TextSizing sizing, string description = "Resize")
+    public void ResizeText(PageItem item, PdfRect box, TextSizing sizing, string description = "Resize", object? mergeKey = null)
     {
         var now = BoundsOf(item);
         if (item is TextLine line && !Wraps(line) && sizing != TextSizing.AutoWidth)
@@ -386,7 +386,7 @@ public sealed partial class DocumentSession
             box = new PdfRect(boxed.Bounds.Left + dx, boxed.Bounds.Bottom + dy, boxed.Bounds.Right + dx, boxed.Bounds.Top + dy);
         }
 
-        Edit(item, e => e with { Bounds = box, Sizing = sizing == OwnSizing(item) && item is not TextLine ? null : sizing }, description);
+        Edit(item, e => e with { Bounds = box, Sizing = sizing == OwnSizing(item) && item is not TextLine ? null : sizing }, description, mergeKey);
     }
 
     /// <summary>

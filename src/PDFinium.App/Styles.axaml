@@ -249,21 +249,6 @@
   <Style Selector="ToggleButton.seg:disabled /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
   </Style>
-  <!-- Segmented choices with an icon over a label: less padding, so the label fits. -->
-  <Style Selector="ToggleButton.seg.tight">
-    <Setter Property="Padding" Value="2,4" />
-  </Style>
-  <Style Selector="ToggleButton.seg.tight TextBlock">
-    <Setter Property="FontSize" Value="11" />
-  </Style>
-  <!-- An icon over its label, for segmented choices too wide to sit side by side. -->
-  <Style Selector="StackPanel.iconAbove">
-    <Setter Property="Spacing" Value="2" />
-    <Setter Property="Margin" Value="0,2" />
-  </Style>
-  <Style Selector="StackPanel.iconAbove > ic|FluentIcon, StackPanel.iconAbove > TextBlock">
-    <Setter Property="HorizontalAlignment" Value="Center" />
-  </Style>
   <!-- A hairline between groups of segmented buttons. -->
   <Style Selector="Rectangle.segLine">
     <Setter Property="Width" Value="1" />

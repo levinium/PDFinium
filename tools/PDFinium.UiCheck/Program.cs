@@ -1918,9 +1918,25 @@ if (autoText != null)
 
     Check(doc.Session.RunsOf(autoText).All(r => r.Style.Underline), "the Underline button underlines the picked text");
     Shot("19i-text-panel");
-    var autoWidthButton = window.GetVisualDescendants().OfType<ToggleButton>().FirstOrDefault(b => b.Name == "SizeAutoWidth" && b.IsEffectivelyVisible);
-    autoWidthButton?.Command?.Execute(autoWidthButton.CommandParameter);
+    // Width and height in the panel: a width typed wraps the words in it, and Fit to Words puts them back on one line.
+    var boxWidth = window.GetVisualDescendants().OfType<NumericUpDown>().FirstOrDefault(b => b.Name == "BoxWidth" && b.IsEffectivelyVisible);
+    var fitHeight = window.GetVisualDescendants().OfType<ToggleButton>().FirstOrDefault(b => b.Name == "FitHeight" && b.IsEffectivelyVisible);
+    Check(boxWidth != null && Math.Abs((double)(boxWidth.Value ?? 0) - doc.Session.BoundsOf(autoText).Width) < 0.1 && fitHeight is { IsChecked: false, IsEnabled: true },
+        $"the panel shows the box's width, and its height as set ({boxWidth?.Value:0.#}pt)");
+    fitHeight!.IsChecked = true;
     Pump(600);
+    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoHeight, "Fit to Words for the height makes the box as tall as its words");
+    if (boxWidth != null)
+    {
+        boxWidth.Value = 120;
+        Pump(600);
+    }
+
+    Check(Math.Abs(doc.Session.BoundsOf(autoText).Width - 120) < 0.1 && doc.Session.LayOut(autoText).Count > 2, $"a width typed in the panel rewraps the words ({doc.Session.LayOut(autoText).Count} lines)");
+    var fitWidth = window.GetVisualDescendants().OfType<ToggleButton>().First(b => b.Name == "FitWidth" && b.IsEffectivelyVisible);
+    fitWidth.IsChecked = true;
+    Pump(600);
+    Check(fitHeight is { IsChecked: true, IsEnabled: false }, "while the width fits the words, so does the height, and it can't be set");
     Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoWidth && doc.Session.LayOut(autoText).Count == 1 && Math.Abs(doc.Session.BoundsOf(autoText).Left - sizedFrom.Left) < 0.01,
         $"Auto Width in the panel puts the words back on one line, where they start ({doc.Session.LayOut(autoText).Count} lines)");
     Shot("19j-text-panel-auto-width");

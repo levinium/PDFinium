@@ -120,24 +120,74 @@ public sealed partial class PageItemSettings : ObservableObject
     /// <summary>Text whose box can be sized: everything but a turned line.</summary>
     public bool CanSize => DocumentSession.CanSize(Item);
 
-    public bool IsAutoWidth => _session.SizingOf(Item) == TextSizing.AutoWidth;
-
-    public bool IsAutoHeight => _session.SizingOf(Item) == TextSizing.AutoHeight;
-
-    public bool IsFixedSize => _session.SizingOf(Item) == TextSizing.Fixed;
-
-    /// <summary>How the text's box is sized: as wide as its words, a set width, or a set width and height.</summary>
-    [RelayCommand]
-    private void SetSizing(string sizing)
+    /// <summary>The box is as wide as its words: nothing wraps, and so it is as tall as its lines too.</summary>
+    public bool FitWidth
     {
-        var value = Enum.Parse<TextSizing>(sizing);
-        if (value != _session.SizingOf(Item))
+        get => _session.SizingOf(Item) == TextSizing.AutoWidth;
+        set => Size(value ? TextSizing.AutoWidth : TextSizing.AutoHeight);
+    }
+
+    /// <summary>The box is as tall as its words; off, it keeps a height of its own (taller only if the words need it).</summary>
+    public bool FitHeight
+    {
+        get => _session.SizingOf(Item) != TextSizing.Fixed;
+        set
         {
-            _session.SetSizing(Item, value);
+            if (CanSetHeight)
+            {
+                Size(value ? TextSizing.AutoHeight : TextSizing.Fixed);
+            }
+            else
+            {
+                Refresh();
+            }
+        }
+    }
+
+    /// <summary>A height of its own needs a width of its own: words as wide as they are have nothing to fill.</summary>
+    public bool CanSetHeight => CanSize && !FitWidth;
+
+    /// <summary>The box's width in points; a width typed here wraps the words in it.</summary>
+    public double BoxWidth
+    {
+        get => Math.Round(_session.BoundsOf(Item).Width, 1);
+        set
+        {
+            var box = _session.BoundsOf(Item);
+            if (CanSize && value >= 24 && value <= 2000 && Math.Abs(value - box.Width) > 0.05)
+            {
+                _session.ResizeText(Item, box with { Right = box.Left + value }, FitWidth ? TextSizing.AutoHeight : _session.SizingOf(Item), "Resize", (Item, "width"));
+                Typing?.Relayout();
+                Refresh();
+            }
+        }
+    }
+
+    /// <summary>The box's height in points; a height typed here is kept (taller only if the words need it).</summary>
+    public double BoxHeight
+    {
+        get => Math.Round(_session.BoundsOf(Item).Height, 1);
+        set
+        {
+            var box = _session.BoundsOf(Item);
+            if (CanSetHeight && value >= 4 && value <= 2000 && Math.Abs(value - box.Height) > 0.05)
+            {
+                _session.ResizeText(Item, box with { Bottom = box.Top - value }, TextSizing.Fixed, "Resize", (Item, "height"));
+                Typing?.Relayout();
+                Refresh();
+            }
+        }
+    }
+
+    private void Size(TextSizing sizing)
+    {
+        if (CanSize && sizing != _session.SizingOf(Item))
+        {
+            _session.SetSizing(Item, sizing);
             Typing?.Relayout();
         }
 
-        Refresh(); // Clicking the pressed button leaves it pressed.
+        Refresh();
     }
 
     public double StrokeWidth
