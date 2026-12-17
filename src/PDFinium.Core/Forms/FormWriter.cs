@@ -419,13 +419,10 @@ public static class FormWriter
             mk["R"] = PdfNumber.Int(rotate);
         }
 
-        if (field.Kind == FieldKind.CheckBox)
+        if (field.Kind is FieldKind.CheckBox or FieldKind.Radio)
         {
-            mk["CA"] = new PdfTextString("4");
-        }
-        else if (field.Kind == FieldKind.Radio)
-        {
-            mk["CA"] = new PdfTextString("l");
+            // Its style, kept: Acrobat and Chrome redraw the mark from this.
+            mk["CA"] = new PdfTextString(field.OnMark.ToString());
         }
 
         if (mk.Entries.Any())

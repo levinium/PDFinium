@@ -65,6 +65,7 @@ public sealed class FormField : INotifyPropertyChanged
     private string _exportValue = "Yes";
     private string _dateFormat = "mm/dd/yyyy";
     private bool _showBorder = true;
+    private char _mark;
     private ObservableCollection<string> _options = [];
 
     /// <summary>Set by the document; null while the field is being built or loaded.</summary>
@@ -106,6 +107,19 @@ public sealed class FormField : INotifyPropertyChanged
     public string DateFormat { get => _dateFormat; set => Set(ref _dateFormat, value); }
 
     public bool ShowBorder { get => _showBorder; set => Set(ref _showBorder, value); }
+
+    /// <summary>
+    /// The mark a check box or radio button shows when on, as the file's /MK /CA names it in
+    /// ZapfDingbats: '4' check, 'l' circle, '8' cross, 'u' diamond, 'n' square, 'H' star. Unset
+    /// ('\0') is the usual one: a check for a check box, a circle for a radio button.
+    /// </summary>
+    public char Mark { get => _mark; set => Set(ref _mark, value); }
+
+    /// <summary>The marks <see cref="Mark"/> can be, as Acrobat offers them.</summary>
+    public const string Marks = "4l8unH";
+
+    /// <summary>The mark shown when on: <see cref="Mark"/>, or the usual one for the kind.</summary>
+    public char OnMark => Marks.Contains(_mark) && _mark != '\0' ? _mark : _kind == FieldKind.Radio ? 'l' : '4';
 
     /// <summary>Choices for dropdowns and list boxes, in display order.</summary>
     public ObservableCollection<string> Options { get => _options; set => Set(ref _options, value); }
@@ -153,6 +167,7 @@ public sealed class FormField : INotifyPropertyChanged
         _exportValue = _exportValue,
         _dateFormat = _dateFormat,
         _showBorder = _showBorder,
+        _mark = _mark,
         _groupBox = _groupBox,
         _signatureImage = _signatureImage,
         _options = new ObservableCollection<string>(_options),

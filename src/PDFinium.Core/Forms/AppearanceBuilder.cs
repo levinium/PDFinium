@@ -68,17 +68,73 @@ public static class AppearanceBuilder
     {
         var s = new ContentWriter();
         Border(s, field, w, h);
-        if (on)
+        return on && Mark(s, field.OnMark, w, h) ? s.Done("ZaDb") : s.Done();
+    }
+
+    /// <summary>
+    /// Draws a check box's or radio button's mark, centred: the check as Acrobat's ZapfDingbats
+    /// check (true, the font is used); a circle, cross, diamond, square or star as shapes, so they
+    /// look the same in every viewer.
+    /// </summary>
+    private static bool Mark(ContentWriter s, char mark, double w, double h)
+    {
+        if (mark == '4')
         {
             // ZapfDingbats "4" is the check mark Acrobat itself uses (glyph a20, 846 wide, ~705 high).
             var size = Math.Min(w, h) * 0.8;
             var x = (w - size * 0.846) / 2;
             var y = (h - size * 0.705) / 2;
             s.Line("q").Line("BT").Line($"/ZaDb {N(size)} Tf 0 g").Line($"{N(x)} {N(y)} Td").Line("(4) Tj").Line("ET").Line("Q");
-            return s.Done("ZaDb");
+            return true;
         }
 
-        return s.Done();
+        var (cx, cy, side) = (w / 2, h / 2, MarkSide(w, h));
+        s.Line("q 0 g 0 G");
+        if (mark == 'l')
+        {
+            Circle(s, cx, cy, side / 2);
+            s.Line("f");
+        }
+        else if (mark == '8')
+        {
+            var d = side / 2;
+            s.Line($"{N(side * 0.15)} w 1 J");
+            s.Line($"{N(cx - d)} {N(cy - d)} m {N(cx + d)} {N(cy + d)} l {N(cx - d)} {N(cy + d)} m {N(cx + d)} {N(cy - d)} l S");
+        }
+        else
+        {
+            var points = MarkPoints(mark, cx, cy, side);
+            s.Line($"{N(points[0].X)} {N(points[0].Y)} m");
+            foreach (var (x, y) in points.Skip(1))
+            {
+                s.Line($"{N(x)} {N(y)} l");
+            }
+
+            s.Line("h f");
+        }
+
+        s.Line("Q");
+        return false;
+    }
+
+    /// <summary>How big a mark other than the check is: the side of the square it fills, 0.6 of the box.</summary>
+    public static double MarkSide(double w, double h) => Math.Min(w, h) * 0.6;
+
+    /// <summary>The corners of a square ('n'), diamond ('u') or five-pointed star ('H') mark around (cx, cy), y up.</summary>
+    public static (double X, double Y)[] MarkPoints(char mark, double cx, double cy, double side)
+    {
+        var d = side / 2;
+        return mark switch
+        {
+            'n' => [(cx - d, cy - d), (cx + d, cy - d), (cx + d, cy + d), (cx - d, cy + d)],
+            'u' => [(cx, cy + d), (cx + d, cy), (cx, cy - d), (cx - d, cy)],
+            _ => [.. Enumerable.Range(0, 10).Select(i =>
+            {
+                var radius = i % 2 == 0 ? d : d * 0.382;
+                var angle = Math.PI / 2 + i * Math.PI / 5;
+                return (cx + radius * Math.Cos(angle), cy + radius * Math.Sin(angle));
+            })],
+        };
     }
 
     public static Appearance Radio(FormField field, bool on, double w, double h)
@@ -97,11 +153,16 @@ public static class AppearanceBuilder
             s.Line("S");
         }
 
-        if (on)
+        if (on && field.OnMark == 'l')
         {
+            // The usual dot: half the button, as Chrome draws it.
             s.Line("0 g");
             Circle(s, cx, cy, r * 0.45);
             s.Line("f");
+        }
+        else if (on && Mark(s, field.OnMark, w, h))
+        {
+            return s.Done("ZaDb");
         }
 
         return s.Done();

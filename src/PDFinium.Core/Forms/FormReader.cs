@@ -333,6 +333,9 @@ public static partial class FormReader
                 Multiline = (flags & FlagMultiline) != 0,
                 MaxLength = source.Get<NumericToken>(node.Dict, "MaxLen")?.Int ?? 0,
                 ShowBorder = mk != null && source.Get<ArrayToken>(mk, "BC") is { Data.Count: > 0 },
+                // A check box's or radio button's style: the first character of its caption, as Acrobat and Chrome read it.
+                Mark = kind is FieldKind.CheckBox or FieldKind.Radio && mk != null && source.Get<StringToken>(mk, "CA")?.Data is { Length: > 0 } ca
+                    && FormField.Marks.Contains(ca[0]) ? ca[0] : '\0',
             };
 
             if (kind == FieldKind.Date)

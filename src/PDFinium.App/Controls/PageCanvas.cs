@@ -2703,7 +2703,7 @@ public sealed partial class PageCanvas : Control
 
         if (f.Kind is FieldKind.CheckBox && f.IsOn)
         {
-            DrawCheck(context, r);
+            DrawMark(context, f.OnMark, r);
         }
     }
 
@@ -2999,9 +2999,13 @@ public sealed partial class PageCanvas : Control
             case FieldKind.Radio:
                 var radius = Math.Min(r.Width, r.Height) / 2;
                 context.DrawEllipse(background, border, r.Center, radius - 0.5, radius - 0.5);
-                if (f.IsOn)
+                if (f.IsOn && f.OnMark == 'l')
                 {
                     context.DrawEllipse(Brushes.Black, null, r.Center, radius * 0.45, radius * 0.45);
+                }
+                else if (f.IsOn)
+                {
+                    DrawMark(context, f.OnMark, r);
                 }
 
                 return;
@@ -3009,7 +3013,7 @@ public sealed partial class PageCanvas : Control
                 context.DrawRectangle(background, border, r);
                 if (f.IsOn)
                 {
-                    DrawCheck(context, r);
+                    DrawMark(context, f.OnMark, r);
                 }
 
                 return;
@@ -3077,6 +3081,33 @@ public sealed partial class PageCanvas : Control
             _ => r.X + AppearanceBuilder.Padding * s,
         };
         context.DrawText(formatted, new Point(x, r.Y + (r.Height - formatted.Height) / 2));
+    }
+
+    /// <summary>A check box's or radio button's mark as its saved appearance draws it: a check, circle, cross, diamond, square or star.</summary>
+    private static void DrawMark(DrawingContext context, char mark, Rect r)
+    {
+        var side = AppearanceBuilder.MarkSide(r.Width, r.Height);
+        var c = r.Center;
+        switch (mark)
+        {
+            case 'l':
+                context.DrawEllipse(Brushes.Black, null, c, side / 2, side / 2);
+                return;
+            case '8':
+                var d = side / 2;
+                var pen = new Pen(Brushes.Black, side * 0.15, lineCap: PenLineCap.Round);
+                context.DrawLine(pen, new Point(c.X - d, c.Y - d), new Point(c.X + d, c.Y + d));
+                context.DrawLine(pen, new Point(c.X - d, c.Y + d), new Point(c.X + d, c.Y - d));
+                return;
+            case 'n' or 'u' or 'H':
+                // The page's y runs up; the screen's down.
+                var points = AppearanceBuilder.MarkPoints(mark, 0, 0, side).Select(p => new Point(c.X + p.X, c.Y - p.Y)).ToList();
+                context.DrawGeometry(Brushes.Black, null, new PolylineGeometry(points, true));
+                return;
+            default:
+                DrawCheck(context, r);
+                return;
+        }
     }
 
     private static void DrawCheck(DrawingContext context, Rect r)
