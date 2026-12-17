@@ -169,7 +169,15 @@ public static class AppearanceBuilder
         return ((w - dw) / 2, (h - dh) / 2, dw, dh);
     }
 
-    /// <summary>The size text is drawn at: the field's own, or for auto the largest that fits.</summary>
+    /// <summary>How tall a line of a single-line field is, in sizes: Acrobat's, so Auto picks the size it does.</summary>
+    private const double AutoLineFactor = 1.35;
+
+    /// <summary>
+    /// The size text is drawn at: the field's own, or for Auto the largest that fits, as Acrobat
+    /// and Chrome size it. A single line is as large as the field's height allows, smaller if the
+    /// words are wider than the field. Several lines start at 12 points, never larger, and shrink
+    /// until the wrapped lines fit. Neither goes below 4 points.
+    /// </summary>
     public static double TextSize(FormField field, string text, double w, double h)
     {
         if (field.FontSize > 0)
@@ -179,10 +187,10 @@ public static class AppearanceBuilder
 
         if (field.Multiline)
         {
-            return DefaultAutoSize * 0.85;
+            return MultilineAutoSize(field.Font, text, w, h);
         }
 
-        var size = Math.Min(DefaultAutoSize, (h - 2 * Padding) * 0.8);
+        var size = (h - 2) / AutoLineFactor;
         var width = FontMetrics.Measure(field.Font, text, 1);
         if (width > 0)
         {
@@ -190,6 +198,36 @@ public static class AppearanceBuilder
         }
 
         return Math.Max(4, size);
+    }
+
+    /// <summary>The largest size up to 12 at which the wrapped lines fit in the field, both across and down.</summary>
+    private static double MultilineAutoSize(FieldFont font, string text, double w, double h)
+    {
+        var across = w - 2 * Padding;
+        bool Fits(double size)
+        {
+            var lines = Wrap(font, text, size, across);
+            return 2 * Padding + lines.Count * size * 1.15 <= h && lines.All(l => FontMetrics.Measure(font, l, size) <= across);
+        }
+
+        if (text.Length == 0 || Fits(DefaultAutoSize))
+        {
+            return DefaultAutoSize;
+        }
+
+        var (low, high) = (4.0, DefaultAutoSize);
+        if (!Fits(low))
+        {
+            return low;
+        }
+
+        for (var i = 0; i < 12; i++)
+        {
+            var middle = (low + high) / 2;
+            (low, high) = Fits(middle) ? (middle, high) : (low, middle);
+        }
+
+        return Math.Floor(low * 10) / 10;
     }
 
     public static List<string> Wrap(FieldFont font, string text, double size, double width) =>
