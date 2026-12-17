@@ -120,22 +120,19 @@ public sealed partial class PageItemSettings : ObservableObject
     /// <summary>Text whose box can be sized: everything but a turned line.</summary>
     public bool CanSize => DocumentSession.CanSize(Item);
 
-    /// <summary>The box is as wide as its words: nothing wraps, and so it is as tall as its lines too.</summary>
+    /// <summary>The box is as wide as its words: nothing wraps. Off, it has a width of its own the words wrap in. The height is left as it is.</summary>
     public bool FitWidth
     {
-        get => _session.SizingOf(Item) == TextSizing.AutoWidth;
-        set => Size(value ? TextSizing.AutoWidth : TextSizing.AutoHeight);
+        get => DocumentSession.FitsWidth(_session.SizingOf(Item));
+        set => Size(DocumentSession.SizingFor(value, FitHeight));
     }
 
     /// <summary>The box is as tall as its words, the words staying where they are; off, it keeps a height of its own (taller only if the words need it).</summary>
     public bool FitHeight
     {
-        get => _session.SizingOf(Item) != TextSizing.Fixed;
-        set => Size(value ? (FitWidth ? TextSizing.AutoWidth : TextSizing.AutoHeight) : TextSizing.Fixed);
+        get => DocumentSession.FitsHeight(_session.SizingOf(Item));
+        set => Size(DocumentSession.SizingFor(FitWidth, value));
     }
-
-    /// <summary>Text in a box can be aligned in it (or, as tall as its words, grow away from that edge).</summary>
-    public bool CanVAlign => _session.CanVAlign(Item);
 
     public bool IsVAlignTop => _session.VAlignOf(Item) == TextVAlign.Top;
 
@@ -147,7 +144,7 @@ public sealed partial class PageItemSettings : ObservableObject
     [RelayCommand]
     private void SetVAlign(string align)
     {
-        if (CanVAlign)
+        if (CanSize)
         {
             _session.SetVAlign(Item, Enum.Parse<TextVAlign>(align));
             Typing?.Relayout();
@@ -165,7 +162,7 @@ public sealed partial class PageItemSettings : ObservableObject
             var box = _session.BoundsOf(Item);
             if (CanSize && value >= 24 && value <= 2000 && Math.Abs(value - box.Width) > 0.05)
             {
-                _session.ResizeText(Item, box with { Right = box.Left + value }, FitWidth ? TextSizing.AutoHeight : _session.SizingOf(Item), "Resize", (Item, "width"));
+                _session.ResizeText(Item, box with { Right = box.Left + value }, DocumentSession.SizingFor(false, FitHeight), "Resize", (Item, "width"));
                 Typing?.Relayout();
                 Refresh();
             }
@@ -181,9 +178,7 @@ public sealed partial class PageItemSettings : ObservableObject
             var box = _session.BoundsOf(Item);
             if (CanSize && value >= 4 && value <= 2000 && Math.Abs(value - box.Height) > 0.05)
             {
-                // Text as wide as its words keeps that width, a hair wider so its words don't wrap.
-                box = FitWidth ? box with { Right = box.Right + 0.5 } : box;
-                _session.ResizeText(Item, box with { Bottom = box.Top - value }, TextSizing.Fixed, "Resize", (Item, "height"));
+                _session.ResizeText(Item, box with { Bottom = box.Top - value }, DocumentSession.SizingFor(FitWidth, false), "Resize", (Item, "height"));
                 Typing?.Relayout();
                 Refresh();
             }

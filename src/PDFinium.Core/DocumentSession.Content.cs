@@ -83,7 +83,6 @@ public sealed partial class DocumentSession
         _ => TextSizing.AutoWidth,
     };
 
-    /// <summary>Text that wraps to a set width now (rather than growing as wide as its words).</summary>
     /// <summary>Where text's words sit in a box with a set height: as changed, as PDFinium wrote it, or at the top.</summary>
     public TextVAlign VAlignOf(PageItem item) => EditOf(item).VAlign ?? (item as AddedText)?.VAlign ?? TextVAlign.Top;
 
@@ -93,18 +92,47 @@ public sealed partial class DocumentSession
     /// </summary>
     public void SetVAlign(PageItem item, TextVAlign align)
     {
-        if (align != VAlignOf(item) && CanVAlign(item))
+        if (align == VAlignOf(item) || !CanSize(item))
         {
-            // A box as tall as its words is anchored where it is now.
-            var now = SizingOf(item) == TextSizing.Fixed ? (PdfRect?)null : BoundsOf(item);
-            Edit(item, e => e with { VAlign = align, Bounds = now ?? e.Bounds }, "Vertical alignment");
+            return;
         }
+
+        if (!InBox(item))
+        {
+            // A line of the file's text goes into a box of its own, its words staying where they are.
+            ResizeText(item, BoundsOf(item), SizingOf(item), "Vertical alignment", align: align);
+            return;
+        }
+
+        // A box as tall as its words is anchored where it is now.
+        var now = FitsHeight(SizingOf(item)) ? BoundsOf(item) : (PdfRect?)null;
+        Edit(item, e => e with { VAlign = align, Bounds = now ?? e.Bounds }, "Vertical alignment");
     }
 
-    /// <summary>Text laid out in a box, which can be aligned in it: everything sizable but a line of the file's text as wide as its words.</summary>
-    public bool CanVAlign(PageItem item) => CanSize(item) && (item is not TextLine || Wraps(item));
+    /// <summary>Text that wraps to a set width now (rather than growing as wide as its words).</summary>
+    public bool Wraps(PageItem item) => item.IsText && !FitsWidth(SizingOf(item));
 
-    public bool Wraps(PageItem item) => item.IsText && SizingOf(item) != TextSizing.AutoWidth;
+    /// <summary>The box's width fits the words: they never wrap.</summary>
+    public static bool FitsWidth(TextSizing sizing) => sizing is TextSizing.AutoWidth or TextSizing.FixedHeight;
+
+    /// <summary>The box's height fits the words, rather than being set.</summary>
+    public static bool FitsHeight(TextSizing sizing) => sizing is TextSizing.AutoWidth or TextSizing.AutoHeight;
+
+    /// <summary>The sizing with the width and the height each fitting the words or set.</summary>
+    public static TextSizing SizingFor(bool fitWidth, bool fitHeight) => (fitWidth, fitHeight) switch
+    {
+        (true, true) => TextSizing.AutoWidth,
+        (false, true) => TextSizing.AutoHeight,
+        (true, false) => TextSizing.FixedHeight,
+        _ => TextSizing.Fixed,
+    };
+
+    /// <summary>
+    /// Text laid out in a box (its top and left), rather than from a line of the file's text's
+    /// own baseline: everything but a line as wide as its words with nothing set on its box.
+    /// </summary>
+    public bool InBox(PageItem item) =>
+        item.IsText && !(item is TextLine line && (line.Angle != 0 || SizingOf(line) == TextSizing.AutoWidth && EditOf(line).VAlign == null));
 
     /// <summary>Whether text's box can be resized: everything but a turned line.</summary>
     public static bool CanSize(PageItem item) => item.IsText && item is not TextLine { Angle: not 0 };
@@ -246,7 +274,7 @@ public sealed partial class DocumentSession
             return edit.Bounds ?? item.Bounds;
         }
 
-        if (Wraps(line))
+        if (InBox(line))
         {
             return TextBoundsAt(line, edit.Bounds ?? line.Bounds);
         }
@@ -349,9 +377,9 @@ public sealed partial class DocumentSession
     /// New text on a page, with its top-left corner at (x, y), wrapping at <paramref name="width"/>
     /// (or, sized <see cref="TextSizing.AutoWidth"/>, as wide as its words).
     /// </summary>
-    public AddedText AddText(int page, double x, double y, double width, string text, TextStyle style, TextSizing sizing = TextSizing.AutoHeight)
+    public AddedText AddText(int page, double x, double y, double width, string text, TextStyle style, TextSizing sizing = TextSizing.AutoHeight, double? height = null)
     {
-        var item = new AddedText(page, new PdfRect(x, y - style.Size, x + width, y)) { Added = Guid.NewGuid(), Sizing = sizing };
+        var item = new AddedText(page, new PdfRect(x, y - (height ?? style.Size), x + width, y)) { Added = Guid.NewGuid(), Sizing = sizing };
         AddItem(item, new ItemEdit { Text = text, Family = style.Family, Size = style.Size, Bold = style.Bold, Italic = style.Italic, Color = style.Color }, "Add text");
         return item;
     }
@@ -411,7 +439,8 @@ public sealed partial class DocumentSession
         Edit(item, e => e with { Text = words }, "Edit text");
     }
 
-    public void MoveItem(PageItem item, PdfRect bounds)
+    /// <summary>Moves or stretches an item; steps with the same <paramref name="mergeKey"/> (one drag) undo as one.</summary>
+    public void MoveItem(PageItem item, PdfRect bounds, object? mergeKey = null)
     {
         if (item is AddedShape { IsLine: true } line)
         {
@@ -422,8 +451,8 @@ public sealed partial class DocumentSession
         }
 
         var now = BoundsOf(item);
-        var resized = Math.Abs(bounds.Width - now.Width) > 0.01 || ((!Wraps(item) || SizingOf(item) == TextSizing.Fixed) && Math.Abs(bounds.Height - now.Height) > 0.01);
-        if (!resized && item.IsText && SizingOf(item) == TextSizing.Fixed)
+        var resized = Math.Abs(bounds.Width - now.Width) > 0.01 || ((!Wraps(item) || !FitsHeight(SizingOf(item))) && Math.Abs(bounds.Height - now.Height) > 0.01);
+        if (!resized && item.IsText && !FitsHeight(SizingOf(item)))
         {
             // Moved, not sized: the height it was given moves with it (its words may need more).
             var set = EditOf(item).Bounds ?? item.Bounds;
@@ -431,7 +460,7 @@ public sealed partial class DocumentSession
             bounds = new PdfRect(set.Left + dx, set.Bottom + dy, set.Right + dx, set.Top + dy);
         }
 
-        Edit(item, e => e with { Bounds = bounds }, resized ? "Resize" : "Move");
+        Edit(item, e => e with { Bounds = bounds }, resized ? "Resize" : "Move", mergeKey);
     }
 
     /// <summary>Comments drawn one over another in their order: pictures, shapes and text boxes.</summary>

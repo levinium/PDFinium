@@ -276,15 +276,23 @@ public enum TextScript
 }
 
 /// <summary>
-/// How text's box is sized, as PowerPoint and design tools size theirs: as wide as its longest
-/// line (it never wraps), a set width it wraps in and as tall as its words, or a set width and
-/// height (taller only if the words need more room).
+/// How text's box is sized, its width and height each on its own: fitting the words, or a size
+/// of its own. A set width is one the words wrap in; a set height is kept, the box taller only
+/// if the words need more room.
 /// </summary>
 public enum TextSizing
 {
+    /// <summary>Width and height both fit the words: it never wraps.</summary>
     AutoWidth,
+
+    /// <summary>A set width the words wrap in; the height fits them.</summary>
     AutoHeight,
+
+    /// <summary>A set width and a set height.</summary>
     Fixed,
+
+    /// <summary>The width fits the words (it never wraps); a set height.</summary>
+    FixedHeight,
 }
 
 /// <summary>

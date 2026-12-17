@@ -124,7 +124,7 @@
                 <NumericUpDown Grid.Row="2" Grid.Column="1" x:Name="BoxHeight" Value="{Binding BoxHeight}" Minimum="4" Maximum="2000" Increment="6" FormatString="0.#" ShowButtonSpinner="False" ToolTip.Tip="A height in points; the box grows only if the words need more room" />
                 <ToggleSwitch Grid.Row="2" Grid.Column="3" Classes="fit" x:Name="FitHeight" IsChecked="{Binding FitHeight}" OnContent="Fit to Words" OffContent="Fit to Words" ToolTip.Tip="As tall as the words: the box grows as you type" />
                 <TextBlock Grid.Row="4" Classes="label" Margin="0" VerticalAlignment="Center" Text="Align" />
-                <Border Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Classes="seg" HorizontalAlignment="Left" IsEnabled="{Binding CanVAlign}">
+                <Border Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Classes="seg" HorizontalAlignment="Left">
                   <StackPanel Orientation="Horizontal">
                     <ToggleButton Classes="seg" x:Name="VAlignTop" IsChecked="{Binding IsVAlignTop, Mode=OneWay}" Command="{Binding SetVAlignCommand}" CommandParameter="Top" ToolTip.Tip="Top: in a box as tall as its words, it grows down" AutomationProperties.Name="Align Top"><ic:FluentIcon Icon="AlignTop" /></ToggleButton>
                     <ToggleButton Classes="seg" x:Name="VAlignMiddle" IsChecked="{Binding IsVAlignMiddle, Mode=OneWay}" Command="{Binding SetVAlignCommand}" CommandParameter="Middle" ToolTip.Tip="Middle: in a box as tall as its words, it grows both ways" AutomationProperties.Name="Align Middle"><ic:FluentIcon Icon="AlignCenterVertical" /></ToggleButton>

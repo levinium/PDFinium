@@ -1872,6 +1872,8 @@ Pump();
 var autoLines = canvas.TypingBoxForCheck?.Layout.Lines.Count ?? 0;
 var autoWide = canvas.TypingBoxForCheck?.Layout.Width ?? 0;
 Check(autoLines == 1 && autoWide > 300, $"clicked text grows as wide as its words while typing ({autoLines} line, {autoWide:0}pt)");
+Check(canvas.TypingBoxForCheck?.BorderBrush == null && canvas.TypingGripsForCheck().Count == 9,
+    $"text being typed has one outline and the grips it has when picked ({canvas.TypingGripsForCheck().Count} grips)");
 if (canvas.TypingSideGripForCheck() is { } widthGrip)
 {
     var widthFrom = canvas.TranslatePoint(widthGrip, window)!.Value;
@@ -1971,7 +1973,15 @@ if (autoText != null)
     var fitWidth = window.GetVisualDescendants().OfType<ToggleButton>().First(b => b.Name == "FitWidth" && b.IsEffectivelyVisible);
     fitWidth.IsChecked = true;
     Pump(600);
-    Check(fitHeight is { IsChecked: true } && middleButton is { IsEffectivelyEnabled: true }, "text as wide as its words fits its height too, and can still be aligned");
+    Check(fitHeight is { IsChecked: true } && middleButton is { IsEffectivelyEnabled: true }, "Fit to Words for the width leaves the height as it was, and it can still be aligned");
+
+    // The width and height are each their own: the width fitting the words with a height of its own.
+    fitHeight.IsChecked = false;
+    Pump(600);
+    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.FixedHeight && fitWidth.IsChecked == true && doc.Session.LayOut(autoText).Count == 1,
+        $"Fit to Words off for the height leaves the width fitting the words ({doc.Session.SizingOf(autoText)})");
+    fitHeight.IsChecked = true;
+    Pump(600);
     Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoWidth && doc.Session.LayOut(autoText).Count == 1 && Math.Abs(doc.Session.BoundsOf(autoText).Left - sizedFrom.Left) < 0.01,
         $"Auto Width in the panel puts the words back on one line, where they start ({doc.Session.LayOut(autoText).Count} lines)");
     Shot("19j-text-panel-auto-width");
@@ -1989,6 +1999,38 @@ if (autoText != null)
         panelScroll.Offset = default;
         Pump();
     }
+}
+
+// While typing, the box's grips work as they do when it is picked: the bottom grip gives it a height, and typing carries on.
+doc.SetToolCommand.Execute(EditorTool.PageText);
+var addedBeforeTall = doc.Session.Added.Count;
+Click(PagePoint(520, 190));
+Pump();
+window.KeyTextInput("Tall");
+Pump();
+var bottomGrip = canvas.TypingGripsForCheck().Where(g => g.Code == 9).Select(g => (Point?)g.P).FirstOrDefault();
+var typingHeightFrom = canvas.TypingBoxForCheck?.Layout.Height ?? 0;
+if (bottomGrip is { } bottomGripAt)
+{
+    var from = canvas.TranslatePoint(bottomGripAt, window)!.Value;
+    DragTo(from, new Point(from.X, from.Y + 40 * viewScale));
+    Pump();
+}
+
+Check(canvas.TypingBoxForCheck != null, "dragging a grip of text being typed keeps typing");
+window.KeyTextInput("er");
+Pump();
+Shot("19l-typing-set-height");
+Click(PagePoint(500, 120));
+Pump(600);
+var tallText = doc.Session.Added.Count > addedBeforeTall ? doc.Session.Added.OfType<PDFinium.Core.Text.AddedText>().LastOrDefault() : null;
+Check(tallText != null && doc.Session.TextOf(tallText) == "Taller" && doc.Session.SizingOf(tallText) == PDFinium.Core.Text.TextSizing.FixedHeight
+    && Math.Abs(doc.Session.BoundsOf(tallText).Height - (typingHeightFrom + 40)) < 2,
+    $"the bottom grip dragged while typing sets the height, the width still fitting the words ({(tallText == null ? "none" : $"{doc.Session.TextOf(tallText)}, {doc.Session.SizingOf(tallText)}, {doc.Session.BoundsOf(tallText).Height:0}pt")})");
+if (tallText != null)
+{
+    doc.Session.DeleteItem(tallText);
+    Pump();
 }
 
 doc.SetToolCommand.Execute(EditorTool.AddText);
@@ -2018,7 +2060,7 @@ if (newBox != null)
     var canBack = layered.SendToBackCommand.CanExecute(null);
     layered.SendToBackCommand.Execute(null);
     Pump(600);
-    var others = doc.Session.AddedOn(0).Where(a => !ReferenceEquals(a, newBox)).Select(doc.Session.LayerOf).ToList();
+    var others = doc.Session.AddedOn(0).Where(a => !ReferenceEquals(a, newBox) && !doc.Session.EditOf(a).Deleted).Select(doc.Session.LayerOf).ToList();
     Check(canBack && doc.Session.LayerOf(newBox) < startLayer && others.All(l => l > doc.Session.LayerOf(newBox)) && !doc.ItemSettings!.SendToBackCommand.CanExecute(null),
         $"Send to back puts the box behind the rest, and then can't go further ({startLayer:0} to {doc.Session.LayerOf(newBox):0.#})");
     canvas.Focus();

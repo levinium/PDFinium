@@ -241,6 +241,55 @@ public class TextBoxSizingTests
     }
 
     [Fact]
+    public async Task Width_and_height_are_each_their_own_and_a_line_of_the_files_text_can_be_aligned()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                // A line of the file's text aligned to its bottom: its words stay where they are.
+                var line = Assert.Single(await doc.TextLinesAsync(0));
+                var (x, baseline) = doc.OriginOf(line);
+                doc.SetVAlign(line, TextVAlign.Bottom);
+                Assert.Equal(TextVAlign.Bottom, doc.VAlignOf(line));
+                Assert.Equal(x, doc.OriginOf(line).X, 0.05);
+                Assert.Equal(baseline, doc.OriginOf(line).Baseline, 0.05);
+
+                // The width fitting the words with a height of its own: one line, the words at the bottom.
+                var added = doc.AddText(0, 72, 400, 40, "Fits its words", Plain, TextSizing.AutoWidth);
+                var fit = doc.BoundsOf(added);
+                doc.SetSizing(added, DocumentSession.SizingFor(fitWidth: true, fitHeight: false));
+                doc.ResizeText(added, fit with { Bottom = fit.Top - 60 }, TextSizing.FixedHeight);
+                doc.SetVAlign(added, TextVAlign.Bottom);
+                Assert.Equal(TextSizing.FixedHeight, doc.SizingOf(added));
+                Assert.Single(doc.LayOut(added));
+                Assert.Equal(60, doc.BoundsOf(added).Height, 0.01);
+                Assert.Equal(fit.Width, doc.BoundsOf(added).Width, 0.5);
+                Assert.True(doc.OriginOf(added).Baseline < fit.Top - 40);
+
+                // Fitting the height again leaves the width fitting the words.
+                doc.SetSizing(added, DocumentSession.SizingFor(fitWidth: true, fitHeight: true));
+                Assert.Equal(TextSizing.AutoWidth, doc.SizingOf(added));
+                doc.SetSizing(added, TextSizing.FixedHeight);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var items = (await doc.PageItemsAsync(0)).OfType<AddedText>().ToList();
+                Assert.Equal(2, items.Count);
+                Assert.Contains(items, i => doc.SizingOf(i) == TextSizing.FixedHeight && doc.TextOf(i) == "Fits its words");
+                Assert.Contains(items, i => doc.VAlignOf(i) == TextVAlign.Bottom && doc.TextOf(i) == "Please write clearly.");
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Underlined_and_struck_words_are_written_with_their_lines_and_read_back_as_one_text()
     {
         var path = TempPdf();

@@ -957,8 +957,9 @@ public sealed class RichTextBox : Control, ITypingBox, IEditsText
 
     public override void Render(DrawingContext context)
     {
+        // See-through: the canvas whites out the words being replaced and draws the box's outline and grips around these.
         var bounds = new Rect(Bounds.Size);
-        context.FillRectangle(Brushes.White, bounds);
+        context.FillRectangle(Brushes.Transparent, bounds);
         if (BorderBrush is { } border)
         {
             context.DrawRectangle(new Pen(border, 1), bounds.Deflate(0.5));

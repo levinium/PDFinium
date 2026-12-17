@@ -83,7 +83,7 @@ public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<Par
             var rect = new PdfRect(box[0]!.GetValue<double>(), box[1]!.GetValue<double>(), box[2]!.GetValue<double>(), box[3]!.GetValue<double>());
             return new TextSource(parsedRuns, paras, rect, root["lf"]?.GetValue<double>() ?? 1.15)
             {
-                Sizing = (TextSizing)Math.Clamp(root["sz"]?.GetValue<int>() ?? 1, 0, 2),
+                Sizing = (TextSizing)Math.Clamp(root["sz"]?.GetValue<int>() ?? 1, 0, 3),
                 VAlign = (TextVAlign)Math.Clamp(root["va"]?.GetValue<int>() ?? 0, 0, 2),
             };
         }
