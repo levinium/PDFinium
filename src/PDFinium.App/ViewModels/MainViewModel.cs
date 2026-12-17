@@ -1172,7 +1172,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             if (request.Hdc != 0 && OperatingSystem.IsWindows())
             {
-                await using var output = await doc.Session.OpenForOutputAsync();
+                await using var output = await doc.Session.OpenForOutputAsync(printing: true);
                 await output.PrintAsync(request.Hdc, request.Pages, doc.Session.DisplayName);
                 Status = request.Pages.Count == 1 ? "Sent 1 page to the printer." : $"Sent {request.Pages.Count} pages to the printer.";
             }
@@ -1181,7 +1181,7 @@ public sealed partial class MainViewModel : ObservableObject
                 var file = Path.Combine(Path.GetTempPath(), "PDFinium-print-" + Guid.NewGuid().ToString("N")[..8] + ".pdf");
                 try
                 {
-                    await File.WriteAllBytesAsync(file, await doc.Session.BuildForOutputAsync());
+                    await File.WriteAllBytesAsync(file, await doc.Session.BuildForOutputAsync(printing: true));
                     var all = request.Pages.Count == doc.PageCount;
                     if (await Services.UnixPrinting.PrintAsync(file, printer, request.Copies, all ? "" : Views.OutputDialogs.Ranges(request.Pages)) is { } problem)
                     {

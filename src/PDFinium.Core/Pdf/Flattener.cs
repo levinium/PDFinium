@@ -15,7 +15,11 @@ public sealed record FlattenResult(byte[] Bytes, int Fields, int Comments, int K
 /// </summary>
 internal static class Flattener
 {
-    public static FlattenResult Flatten(PdfSource source, bool forms, bool comments)
+    /// <param name="printing">
+    /// For paper: only what is set to print is drawn, as Acrobat and Chrome print (a Print or
+    /// Reset button usually isn't). Otherwise what shows on screen is drawn.
+    /// </param>
+    public static FlattenResult Flatten(PdfSource source, bool forms, bool comments, bool printing = false)
     {
         var writer = new IncrementalWriter(source);
         int fields = 0, notes = 0, kept = 0, keptWidgets = 0;
@@ -54,7 +58,8 @@ internal static class Flattener
                 }
 
                 var flags = source.Resolve(dict.Data.GetValueOrDefault("F")) is NumericToken f ? f.Int : 0;
-                var hidden = (flags & (2 | 32)) != 0;
+                // Hidden (2) never shows; No View (32) only prints; Print (4) unset never prints.
+                var hidden = printing ? (flags & 2) != 0 || (flags & 4) == 0 : (flags & (2 | 32)) != 0;
                 if (!hidden)
                 {
                     if (Appearance(source, dict, writer) is not { } ap || Placement(source, dict, ap.Stream) is not { } matrix)

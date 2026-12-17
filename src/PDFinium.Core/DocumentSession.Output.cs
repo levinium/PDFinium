@@ -30,13 +30,15 @@ public sealed partial class DocumentSession
 
     /// <summary>A separate PDFium copy of the document as it is now, to print or draw from; dispose it after.</summary>
     /// <remarks>Fields are drawn into the copy: PDFium draws form fields only through a form handle.</remarks>
-    public async Task<PdfiumDocument> OpenForOutputAsync() => await PdfiumDocument.OpenAsync(await BuildForOutputAsync());
+    /// <param name="printing">For paper: fields set not to print (often Print and Reset buttons) are left out.</param>
+    public async Task<PdfiumDocument> OpenForOutputAsync(bool printing = false) => await PdfiumDocument.OpenAsync(await BuildForOutputAsync(printing));
 
     /// <summary>The document as it is now with its fields drawn into the pages, for other programs to print.</summary>
-    public Task<byte[]> BuildForOutputAsync() => Task.Run(() =>
+    /// <param name="printing">For paper: fields set not to print (often Print and Reset buttons) are left out.</param>
+    public Task<byte[]> BuildForOutputAsync(bool printing = false) => Task.Run(() =>
     {
         using var built = PdfSource.Open(Build());
-        return Flattener.Flatten(built, forms: true, comments: false).Bytes;
+        return Flattener.Flatten(built, forms: true, comments: false, printing).Bytes;
     });
 
     /// <summary>Writes the document as an editable Word file (.docx), fields filled in.</summary>
