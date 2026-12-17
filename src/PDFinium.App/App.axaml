@@ -16,6 +16,11 @@
           <SolidColorBrush x:Key="Subtle" Color="#6B6B73" />
           <SolidColorBrush x:Key="ToolChecked" Color="#F5D7D8" />
           <SolidColorBrush x:Key="ToolHover" Color="#E8E8EB" />
+          <SolidColorBrush x:Key="CardBg" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="CardLine" Color="#E4E4E8" />
+          <SolidColorBrush x:Key="SegBg" Color="#EEEEF1" />
+          <SolidColorBrush x:Key="SegOn" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="SegOnLine" Color="#D4D4DA" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="RibbonBg" Color="#2A2A2E" />
@@ -27,6 +32,11 @@
           <SolidColorBrush x:Key="Subtle" Color="#A0A0A8" />
           <SolidColorBrush x:Key="ToolChecked" Color="#5A2E31" />
           <SolidColorBrush x:Key="ToolHover" Color="#38383D" />
+          <SolidColorBrush x:Key="CardBg" Color="#2C2C30" />
+          <SolidColorBrush x:Key="CardLine" Color="#3A3A3F" />
+          <SolidColorBrush x:Key="SegBg" Color="#1F1F22" />
+          <SolidColorBrush x:Key="SegOn" Color="#46464C" />
+          <SolidColorBrush x:Key="SegOnLine" Color="#55555C" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

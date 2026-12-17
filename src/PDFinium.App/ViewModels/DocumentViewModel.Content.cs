@@ -120,12 +120,12 @@ public sealed partial class DocumentViewModel
     }
 
     /// <summary>New text in one or more looks and its paragraphs' settings, as one undo step.</summary>
-    public void AddPageText(int page, double x, double top, double width, IReadOnlyList<StyledRun> runs, IReadOnlyList<ParagraphStyle>? paragraphs = null)
+    public void AddPageText(int page, double x, double top, double width, IReadOnlyList<StyledRun> runs, IReadOnlyList<ParagraphStyle>? paragraphs = null, TextSizing sizing = TextSizing.AutoHeight)
     {
         using (Session.Undo.Group("Add text"))
         {
-            var added = Session.AddText(page, x, top, width, string.Concat(runs.Select(r => r.Text)), runs[0].Style);
-            if (runs.Count > 1 || runs[0].Style.Spaced || (paragraphs != null && paragraphs.Any(p => p != ParagraphStyle.Default)) || runs[0].Text.Contains(TextBreaks.Line))
+            var added = Session.AddText(page, x, top, width, string.Concat(runs.Select(r => r.Text)), runs[0].Style, sizing);
+            if (runs.Count > 1 || runs[0].Style.Rich || (paragraphs != null && paragraphs.Any(p => p != ParagraphStyle.Default)) || runs[0].Text.Contains(TextBreaks.Line))
             {
                 Session.EditRuns(added, runs, "Add text", paragraphs);
             }

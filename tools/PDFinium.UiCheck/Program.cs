@@ -1699,8 +1699,7 @@ if (newText != null)
         $"dragging added text's right edge narrows it and rewraps it under the same top ({textBefore.Width:0} to {textAfter.Width:0}pt, {wrapped} lines)");
 
     // The move handle off its top-left corner moves it; pressing its border doesn't start typing.
-    var moveFrom = PagePoint(textAfter.Left, 792 - textAfter.Top);
-    moveFrom = new Point(moveFrom.X - 11.5, moveFrom.Y - 11.5);
+    var moveFrom = canvas.TranslatePoint(canvas.ItemGripsForCheck().First(g => g.Code == 10).P, window)!.Value;
     DragTo(moveFrom, new Point(moveFrom.X + 30 * doc.Zoom * 96 / 72, moveFrom.Y));
     Pump(600);
     var moved = doc.Session.BoundsOf(newText);
@@ -1811,7 +1810,7 @@ Pump();
 var newFont = window.GetVisualDescendants().OfType<ComboBox>().First(c => c.Name == "NewTextFont");
 newFont.SelectedItem = FieldFont.Times;
 Pump();
-window.GetVisualDescendants().OfType<CheckBox>().First(c => c.Name == "NewTextBold").IsChecked = true;
+window.GetVisualDescendants().OfType<ToggleButton>().First(c => c.Name == "NewTextBold").IsChecked = true;
 Pump();
 doc.NewText.FontSize = 20;
 doc.NewText.SetColorCommand.Execute("C62828");
@@ -1851,8 +1850,7 @@ Pump();
 Shot("19b-typing-resize");
 
 // The move handle moves the text while typing, and typing carries on.
-var typingMove = PagePoint(60, 200);
-typingMove = new Point(typingMove.X - 11, typingMove.Y - 11);
+var typingMove = canvas.TranslatePoint(canvas.TypingMoveGripForCheck()!.Value, window)!.Value;
 DragTo(typingMove, new Point(typingMove.X, typingMove.Y + 40 * viewScale));
 Pump();
 window.KeyTextInput("!");
@@ -1864,6 +1862,77 @@ var sizedBox = drawnText == null ? default : doc.Session.BoundsOf(drawnText);
 Check(drawnText != null && doc.Session.TextOf(drawnText) == "Drawn to size and it wraps more!"
     && Math.Abs(sizedBox.Left - 60) < 1 && Math.Abs(sizedBox.Top - 552) < 1 && Math.Abs(sizedBox.Width - 220) < 1.5,
     $"page text takes the dragged width, the side grip widens it and the move handle moves it while typing ({sizedBox.Width:0}pt wide, \"{(drawnText == null ? "" : doc.Session.TextOf(drawnText))}\")");
+
+// Clicked text grows as wide as its words; a side grip dragged while typing gives it a width it wraps to.
+doc.SetToolCommand.Execute(EditorTool.PageText);
+Click(PagePoint(60, 400));
+Pump();
+window.KeyTextInput("One long line that keeps on going well past where clicked text used to wrap");
+Pump();
+var autoLines = canvas.TypingBoxForCheck?.Layout.Lines.Count ?? 0;
+var autoWide = canvas.TypingBoxForCheck?.Layout.Width ?? 0;
+Check(autoLines == 1 && autoWide > 300, $"clicked text grows as wide as its words while typing ({autoLines} line, {autoWide:0}pt)");
+if (canvas.TypingSideGripForCheck() is { } widthGrip)
+{
+    var widthFrom = canvas.TranslatePoint(widthGrip, window)!.Value;
+    DragTo(widthFrom, new Point(widthFrom.X - 200 * viewScale, widthFrom.Y));
+    Pump();
+}
+
+window.KeyTextInput(" and on");
+Pump();
+Shot("19h-typing-auto-width-to-wrap");
+Click(PagePoint(500, 120));
+Pump(600);
+var autoText = doc.Session.Added.OfType<PDFinium.Core.Text.AddedText>().LastOrDefault();
+Check(autoText != null && doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoHeight && Math.Abs(doc.Session.BoundsOf(autoText).Width - (autoWide - 200)) < 2
+    && doc.Session.LayOut(autoText).Count > 1 && doc.Session.TextOf(autoText).EndsWith("and on"),
+    $"a side grip dragged while typing sets the width the words wrap to ({(autoText == null ? "none" : $"{doc.Session.SizingOf(autoText)}, {doc.Session.BoundsOf(autoText).Width:0}pt, {doc.Session.LayOut(autoText).Count} lines")})");
+
+if (autoText != null)
+{
+    // Picked: a corner grip sets the width and height; the box stays that tall with room to spare.
+    Check(doc.Tool == EditorTool.EditContent, "finishing new text leaves Edit on, with the text picked");
+    doc.SelectedItem = autoText;
+    Pump();
+    var textGrips = canvas.ItemGripsForCheck();
+    Check(textGrips.Count(g => g.Code is >= 0 and <= 3) == 4 && textGrips.Count(g => g.Code is 4 or 5) == 2, $"picked text has four cornerGripAt textGrips and two side textGrips ({textGrips.Count} textGrips)");
+    var sizedFrom = doc.Session.BoundsOf(autoText);
+    var cornerGripAt = textGrips.FirstOrDefault(g => g.Code == 2).P;
+    var cornerAt = canvas.TranslatePoint(cornerGripAt, window)!.Value;
+    DragTo(cornerAt, new Point(cornerAt.X + 40 * viewScale, cornerAt.Y + 80 * viewScale));
+    Pump(600);
+    var sizedTo = doc.Session.BoundsOf(autoText);
+    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.Fixed && Math.Abs(sizedTo.Width - (sizedFrom.Width + 40)) < 1.5 && Math.Abs(sizedTo.Height - (sizedFrom.Height + 80)) < 1.5
+        && Math.Abs(sizedTo.Top - sizedFrom.Top) < 0.01,
+        $"a corner grip sets text's width and height ({sizedFrom.Width:0}x{sizedFrom.Height:0} to {sizedTo.Width:0}x{sizedTo.Height:0}, {doc.Session.SizingOf(autoText)})");
+
+    // The panel: underlineButton from its button, then back to as wide as its words.
+    var underlineButton = window.GetVisualDescendants().OfType<ToggleButton>().FirstOrDefault(b => b.Name == "ItemUnderline" && b.IsEffectivelyVisible);
+    Check(underlineButton != null, "the panel has an Underline button for picked text");
+    if (underlineButton != null)
+    {
+        underlineButton.IsChecked = true;
+        Pump(600);
+    }
+
+    Check(doc.Session.RunsOf(autoText).All(r => r.Style.Underline), "the Underline button underlines the picked text");
+    Shot("19i-text-panel");
+    var autoWidthButton = window.GetVisualDescendants().OfType<ToggleButton>().FirstOrDefault(b => b.Name == "SizeAutoWidth" && b.IsEffectivelyVisible);
+    autoWidthButton?.Command?.Execute(autoWidthButton.CommandParameter);
+    Pump(600);
+    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoWidth && doc.Session.LayOut(autoText).Count == 1 && Math.Abs(doc.Session.BoundsOf(autoText).Left - sizedFrom.Left) < 0.01,
+        $"Auto Width in the panel puts the words back on one line, where they start ({doc.Session.LayOut(autoText).Count} lines)");
+    Shot("19j-text-panel-auto-width");
+    if (window.GetVisualDescendants().OfType<PDFinium.App.Views.PropertiesPanel>().FirstOrDefault()?.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } panelScroll)
+    {
+        panelScroll.Offset = new Vector(0, 520);
+        Pump();
+        Shot("19k-text-panel-paragraph");
+        panelScroll.Offset = default;
+        Pump();
+    }
+}
 
 doc.SetToolCommand.Execute(EditorTool.AddText);
 DragTo(PagePoint(60, 280), PagePoint(200, 320));

@@ -75,9 +75,8 @@ public sealed partial class PageItemSettings : ObservableObject
 
     public string Hint => Item switch
     {
-        TextLine => "Click the words to change them: Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. Drag the four-arrow handle or the edge to move the line. It keeps its own font while that font has every letter typed; a new font, bold or italic draws it in the closest standard font.",
-        TextParagraph => "Click the words to change the whole paragraph; it rewraps to its width. Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. Drag the four-arrow handle or the edge to move it, and the side grips to change its width.",
-        AddedText => "Click the words to change them: Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. Drag the four-arrow handle or the edge to move it, and the side grips to change the width it wraps to (also while typing).",
+        TextLine { Angle: not 0 } => "Click the words to change them: Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. Drag the four-arrow handle or the edge to move the line.",
+        TextLine or TextParagraph or AddedText => "Click the words to change them: Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. Drag the four-arrow handle or the edge to move it. Drag a side grip to set the width the words wrap to, or a corner to set the width and height.",
         AddedShape { IsLine: true } => "Drag it to move it, or drag an end to move just that end (hold Shift to keep it level, upright or at 45 degrees).",
         PageGraphic { IsAdded: false } g when Math.Min(g.Bounds.Width, g.Bounds.Height) < 4 => "Drag it to move it, or drag an end to make it longer or shorter.",
         PagePicture => "Drag the picture to move it and a corner to resize it (hold Shift to stretch it).",
@@ -116,6 +115,29 @@ public sealed partial class PageItemSettings : ObservableObject
     {
         get => Style.Italic;
         set => Restyle(s => s with { Italic = value }, e => e with { Italic = value }, value ? "Italic" : "Not italic");
+    }
+
+    /// <summary>Text whose box can be sized: everything but a turned line.</summary>
+    public bool CanSize => DocumentSession.CanSize(Item);
+
+    public bool IsAutoWidth => _session.SizingOf(Item) == TextSizing.AutoWidth;
+
+    public bool IsAutoHeight => _session.SizingOf(Item) == TextSizing.AutoHeight;
+
+    public bool IsFixedSize => _session.SizingOf(Item) == TextSizing.Fixed;
+
+    /// <summary>How the text's box is sized: as wide as its words, a set width, or a set width and height.</summary>
+    [RelayCommand]
+    private void SetSizing(string sizing)
+    {
+        var value = Enum.Parse<TextSizing>(sizing);
+        if (value != _session.SizingOf(Item))
+        {
+            _session.SetSizing(Item, value);
+            Typing?.Relayout();
+        }
+
+        Refresh(); // Clicking the pressed button leaves it pressed.
     }
 
     public double StrokeWidth

@@ -20,4 +20,7 @@ public interface ITypingLooks
 
     /// <summary>Changes how the paragraphs the picked words (or the caret) are in are set.</summary>
     void SetParagraphs(Func<ParagraphStyle, ParagraphStyle> change);
+
+    /// <summary>The text's box changed (a new width, or none): lays the words out again.</summary>
+    void Relayout();
 }

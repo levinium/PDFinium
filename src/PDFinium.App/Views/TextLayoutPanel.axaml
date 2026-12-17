@@ -6,63 +6,75 @@
              x:DataType="vm:TextLayoutSettings">
   <!-- Character spacing and paragraph settings, as Word's Font (Advanced) and Paragraph settings have them. -->
   <StackPanel>
-    <TextBlock Classes="label" Text="Character Spacing (Points)" />
-    <Grid ColumnDefinitions="*,8,*">
+    <Border Classes="card">
       <StackPanel>
-        <TextBlock Classes="label" Margin="0" Text="Letters" />
-        <NumericUpDown x:Name="LetterSpacingBox" Value="{Binding LetterSpacing}" Minimum="-20" Maximum="200" Increment="0.5" FormatString="0.##" ToolTip.Tip="Space added after each letter of the picked words; less than 0 draws them closer" />
+        <TextBlock Classes="cardTitle" Text="Character Spacing" />
+        <Grid ColumnDefinitions="*,8,*">
+          <StackPanel>
+            <TextBlock Classes="label" Margin="0,0,0,3" Text="Letters (Points)" />
+            <NumericUpDown x:Name="LetterSpacingBox" Value="{Binding LetterSpacing}" Minimum="-20" Maximum="200" Increment="0.5" FormatString="0.##" ToolTip.Tip="Space added after each letter of the picked words; less than 0 draws them closer" />
+          </StackPanel>
+          <StackPanel Grid.Column="2">
+            <TextBlock Classes="label" Margin="0,0,0,3" Text="Words (Points)" />
+            <NumericUpDown x:Name="WordSpacingBox" Value="{Binding WordSpacing}" Minimum="-20" Maximum="200" Increment="0.5" FormatString="0.##" ToolTip.Tip="Space added after each space between the picked words" />
+          </StackPanel>
+        </Grid>
       </StackPanel>
-      <StackPanel Grid.Column="2">
-        <TextBlock Classes="label" Margin="0" Text="Words" />
-        <NumericUpDown x:Name="WordSpacingBox" Value="{Binding WordSpacing}" Minimum="-20" Maximum="200" Increment="0.5" FormatString="0.##" ToolTip.Tip="Space added after each space between the picked words" />
-      </StackPanel>
-    </Grid>
+    </Border>
 
-    <TextBlock Classes="section" Text="Paragraph" />
-    <TextBlock Classes="label" Text="Alignment" />
-    <UniformGrid Classes="buttons compact" Columns="4">
-      <ToggleButton x:Name="AlignLeft" Command="{Binding AlignCommand}" CommandParameter="Left" IsChecked="{Binding IsLeft, Mode=OneWay}" Margin="0,0,6,6" HorizontalContentAlignment="Center" ToolTip.Tip="Align Left" AutomationProperties.Name="Align Left"><ic:FluentIcon Icon="TextAlignLeft" FontSize="18" /></ToggleButton>
-      <ToggleButton x:Name="AlignCenter" Command="{Binding AlignCommand}" CommandParameter="Center" IsChecked="{Binding IsCenter, Mode=OneWay}" Margin="0,0,6,6" HorizontalContentAlignment="Center" ToolTip.Tip="Centre" AutomationProperties.Name="Centre"><ic:FluentIcon Icon="TextAlignCenter" FontSize="18" /></ToggleButton>
-      <ToggleButton x:Name="AlignRight" Command="{Binding AlignCommand}" CommandParameter="Right" IsChecked="{Binding IsRight, Mode=OneWay}" Margin="0,0,6,6" HorizontalContentAlignment="Center" ToolTip.Tip="Align Right" AutomationProperties.Name="Align Right"><ic:FluentIcon Icon="TextAlignRight" FontSize="18" /></ToggleButton>
-      <ToggleButton x:Name="AlignJustify" Command="{Binding AlignCommand}" CommandParameter="Justify" IsChecked="{Binding IsJustify, Mode=OneWay}" Margin="0,0,6,6" HorizontalContentAlignment="Center" ToolTip.Tip="Justify" AutomationProperties.Name="Justify"><ic:FluentIcon Icon="TextAlignJustify" FontSize="18" /></ToggleButton>
-    </UniformGrid>
-
-    <Grid ColumnDefinitions="*,8,*">
+    <Border Classes="card">
       <StackPanel>
-        <TextBlock Classes="label" Text="Line Spacing" />
-        <ComboBox x:Name="LineSpacingBox" ItemsSource="{x:Static vm:TextLayoutSettings.SpacingChoices}" SelectedItem="{Binding LineSpacing}" HorizontalAlignment="Stretch" />
-      </StackPanel>
-      <StackPanel Grid.Column="2" IsVisible="{Binding IsExact}">
-        <TextBlock Classes="label" Text="At (Points)" />
-        <NumericUpDown x:Name="ExactSpacing" Value="{Binding ExactSpacing}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" ToolTip.Tip="The distance from one line's baseline to the next" />
-      </StackPanel>
-    </Grid>
+        <TextBlock Classes="cardTitle" Text="Paragraph" />
+        <Border Classes="seg" HorizontalAlignment="Left">
+          <StackPanel Orientation="Horizontal">
+            <ToggleButton Classes="seg" x:Name="AlignLeft" Command="{Binding AlignCommand}" CommandParameter="Left" IsChecked="{Binding IsLeft, Mode=OneWay}" ToolTip.Tip="Align Left" AutomationProperties.Name="Align Left"><ic:FluentIcon Icon="TextAlignLeft" /></ToggleButton>
+            <ToggleButton Classes="seg" x:Name="AlignCenter" Command="{Binding AlignCommand}" CommandParameter="Center" IsChecked="{Binding IsCenter, Mode=OneWay}" ToolTip.Tip="Centre" AutomationProperties.Name="Centre"><ic:FluentIcon Icon="TextAlignCenter" /></ToggleButton>
+            <ToggleButton Classes="seg" x:Name="AlignRight" Command="{Binding AlignCommand}" CommandParameter="Right" IsChecked="{Binding IsRight, Mode=OneWay}" ToolTip.Tip="Align Right" AutomationProperties.Name="Align Right"><ic:FluentIcon Icon="TextAlignRight" /></ToggleButton>
+            <ToggleButton Classes="seg" x:Name="AlignJustify" Command="{Binding AlignCommand}" CommandParameter="Justify" IsChecked="{Binding IsJustify, Mode=OneWay}" ToolTip.Tip="Justify" AutomationProperties.Name="Justify"><ic:FluentIcon Icon="TextAlignJustify" /></ToggleButton>
+          </StackPanel>
+        </Border>
 
-    <Grid ColumnDefinitions="*,8,*">
-      <StackPanel>
-        <TextBlock Classes="label" Text="Space Before (Points)" />
-        <NumericUpDown x:Name="SpaceBefore" Value="{Binding Before}" Minimum="0" Maximum="400" Increment="3" FormatString="0.#" />
-      </StackPanel>
-      <StackPanel Grid.Column="2">
-        <TextBlock Classes="label" Text="Space After (Points)" />
-        <NumericUpDown x:Name="SpaceAfter" Value="{Binding After}" Minimum="0" Maximum="400" Increment="3" FormatString="0.#" />
-      </StackPanel>
-    </Grid>
+        <!-- Line spacing and the space before and after a paragraph: one group, as Word's Spacing. -->
+        <TextBlock Classes="label" Margin="0,10,0,0" Text="Spacing" />
+        <Border Classes="inset">
+          <Grid ColumnDefinitions="*,8,*" RowDefinitions="Auto,Auto">
+            <StackPanel>
+              <StackPanel Classes="iconLabel"><ic:FluentIcon Icon="TextLineSpacing" /><TextBlock Classes="label" Text="Line" /></StackPanel>
+              <ComboBox x:Name="LineSpacingBox" ItemsSource="{x:Static vm:TextLayoutSettings.SpacingChoices}" SelectedItem="{Binding LineSpacing}" HorizontalAlignment="Stretch" ToolTip.Tip="The distance between the lines of each picked paragraph" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" IsVisible="{Binding IsExact}">
+              <TextBlock Classes="label" Text="At (Points)" />
+              <NumericUpDown x:Name="ExactSpacing" Value="{Binding ExactSpacing}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" ToolTip.Tip="The distance from one line's baseline to the next" />
+            </StackPanel>
+            <StackPanel Grid.Row="1">
+              <StackPanel Classes="iconLabel"><ic:FluentIcon Icon="TextAddSpaceBefore" /><TextBlock Classes="label" Text="Before (Points)" /></StackPanel>
+              <NumericUpDown x:Name="SpaceBefore" ShowButtonSpinner="False" Value="{Binding Before}" Minimum="0" Maximum="400" Increment="3" FormatString="0.#" ToolTip.Tip="Space above each picked paragraph" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="2">
+              <StackPanel Classes="iconLabel"><ic:FluentIcon Icon="TextAddSpaceAfter" /><TextBlock Classes="label" Text="After (Points)" /></StackPanel>
+              <NumericUpDown x:Name="SpaceAfter" ShowButtonSpinner="False" Value="{Binding After}" Minimum="0" Maximum="400" Increment="3" FormatString="0.#" ToolTip.Tip="Space below each picked paragraph" />
+            </StackPanel>
+          </Grid>
+        </Border>
 
-    <TextBlock Classes="label" Text="Indents (Points)" />
-    <Grid ColumnDefinitions="*,8,*,8,*">
-      <StackPanel>
-        <TextBlock Classes="label" Margin="0" Text="Left" />
-        <NumericUpDown x:Name="LeftIndent" Value="{Binding LeftIndent}" Minimum="0" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" />
+        <TextBlock Classes="label" Margin="0,10,0,0" Text="Indents (Points)" />
+        <Border Classes="inset">
+          <Grid ColumnDefinitions="*,6,*,6,*">
+            <StackPanel>
+              <TextBlock Classes="label" Text="Left" />
+              <NumericUpDown x:Name="LeftIndent" Value="{Binding LeftIndent}" Minimum="0" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" ToolTip.Tip="How far the lines start in from the left of the box" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+              <TextBlock Classes="label" Text="Right" />
+              <NumericUpDown x:Name="RightIndent" Value="{Binding RightIndent}" Minimum="0" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" ToolTip.Tip="How far the lines stop in from the right of the box" />
+            </StackPanel>
+            <StackPanel Grid.Column="4">
+              <TextBlock Classes="label" Text="First Line" />
+              <NumericUpDown x:Name="FirstIndent" Value="{Binding FirstIndent}" Minimum="-400" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" ToolTip.Tip="The first line's indent beyond the left one; below 0 hangs it out to the left" />
+            </StackPanel>
+          </Grid>
+        </Border>
       </StackPanel>
-      <StackPanel Grid.Column="2">
-        <TextBlock Classes="label" Margin="0" Text="Right" />
-        <NumericUpDown x:Name="RightIndent" Value="{Binding RightIndent}" Minimum="0" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" />
-      </StackPanel>
-      <StackPanel Grid.Column="4">
-        <TextBlock Classes="label" Margin="0" Text="First Line" />
-        <NumericUpDown x:Name="FirstIndent" Value="{Binding FirstIndent}" Minimum="-400" Maximum="400" Increment="6" FormatString="0.#" ShowButtonSpinner="False" ToolTip.Tip="Below 0 hangs the first line out to the left" />
-      </StackPanel>
-    </Grid>
+    </Border>
   </StackPanel>
 </UserControl>

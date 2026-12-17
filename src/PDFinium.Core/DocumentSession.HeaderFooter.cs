@@ -91,7 +91,7 @@ public sealed partial class DocumentSession
                     0 => (box.Left + box.Right - measured) / 2,
                     _ => box.Right - spec.Margin - measured,
                 };
-                AddText(page, x, y, measured + style.Size * 0.5, text, style);
+                AddText(page, x, y, measured + style.Size * 0.5, text, style, TextSizing.AutoWidth);
             }
         }
 

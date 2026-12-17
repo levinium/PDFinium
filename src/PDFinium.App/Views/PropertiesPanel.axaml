@@ -14,40 +14,46 @@
       <!-- The Text tool: how the text being typed, and the next, looks. -->
       <Border IsVisible="{Binding ShowsNewText}">
       <StackPanel DataContext="{Binding NewText}" x:DataType="vm:NewTextSettings">
-        <TextBlock Classes="hint" Margin="0,6,0,0" Text="New Text on the Page" />
-        <TextBlock Classes="hint" Margin="0,3,0,0" Text="Click the page to type, or drag to set the width it wraps to. Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes. The words you are typing change as you pick here, and the next text starts the same way." />
-        <TextBlock Classes="section" Text="Text" />
-        <Grid ColumnDefinitions="*,8,118">
+        <TextBlock Classes="title" Text="New Text on the Page" />
+        <TextBlock Classes="hint" Text="Click the page to type: the box grows as you type. Drag on the page, or drag a side of the box while typing, to set a width the words wrap to. Enter starts a new paragraph, Shift+Enter a new line, and Ctrl+Enter or a click away finishes." />
+        <Border Classes="card">
           <StackPanel>
-            <TextBlock Classes="label" Text="Font" />
-            <ComboBox x:Name="NewTextFont" ItemsSource="{x:Static v:Labels.Fonts}" SelectedItem="{Binding Family}" HorizontalAlignment="Stretch">
-              <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="f:FieldFont">
-                  <TextBlock Text="{Binding Converter={x:Static v:Labels.Font}}" />
-                </DataTemplate>
-              </ComboBox.ItemTemplate>
-            </ComboBox>
+            <TextBlock Classes="cardTitle" Text="Text" />
+            <Grid ColumnDefinitions="*,8,118">
+              <ComboBox x:Name="NewTextFont" ItemsSource="{x:Static v:Labels.Fonts}" SelectedItem="{Binding Family}" HorizontalAlignment="Stretch" ToolTip.Tip="Font">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="f:FieldFont">
+                    <TextBlock Text="{Binding Converter={x:Static v:Labels.Font}}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <NumericUpDown x:Name="NewTextSize" Grid.Column="2" Value="{Binding FontSize}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" ToolTip.Tip="Size in points" />
+            </Grid>
+            <!-- The look of the picked words, as Word's Home tab has it: each a button that shows pressed while on. -->
+            <Border Classes="seg" Margin="0,8,0,0" HorizontalAlignment="Left">
+              <StackPanel Orientation="Horizontal">
+                <ToggleButton Classes="seg" x:Name="NewTextBold" IsChecked="{Binding Bold}" ToolTip.Tip="Bold (Ctrl+B, Cmd on a Mac)" AutomationProperties.Name="Bold"><ic:FluentIcon Icon="TextBold" /></ToggleButton>
+                <ToggleButton Classes="seg" x:Name="NewTextItalic" IsChecked="{Binding Italic}" ToolTip.Tip="Italic (Ctrl+I, Cmd on a Mac)" AutomationProperties.Name="Italic"><ic:FluentIcon Icon="TextItalic" /></ToggleButton>
+                <ToggleButton Classes="seg" x:Name="NewTextUnderline" IsChecked="{Binding Layout.Underline}" ToolTip.Tip="Underline (Ctrl+U, Cmd on a Mac)" AutomationProperties.Name="Underline"><ic:FluentIcon Icon="TextUnderline" /></ToggleButton>
+                <ToggleButton Classes="seg" x:Name="NewTextStrike" IsChecked="{Binding Layout.Strike}" ToolTip.Tip="Strikethrough" AutomationProperties.Name="Strikethrough"><ic:FluentIcon Icon="TextStrikethrough" /></ToggleButton>
+                <Rectangle Classes="segLine" />
+                <ToggleButton Classes="seg" x:Name="NewTextSuperscript" IsChecked="{Binding Layout.Superscript}" ToolTip.Tip="Superscript: smaller and raised" AutomationProperties.Name="Superscript"><ic:FluentIcon Icon="TextSuperscript" /></ToggleButton>
+                <ToggleButton Classes="seg" x:Name="NewTextSubscript" IsChecked="{Binding Layout.Subscript}" ToolTip.Tip="Subscript: smaller and lowered" AutomationProperties.Name="Subscript"><ic:FluentIcon Icon="TextSubscript" /></ToggleButton>
+              </StackPanel>
+            </Border>
+            <TextBlock Classes="label" Margin="0,10,0,4" Text="Colour" />
+            <WrapPanel ItemSpacing="6" LineSpacing="6">
+              <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
+              <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
+              <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
+              <Button x:Name="NewTextRed" Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
+              <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
+              <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+              <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
+              <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
+            </WrapPanel>
           </StackPanel>
-          <StackPanel Grid.Column="2">
-            <TextBlock Classes="label" Text="Size" />
-            <NumericUpDown x:Name="NewTextSize" Value="{Binding FontSize}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" />
-          </StackPanel>
-        </Grid>
-        <WrapPanel Margin="0,8,0,0">
-          <CheckBox x:Name="NewTextBold" Content="Bold" IsChecked="{Binding Bold}" Margin="0,0,16,0" />
-          <CheckBox Content="Italic" IsChecked="{Binding Italic}" />
-        </WrapPanel>
-        <TextBlock Classes="label" Text="Colour" />
-        <WrapPanel ItemSpacing="6" LineSpacing="6">
-          <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
-          <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
-          <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
-          <Button x:Name="NewTextRed" Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
-          <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
-          <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
-          <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
-          <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
-        </WrapPanel>
+        </Border>
         <v:TextLayoutPanel x:Name="NewTextLayout" DataContext="{Binding Layout}" />
       </StackPanel>
       </Border>
@@ -55,9 +61,9 @@
       <!-- Something on the page picked with Edit. -->
       <Border IsVisible="{Binding HasSelectedItem}">
       <StackPanel DataContext="{Binding ItemSettings}" x:DataType="vm:PageItemSettings">
-        <TextBlock Classes="hint" Margin="0,6,0,0" Text="{Binding KindLabel}" />
-        <TextBlock Classes="hint" Margin="0,3,0,0" Text="{Binding Hint}" />
-        <WrapPanel Margin="0,8,0,0">
+        <TextBlock Classes="title" Text="{Binding KindLabel}" />
+        <TextBlock Classes="hint" Text="{Binding Hint}" />
+        <WrapPanel Margin="0,10,0,0">
           <Button IsVisible="{Binding IsPicture}" Margin="0,0,6,6"
                   Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).ReplacePictureCommand, FallbackValue={x:Null}}">
 <StackPanel Classes="iconText"><ic:FluentIcon Icon="ImageEdit" /><TextBlock Text="Replace Picture…" /></StackPanel></Button>
@@ -68,44 +74,65 @@
         </WrapPanel>
 
         <StackPanel IsVisible="{Binding IsText}">
-          <TextBlock Classes="section" Text="Text" />
-          <Grid ColumnDefinitions="*,8,118">
+          <Border Classes="card">
             <StackPanel>
-              <TextBlock Classes="label" Text="Font" />
-              <ComboBox ItemsSource="{x:Static v:Labels.Fonts}" SelectedItem="{Binding Family}" HorizontalAlignment="Stretch">
-                <ComboBox.ItemTemplate>
-                  <DataTemplate x:DataType="f:FieldFont">
-                    <TextBlock Text="{Binding Converter={x:Static v:Labels.Font}}" />
-                  </DataTemplate>
-                </ComboBox.ItemTemplate>
-              </ComboBox>
+              <TextBlock Classes="cardTitle" Text="Text" />
+              <Grid ColumnDefinitions="*,8,118">
+                <ComboBox ItemsSource="{x:Static v:Labels.Fonts}" SelectedItem="{Binding Family}" HorizontalAlignment="Stretch" ToolTip.Tip="Font">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="f:FieldFont">
+                      <TextBlock Text="{Binding Converter={x:Static v:Labels.Font}}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <NumericUpDown Grid.Column="2" Value="{Binding FontSize}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" ToolTip.Tip="Size in points" />
+              </Grid>
+              <!-- The look of the picked words, as Word's Home tab has it: each a button that shows pressed while on. -->
+              <Border Classes="seg" Margin="0,8,0,0" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                  <ToggleButton Classes="seg" x:Name="ItemBold" IsChecked="{Binding Bold}" ToolTip.Tip="Bold (Ctrl+B, Cmd on a Mac)" AutomationProperties.Name="Bold"><ic:FluentIcon Icon="TextBold" /></ToggleButton>
+                  <ToggleButton Classes="seg" x:Name="ItemItalic" IsChecked="{Binding Italic}" ToolTip.Tip="Italic (Ctrl+I, Cmd on a Mac)" AutomationProperties.Name="Italic"><ic:FluentIcon Icon="TextItalic" /></ToggleButton>
+                  <ToggleButton Classes="seg" x:Name="ItemUnderline" IsChecked="{Binding Layout.Underline}" ToolTip.Tip="Underline (Ctrl+U, Cmd on a Mac)" AutomationProperties.Name="Underline"><ic:FluentIcon Icon="TextUnderline" /></ToggleButton>
+                  <ToggleButton Classes="seg" x:Name="ItemStrike" IsChecked="{Binding Layout.Strike}" ToolTip.Tip="Strikethrough" AutomationProperties.Name="Strikethrough"><ic:FluentIcon Icon="TextStrikethrough" /></ToggleButton>
+                  <Rectangle Classes="segLine" />
+                  <ToggleButton Classes="seg" x:Name="ItemSuperscript" IsChecked="{Binding Layout.Superscript}" ToolTip.Tip="Superscript: smaller and raised" AutomationProperties.Name="Superscript"><ic:FluentIcon Icon="TextSuperscript" /></ToggleButton>
+                  <ToggleButton Classes="seg" x:Name="ItemSubscript" IsChecked="{Binding Layout.Subscript}" ToolTip.Tip="Subscript: smaller and lowered" AutomationProperties.Name="Subscript"><ic:FluentIcon Icon="TextSubscript" /></ToggleButton>
+                </StackPanel>
+              </Border>
+              <TextBlock Classes="label" Margin="0,10,0,4" Text="Colour" />
+              <WrapPanel ItemSpacing="6" LineSpacing="6">
+                <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
+                <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
+                <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
+                <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
+                <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
+                <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
+                <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
+                <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
+              </WrapPanel>
             </StackPanel>
-            <StackPanel Grid.Column="2">
-              <TextBlock Classes="label" Text="Size" />
-              <NumericUpDown Value="{Binding FontSize}" Minimum="1" Maximum="400" Increment="1" FormatString="0.#" />
+          </Border>
+          <!-- How the box is sized, as design tools size text: grow with the words, a set width, or a set width and height. -->
+          <Border Classes="card" IsVisible="{Binding CanSize}">
+            <StackPanel>
+              <TextBlock Classes="cardTitle" Text="Text Box" />
+              <Border Classes="seg">
+                <UniformGrid Columns="3">
+                  <ToggleButton Classes="seg tight" x:Name="SizeAutoWidth" Command="{Binding SetSizingCommand}" CommandParameter="AutoWidth" IsChecked="{Binding IsAutoWidth, Mode=OneWay}" ToolTip.Tip="As wide as its words: one line per paragraph, growing as you type"><StackPanel Classes="iconAbove"><ic:FluentIcon Icon="ArrowAutofitWidth" /><TextBlock Text="Auto Width" /></StackPanel></ToggleButton>
+                  <ToggleButton Classes="seg tight" x:Name="SizeAutoHeight" Command="{Binding SetSizingCommand}" CommandParameter="AutoHeight" IsChecked="{Binding IsAutoHeight, Mode=OneWay}" ToolTip.Tip="A set width the words wrap to, growing down as you type"><StackPanel Classes="iconAbove"><ic:FluentIcon Icon="ArrowAutofitHeight" /><TextBlock Text="Auto Height" /></StackPanel></ToggleButton>
+                  <ToggleButton Classes="seg tight" x:Name="SizeFixed" Command="{Binding SetSizingCommand}" CommandParameter="Fixed" IsChecked="{Binding IsFixedSize, Mode=OneWay}" ToolTip.Tip="A set width and height, taller only if the words need more room"><StackPanel Classes="iconAbove"><ic:FluentIcon Icon="ArrowFit" /><TextBlock Text="Fixed" /></StackPanel></ToggleButton>
+                </UniformGrid>
+              </Border>
+              <TextBlock Classes="hint" Margin="0,6,0,0" Text="Drag a side grip for a set width, or a corner for a set width and height." />
             </StackPanel>
-          </Grid>
-          <WrapPanel Margin="0,8,0,0">
-            <CheckBox Content="Bold" IsChecked="{Binding Bold}" Margin="0,0,16,0" />
-            <CheckBox Content="Italic" IsChecked="{Binding Italic}" />
-          </WrapPanel>
-          <TextBlock Classes="label" Text="Colour" />
-          <WrapPanel ItemSpacing="6" LineSpacing="6">
-              <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
-              <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
-              <Button Classes="swatch" Background="#1565C0" Command="{Binding SetColorCommand}" CommandParameter="1565C0" ToolTip.Tip="Blue" />
-              <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
-              <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
-              <Button Classes="swatch" Background="#FFFFFF" Command="{Binding SetColorCommand}" CommandParameter="FFFFFF" ToolTip.Tip="White" />
-              <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
-              <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
-          </WrapPanel>
+          </Border>
           <v:TextLayoutPanel x:Name="ItemTextLayout" DataContext="{Binding Layout}" />
         </StackPanel>
 
-        <StackPanel IsVisible="{Binding IsGraphic}">
+        <Border Classes="card" IsVisible="{Binding IsGraphic}">
+        <StackPanel>
           <StackPanel IsVisible="{Binding HasFill}">
-            <TextBlock Classes="label" Text="Fill" />
+            <TextBlock Classes="cardTitle" Text="Fill" />
             <WrapPanel ItemSpacing="6" LineSpacing="6">
               <Button Classes="swatch" Background="#000000" Command="{Binding SetColorCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
               <Button Classes="swatch" Background="#666666" Command="{Binding SetColorCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
@@ -116,10 +143,10 @@
               <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
               <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
             </WrapPanel>
-            <ToggleButton Command="{Binding ClearFillCommand}" IsChecked="{Binding IsUnfilled, Mode=OneWay}" Margin="0,6,0,0" ToolTip.Tip="Keep the outline and take the fill away; pick a colour to fill it again"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Prohibited" /><TextBlock Text="No Fill" /></StackPanel></ToggleButton>
+            <ToggleButton Command="{Binding ClearFillCommand}" IsChecked="{Binding IsUnfilled, Mode=OneWay}" Margin="0,8,0,0" ToolTip.Tip="Keep the outline and take the fill away; pick a colour to fill it again"><StackPanel Classes="iconText"><ic:FluentIcon Icon="Prohibited" /><TextBlock Text="No Fill" /></StackPanel></ToggleButton>
           </StackPanel>
           <StackPanel IsVisible="{Binding HasStroke}">
-            <TextBlock Classes="label" Text="Line Colour" />
+            <TextBlock Classes="cardTitle" Margin="0,10,0,6" Text="Line" />
             <WrapPanel ItemSpacing="6" LineSpacing="6">
               <Button Classes="swatch" Background="#000000" Command="{Binding SetStrokeCommand}" CommandParameter="000000" ToolTip.Tip="Black" />
               <Button Classes="swatch" Background="#666666" Command="{Binding SetStrokeCommand}" CommandParameter="666666" ToolTip.Tip="Grey" />
@@ -130,38 +157,47 @@
               <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetStrokeCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
               <ColorPicker Classes="more" Color="{Binding PickedStroke, Mode=TwoWay}" ToolTip.Tip="More colours" />
             </WrapPanel>
-            <TextBlock Classes="label" Text="Line Thickness (Points)" />
+            <TextBlock Classes="label" Text="Thickness (Points)" />
             <NumericUpDown Value="{Binding StrokeWidth}" Minimum="0.1" Maximum="72" Increment="0.5" FormatString="0.##" Width="120" HorizontalAlignment="Left" />
-            <TextBlock Classes="label" Text="Line Style" />
-            <UniformGrid Classes="buttons compact" Columns="3">
-              <ToggleButton Command="{Binding SetDashCommand}" CommandParameter="Solid" IsChecked="{Binding IsSolid, Mode=OneWay}" Margin="0,0,6,6" ToolTip.Tip="An unbroken line"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1" /><TextBlock Text="Solid" /></StackPanel></ToggleButton>
-              <ToggleButton Command="{Binding SetDashCommand}" CommandParameter="Dashed" IsChecked="{Binding IsDashed, Mode=OneWay}" Margin="0,0,6,6" ToolTip.Tip="Dashes, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dashes" /><TextBlock Text="Dashed" /></StackPanel></ToggleButton>
-              <ToggleButton Command="{Binding SetDashCommand}" CommandParameter="Dotted" IsChecked="{Binding IsDotted, Mode=OneWay}" Margin="0,0,6,6" ToolTip.Tip="Dots, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dot" /><TextBlock Text="Dotted" /></StackPanel></ToggleButton>
-            </UniformGrid>
+            <TextBlock Classes="label" Text="Style" />
+            <Border Classes="seg">
+              <UniformGrid Columns="3">
+                <ToggleButton Classes="seg" Command="{Binding SetDashCommand}" CommandParameter="Solid" IsChecked="{Binding IsSolid, Mode=OneWay}" ToolTip.Tip="An unbroken line"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1" /><TextBlock Text="Solid" /></StackPanel></ToggleButton>
+                <ToggleButton Classes="seg" Command="{Binding SetDashCommand}" CommandParameter="Dashed" IsChecked="{Binding IsDashed, Mode=OneWay}" ToolTip.Tip="Dashes, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dashes" /><TextBlock Text="Dashed" /></StackPanel></ToggleButton>
+                <ToggleButton Classes="seg" Command="{Binding SetDashCommand}" CommandParameter="Dotted" IsChecked="{Binding IsDotted, Mode=OneWay}" ToolTip.Tip="Dots, in step with the line's thickness"><StackPanel Classes="iconText"><ic:FluentIcon Icon="LineHorizontal1Dot" /><TextBlock Text="Dotted" /></StackPanel></ToggleButton>
+              </UniformGrid>
+            </Border>
           </StackPanel>
         </StackPanel>
+        </Border>
 
-        <!-- Three groups, each with its own heading: what's in front, which way up, which way round. -->
-        <TextBlock Classes="section" Text="Order" />
-        <TextBlock Classes="hint" Margin="0,0,0,6" Text="In front of or behind the other things on the page." />
-        <UniformGrid Classes="buttons" Columns="2">
-          <Button Command="{Binding BringForwardCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of the next thing it overlaps (Ctrl+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionForward" /><TextBlock Text="Forward" /></StackPanel></Button>
-          <Button Command="{Binding BringToFrontCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of everything on the page (Ctrl+Shift+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToFront" /><TextBlock Text="To Front" /></StackPanel></Button>
-          <Button Command="{Binding SendBackwardCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind the next thing it overlaps (Ctrl+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionBackward" /><TextBlock Text="Backward" /></StackPanel></Button>
-          <Button Command="{Binding SendToBackCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind everything on the page (Ctrl+Shift+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToBack" /><TextBlock Text="To Back" /></StackPanel></Button>
-        </UniformGrid>
-        <StackPanel IsVisible="{Binding CanTurn}">
-          <TextBlock Classes="section" Text="Rotate" />
+        <!-- Arrange: what's in front, then (not for text) which way up and which way round. -->
+        <Border Classes="card">
+        <StackPanel>
+          <TextBlock Classes="cardTitle" Text="Order" />
+          <TextBlock Classes="hint" Margin="0,0,0,6" Text="In front of or behind the other things on the page." />
+          <UniformGrid Classes="buttons" Columns="2">
+            <Button Command="{Binding BringForwardCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of the next thing it overlaps (Ctrl+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionForward" /><TextBlock Text="Forward" /></StackPanel></Button>
+            <Button Command="{Binding BringToFrontCommand}" Margin="0,0,6,6" ToolTip.Tip="In front of everything on the page (Ctrl+Shift+], Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToFront" /><TextBlock Text="To Front" /></StackPanel></Button>
+            <Button Command="{Binding SendBackwardCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind the next thing it overlaps (Ctrl+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionBackward" /><TextBlock Text="Backward" /></StackPanel></Button>
+            <Button Command="{Binding SendToBackCommand}" Margin="0,0,6,6" ToolTip.Tip="Behind everything on the page (Ctrl+Shift+[, Cmd on a Mac)"><StackPanel Classes="iconText"><ic:FluentIcon Icon="PositionToBack" /><TextBlock Text="To Back" /></StackPanel></Button>
+          </UniformGrid>
+        </StackPanel>
+        </Border>
+        <Border Classes="card" IsVisible="{Binding CanTurn}">
+        <StackPanel>
+          <TextBlock Classes="cardTitle" Text="Rotate" />
           <UniformGrid Classes="buttons" Columns="2">
             <Button Command="{Binding TurnLeftCommand}" Margin="0,0,6,6" ToolTip.Tip="A quarter turn anticlockwise"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowRotateCounterclockwise" /><TextBlock Text="Left" /></StackPanel></Button>
             <Button Command="{Binding TurnRightCommand}" Margin="0,0,6,6" ToolTip.Tip="A quarter turn clockwise"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowRotateClockwise" /><TextBlock Text="Right" /></StackPanel></Button>
           </UniformGrid>
-          <TextBlock Classes="section" Text="Flip" />
+          <TextBlock Classes="cardTitle" Margin="0,8,0,6" Text="Flip" />
           <UniformGrid Classes="buttons" Columns="2">
             <Button Command="{Binding FlipAcrossCommand}" Margin="0,0,6,6" ToolTip.Tip="Mirror it left to right"><StackPanel Classes="iconText"><ic:FluentIcon Icon="FlipHorizontal" /><TextBlock Text="Horizontal" /></StackPanel></Button>
             <Button Command="{Binding FlipDownCommand}" Margin="0,0,6,6" ToolTip.Tip="Mirror it top to bottom"><StackPanel Classes="iconText"><ic:FluentIcon Icon="FlipVertical" /><TextBlock Text="Vertical" /></StackPanel></Button>
           </UniformGrid>
         </StackPanel>
+        </Border>
 
       </StackPanel>
       </Border>
@@ -169,14 +205,20 @@
       <!-- Several fields: the settings they share. "Mixed" where they differ. -->
       <Border IsVisible="{Binding HasMultipleSelected}">
       <StackPanel DataContext="{Binding Shared}" x:DataType="vm:SharedSettings">
-        <TextBlock Classes="hint" Margin="0,6,0,0" Text="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).SelectionSummary}" />
-        <TextBlock Classes="hint" Margin="0,3,0,0" Text="Changes here apply to every selected field. A filled box means the fields differ." />
-        <WrapPanel Margin="0,8,0,0">
+        <TextBlock Classes="title" Text="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).SelectionSummary}" />
+        <TextBlock Classes="hint" Text="Changes here apply to every selected field. A filled box means the fields differ." />
+        <Border Classes="card">
+        <StackPanel>
+        <WrapPanel>
           <CheckBox x:Name="SharedRequired" Content="Required" IsChecked="{Binding Required}" Margin="0,0,16,0" />
           <CheckBox Content="Read Only" IsChecked="{Binding ReadOnly}" />
         </WrapPanel>
-        <StackPanel IsVisible="{Binding HasTextFields}">
-          <TextBlock Classes="section" Text="Appearance" />
+        <CheckBox Content="Show Border and Background" Margin="0,4,0,0" IsChecked="{Binding ShowBorder}" />
+        </StackPanel>
+        </Border>
+        <Border Classes="card" IsVisible="{Binding HasTextFields}">
+        <StackPanel>
+          <TextBlock Classes="cardTitle" Text="Appearance" />
           <Grid ColumnDefinitions="*,8,118">
             <StackPanel>
               <TextBlock Classes="label" Text="Font" />
@@ -196,15 +238,17 @@
           <TextBlock Classes="label" Text="Alignment" />
           <ComboBox ItemsSource="{x:Static v:Labels.Aligns}" SelectedItem="{Binding Align}" HorizontalAlignment="Stretch" PlaceholderText="Mixed" />
         </StackPanel>
-        <CheckBox Content="Show Border and Background" Margin="0,10,0,0" IsChecked="{Binding ShowBorder}" />
+        </Border>
       </StackPanel>
       </Border>
 
       <Border IsVisible="{Binding HasSingleSelection}">
       <StackPanel DataContext="{Binding Primary}" x:DataType="f:FormField">
-        <TextBlock Classes="hint" Margin="0,6,0,0" Text="{Binding Kind, Converter={x:Static v:Labels.Kind}}" />
+        <TextBlock Classes="title" Text="{Binding Kind, Converter={x:Static v:Labels.Kind}}" />
 
-        <TextBlock Classes="label" Text="Name" />
+        <Border Classes="card">
+        <StackPanel>
+        <TextBlock Classes="label" Margin="0,0,0,3" Text="Name" />
         <TextBox x:Name="NameBox" Text="{Binding Name}" />
         <TextBlock Classes="hint" Margin="0,3,0,0" Text="Fields with the same name share one value. Dots group fields, as in address.city." />
 
@@ -215,10 +259,13 @@
           <CheckBox Content="Required" IsChecked="{Binding Required}" Margin="0,0,16,0" />
           <CheckBox Content="Read Only" IsChecked="{Binding ReadOnly}" />
         </WrapPanel>
+        </StackPanel>
+        </Border>
 
         <!-- Check boxes and radio buttons. -->
-        <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.IsButton}}">
-          <TextBlock Classes="label" Text="Export Value" />
+        <Border Classes="card" IsVisible="{Binding Kind, Converter={x:Static v:Labels.IsButton}}">
+        <StackPanel>
+          <TextBlock Classes="label" Margin="0,0,0,3" Text="Export Value" />
           <TextBox Text="{Binding ExportValue}" />
           <TextBlock Classes="hint" Margin="0,3,0,0" Text="What the form stores when this is ticked." />
           <CheckBox Content="On by Default" Margin="0,8,0,0" x:Name="DefaultOn" />
@@ -241,33 +288,39 @@
             <TextBlock Classes="hint" Margin="0,4,0,0" TextWrapping="Wrap" Text="The dashed box round the group: drag its corners to size it, drag inside it to move the whole group, or click the + under it to add a button. A button's own corners size every button. A whole group copied and pasted becomes a new group." />
           </StackPanel>
         </StackPanel>
+        </Border>
 
         <!-- Text and dates. -->
-        <StackPanel IsVisible="{Binding IsTextLike}">
-          <TextBlock Classes="label" Text="Default Text" />
+        <Border Classes="card" IsVisible="{Binding IsTextLike}">
+        <StackPanel>
+          <TextBlock Classes="label" Margin="0,0,0,3" Text="Default Text" />
           <TextBox Text="{Binding DefaultValue}" />
           <WrapPanel Margin="0,8,0,0">
             <CheckBox Content="Multiple Lines" IsChecked="{Binding Multiline}" Margin="0,0,16,0" />
           </WrapPanel>
           <TextBlock Classes="label" Text="Maximum Characters (0 for No Limit)" />
           <NumericUpDown Value="{Binding MaxLength}" Minimum="0" Maximum="10000" Increment="1" FormatString="0" />
+          <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.IsDate}}">
+            <TextBlock Classes="label" Text="Date Format" />
+            <ComboBox ItemsSource="{x:Static v:Labels.DateFormats}" SelectedItem="{Binding DateFormat}" HorizontalAlignment="Stretch" />
+          </StackPanel>
         </StackPanel>
-
-        <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.IsDate}}">
-          <TextBlock Classes="label" Text="Date Format" />
-          <ComboBox ItemsSource="{x:Static v:Labels.DateFormats}" SelectedItem="{Binding DateFormat}" HorizontalAlignment="Stretch" />
-        </StackPanel>
+        </Border>
 
         <!-- Dropdowns and lists. -->
-        <StackPanel IsVisible="{Binding HasOptions}">
-          <TextBlock Classes="label" Text="Choices (One per Line)" />
+        <Border Classes="card" IsVisible="{Binding HasOptions}">
+        <StackPanel>
+          <TextBlock Classes="label" Margin="0,0,0,3" Text="Choices (One per Line)" />
           <TextBox x:Name="OptionsBox" AcceptsReturn="True" TextWrapping="NoWrap" MinHeight="90" MaxHeight="220" />
           <TextBlock Classes="label" Text="Default Choice" />
           <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding DefaultValue}" HorizontalAlignment="Stretch" PlaceholderText="None" />
         </StackPanel>
+        </Border>
 
         <!-- Appearance. -->
-        <TextBlock Classes="section" Text="Appearance" IsVisible="{Binding Kind, Converter={x:Static v:Labels.HasText}}" />
+        <Border Classes="card">
+        <StackPanel>
+        <TextBlock Classes="cardTitle" Text="Appearance" />
         <Grid ColumnDefinitions="*,8,118" IsVisible="{Binding Kind, Converter={x:Static v:Labels.HasText}}">
           <StackPanel>
             <TextBlock Classes="label" Text="Font" />
@@ -289,10 +342,16 @@
           <ComboBox ItemsSource="{x:Static v:Labels.Aligns}" SelectedItem="{Binding Align}" HorizontalAlignment="Stretch" />
         </StackPanel>
         <CheckBox Content="Show Border and Background" Margin="0,10,0,0" IsChecked="{Binding ShowBorder}" />
+        </StackPanel>
+        </Border>
 
-        <TextBlock Classes="section" Text="Position" />
-        <TextBlock Classes="hint" Margin="0,4,0,0" Text="{Binding Rect, Converter={x:Static v:Labels.Position}}" />
+        <Border Classes="card">
+        <StackPanel>
+        <TextBlock Classes="cardTitle" Text="Position" />
+        <TextBlock Classes="hint" Text="{Binding Rect, Converter={x:Static v:Labels.Position}}" />
         <TextBlock Classes="hint" Margin="0,2,0,0" Text="{Binding PageIndex, Converter={x:Static v:Labels.Page}}" />
+        </StackPanel>
+        </Border>
       </StackPanel>
       </Border>
     </StackPanel>

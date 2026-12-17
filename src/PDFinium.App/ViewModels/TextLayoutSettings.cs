@@ -45,6 +45,42 @@ public sealed partial class TextLayoutSettings(
         set => Spacing(value, WordSpacing, s => s with { WordSpacing = value }, "Word spacing", "words");
     }
 
+    public bool Underline
+    {
+        get => look().Underline;
+        set => Switch(value, Underline, s => s with { Underline = value }, value ? "Underline" : "No underline");
+    }
+
+    public bool Strike
+    {
+        get => look().Strike;
+        set => Switch(value, Strike, s => s with { Strike = value }, value ? "Strikethrough" : "No strikethrough");
+    }
+
+    /// <summary>Superscript: raised and smaller. On takes subscript off, as in Word.</summary>
+    public bool Superscript
+    {
+        get => look().Script == TextScript.Super;
+        set => Switch(value, Superscript, s => s with { Script = value ? TextScript.Super : TextScript.None }, value ? "Superscript" : "No superscript");
+    }
+
+    /// <summary>Subscript: lowered and smaller. On takes superscript off.</summary>
+    public bool Subscript
+    {
+        get => look().Script == TextScript.Sub;
+        set => Switch(value, Subscript, s => s with { Script = value ? TextScript.Sub : TextScript.None }, value ? "Subscript" : "No subscript");
+    }
+
+    private void Switch(bool value, bool now, Func<TextStyle, TextStyle> change, string description)
+    {
+        if (value != now)
+        {
+            restyle(change, description, null);
+        }
+
+        Refresh();
+    }
+
     private void Spacing(double value, double now, Func<TextStyle, TextStyle> change, string description, string merge)
     {
         if (value >= -20 && value <= 200 && Math.Abs(value - now) > 0.001)

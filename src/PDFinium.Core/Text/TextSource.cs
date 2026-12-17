@@ -12,6 +12,9 @@ namespace PDFinium.Core.Text;
 /// </summary>
 public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<ParagraphStyle> Paragraphs, PdfRect Box, double LineFactor)
 {
+    /// <summary>How its box was sized; text written before sizing was kept wrapped in a set width.</summary>
+    public TextSizing Sizing { get; init; } = TextSizing.AutoHeight;
+
     public string Text => string.Concat(Runs.Select(r => r.Text));
 
     public string Write()
@@ -23,6 +26,7 @@ public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<Par
             ["lf"] = LineFactor,
             ["runs"] = new JsonArray([.. Runs.Select(RunNode)]),
             ["paras"] = new JsonArray([.. Paragraphs.Select(ParaNode)]),
+            ["sz"] = (int)Sizing,
         };
         return root.ToJsonString();
     }
@@ -48,6 +52,9 @@ public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<Par
                 {
                     LetterSpacing = r["ls"]?.GetValue<double>() ?? 0,
                     WordSpacing = r["ws"]?.GetValue<double>() ?? 0,
+                    Underline = r["u"]?.GetValue<bool>() ?? false,
+                    Strike = r["st"]?.GetValue<bool>() ?? false,
+                    Script = (TextScript)Math.Clamp(r["sc"]?.GetValue<int>() ?? 0, 0, 2),
                 })).ToList();
             if (parsedRuns.Count == 0)
             {
@@ -66,7 +73,10 @@ public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<Par
                 FirstIndent = p["fi"]?.GetValue<double>() ?? 0,
             }).ToList() ?? [];
             var rect = new PdfRect(box[0]!.GetValue<double>(), box[1]!.GetValue<double>(), box[2]!.GetValue<double>(), box[3]!.GetValue<double>());
-            return new TextSource(parsedRuns, paras, rect, root["lf"]?.GetValue<double>() ?? 1.15);
+            return new TextSource(parsedRuns, paras, rect, root["lf"]?.GetValue<double>() ?? 1.15)
+            {
+                Sizing = (TextSizing)Math.Clamp(root["sz"]?.GetValue<int>() ?? 1, 0, 2),
+            };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
         {
@@ -93,6 +103,21 @@ public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<Par
         if (run.Style.WordSpacing != 0)
         {
             node["ws"] = Round(run.Style.WordSpacing);
+        }
+
+        if (run.Style.Underline)
+        {
+            node["u"] = true;
+        }
+
+        if (run.Style.Strike)
+        {
+            node["st"] = true;
+        }
+
+        if (run.Style.Script != TextScript.None)
+        {
+            node["sc"] = (int)run.Style.Script;
         }
 
         return node;

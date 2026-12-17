@@ -24,9 +24,6 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
     /// <summary>Text the Edit tool types into: a line of the file's text, or text added to the page.</summary>
     public bool IsText => this is TextLine or AddedText or TextParagraph;
 
-    /// <summary>Text that wraps to a width: added text, and paragraphs of the file's text.</summary>
-    public bool Wraps => this is AddedText or TextParagraph;
-
     /// <summary>Pictures and graphics can be stretched; text only moves.</summary>
     public virtual bool CanResize => true;
 
@@ -38,6 +35,7 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
     {
         // Text PDFinium wrote, with how to make it again: read back as it was typed.
         var written = new List<PageItem>();
+        var drawnWith = new HashSet<int>();
         var sources = objects.Text.Where(r => r is { Group: not null, Source: not null }).GroupBy(r => r.Group!).ToDictionary(g => g.Key, g => g.First().Source!);
         var fileText = new List<TextRun>();
         foreach (var group in objects.Text.GroupBy(r => r.Group != null && sources.ContainsKey(r.Group) ? r.Group : null))
@@ -49,9 +47,14 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
             else if (TextSource.Parse(sources[group.Key]) is { } source)
             {
                 var pieces = TextLine.Group(pageIndex, [.. group]);
-                written.Add(new AddedText(pageIndex, source.Box, [.. group.Select(r => r.Index)])
+
+                // Lines PDFinium drew with its words (underlines, strikethroughs) belong to them.
+                var lines = group.First().Container == null ? objects.Shapes.Where(s => s.Group == group.Key).Select(s => s.Index).ToList() : [];
+                drawnWith.UnionWith(lines);
+                written.Add(new AddedText(pageIndex, source.Box, [.. group.Select(r => r.Index), .. lines])
                 {
                     Source = source,
+                    Sizing = source.Sizing,
                     LineFactor = source.LineFactor,
                     Fonts = [.. pieces.SelectMany(p => p.Spans)],
                     Container = group.First().Container,
@@ -65,7 +68,7 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
 
         var items = TextParagraph.Gather(TextLine.Group(pageIndex, [.. objects.Text.Where(fileText.Contains)]));
         items.AddRange(written);
-        foreach (var shape in objects.Shapes)
+        foreach (var shape in objects.Shapes.Where(s => !drawnWith.Contains(s.Index)))
         {
             if (shape.IsPicture)
             {
@@ -103,6 +106,9 @@ public sealed record AddedText(int PageIndex, PdfRect Bounds, IReadOnlyList<int>
 
     /// <summary>The file's fonts its words were written in, which can draw them again.</summary>
     public IReadOnlyList<LineSpan> Fonts { get; init; } = [];
+
+    /// <summary>How its box is sized: text added to the page wraps in a set width unless made otherwise.</summary>
+    public TextSizing Sizing { get; init; } = TextSizing.AutoHeight;
 }
 
 /// <summary>How the letters of text break: Enter starts a paragraph, Shift+Enter a line within one, as in Word.</summary>
@@ -217,6 +223,64 @@ public sealed record TextStyle(FieldFont Family, double Size, bool Bold, bool It
 
     /// <summary>Spaced out (or in): its letters can't be written as one piece of words.</summary>
     public bool Spaced => LetterSpacing != 0 || WordSpacing != 0;
+
+    /// <summary>A line drawn under the words.</summary>
+    public bool Underline { get; init; }
+
+    /// <summary>A line drawn through the words.</summary>
+    public bool Strike { get; init; }
+
+    /// <summary>Raised and smaller (superscript), or lowered and smaller (subscript).</summary>
+    public TextScript Script { get; init; }
+
+    /// <summary>More than a font, size, weight, slant and colour: kept piece by piece, never as one plain look.</summary>
+    public bool Rich => Spaced || Underline || Strike || Script != TextScript.None;
+
+    /// <summary>The size the letters are drawn at: superscript and subscript are two thirds of the size.</summary>
+    public double DrawnSize => Script == TextScript.None ? Size : Size * 0.65;
+
+    /// <summary>How far above the baseline the letters sit: up for superscript, down for subscript.</summary>
+    public double Rise => Script switch
+    {
+        TextScript.Super => Size * 0.35,
+        TextScript.Sub => -Size * 0.14,
+        _ => 0,
+    };
+
+    /// <summary>The lines drawn with the words, as Word draws them: each one's height above the letters' baseline and its thickness.</summary>
+    public IEnumerable<(double Rise, double Thickness)> Lines()
+    {
+        var thickness = Math.Max(0.4, DrawnSize * (Bold ? 0.07 : 0.05));
+        if (Underline)
+        {
+            yield return (-DrawnSize * 0.12, thickness);
+        }
+
+        if (Strike)
+        {
+            yield return (DrawnSize * 0.27, thickness);
+        }
+    }
+}
+
+/// <summary>Letters raised or lowered, as Word's superscript and subscript.</summary>
+public enum TextScript
+{
+    None,
+    Super,
+    Sub,
+}
+
+/// <summary>
+/// How text's box is sized, as PowerPoint and design tools size theirs: as wide as its longest
+/// line (it never wraps), a set width it wraps in and as tall as its words, or a set width and
+/// height (taller only if the words need more room).
+/// </summary>
+public enum TextSizing
+{
+    AutoWidth,
+    AutoHeight,
+    Fixed,
 }
 
 /// <summary>
@@ -288,8 +352,11 @@ public sealed record ItemEdit
     /// <summary>Graphics: their line solid, dashed or dotted; null leaves it as it is.</summary>
     public LineDash? Dash { get; init; }
 
+    /// <summary>Text: how its box is sized; null leaves it as it was.</summary>
+    public TextSizing? Sizing { get; init; }
+
     /// <summary>Text drawn again in a standard font (rather than kept and moved or recoloured).</summary>
-    public bool Redraws => Text != null || Runs != null || Paragraphs != null || Size != null || Family != null || Bold != null || Italic != null;
+    public bool Redraws => Text != null || Runs != null || Paragraphs != null || Size != null || Family != null || Bold != null || Italic != null || Sizing != null;
 
     public bool IsEmpty => this == new ItemEdit();
 }

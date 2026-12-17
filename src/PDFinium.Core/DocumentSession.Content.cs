@@ -63,7 +63,31 @@ public sealed partial class DocumentSession
 
     /// <summary>Text laid out by <see cref="LayOut"/>: added text, and text with several looks, line breaks or paragraph settings.</summary>
     private bool Formatted(PageItem item) =>
-        item is AddedText || EditOf(item) is { Runs: not null } or { Paragraphs: not null } || TextOf(item).Contains(TextBreaks.Line);
+        item is AddedText || EditOf(item) is { Runs: not null } or { Paragraphs: not null } or { Sizing: not null } || TextOf(item).Contains(TextBreaks.Line);
+
+    /// <summary>
+    /// How text's box is sized now: as changed, as PDFinium wrote it, or as the file has it (a line
+    /// as wide as its words, a paragraph wrapped in its width). Turned lines are always as wide as their words.
+    /// </summary>
+    public TextSizing SizingOf(PageItem item) => item switch
+    {
+        TextLine { Angle: not 0 } => TextSizing.AutoWidth,
+        _ when EditOf(item).Sizing is { } changed => changed,
+        _ => OwnSizing(item),
+    };
+
+    private static TextSizing OwnSizing(PageItem item) => item switch
+    {
+        AddedText a => a.Sizing,
+        TextParagraph => TextSizing.AutoHeight,
+        _ => TextSizing.AutoWidth,
+    };
+
+    /// <summary>Text that wraps to a set width now (rather than growing as wide as its words).</summary>
+    public bool Wraps(PageItem item) => item.IsText && SizingOf(item) != TextSizing.AutoWidth;
+
+    /// <summary>Whether text's box can be resized: everything but a turned line.</summary>
+    public static bool CanSize(PageItem item) => item.IsText && item is not TextLine { Angle: not 0 };
 
     /// <summary>How text draws now: its own style with any changes made to it.</summary>
     public TextStyle StyleOf(PageItem item)
@@ -79,6 +103,9 @@ public sealed partial class DocumentSession
         {
             LetterSpacing = own.LetterSpacing,
             WordSpacing = own.WordSpacing,
+            Underline = own.Underline,
+            Strike = own.Strike,
+            Script = own.Script,
         };
     }
 
@@ -139,16 +166,21 @@ public sealed partial class DocumentSession
             return box.Top - (p.Bounds.Top - p.First.Y) * style.Size / p.First.Size;
         }
 
+
         var (ascent, _) = FontMetrics.Vertical(style.Family);
         return box.Top - (LineStepOf(item) - style.Size) / 2 - style.Size * ascent;
     }
 
-    /// <summary>Where wrapping text sits if its box is <paramref name="box"/>: that top, left and width, as tall as its lines.</summary>
-    public PdfRect TextBoundsAt(PageItem item, PdfRect box)
+    /// <summary>
+    /// Where text in a box sits if its box is <paramref name="box"/>: that top and left, its width
+    /// (or as wide as its words), as tall as its lines (or the box, if set and taller). Sized as
+    /// <paramref name="sizing"/> says, or as it is now.
+    /// </summary>
+    public PdfRect TextBoundsAt(PageItem item, PdfRect box, TextSizing? sizing = null)
     {
-        if (Formatted(item))
+        if (Formatted(item) || sizing is { } other && other != SizingOf(item))
         {
-            return RichBoundsAt(item, box);
+            return RichBoundsAt(item, box, sizing);
         }
 
         var lines = Math.Max(1, LinesOf(item, box).Count);
@@ -192,6 +224,11 @@ public sealed partial class DocumentSession
         if (item is not TextLine line)
         {
             return edit.Bounds ?? item.Bounds;
+        }
+
+        if (Wraps(line))
+        {
+            return TextBoundsAt(line, edit.Bounds ?? line.Bounds);
         }
 
         var bounds = line.Bounds;
@@ -288,10 +325,13 @@ public sealed partial class DocumentSession
     /// <summary>Content added to a page, still there (not deleted).</summary>
     public IEnumerable<PageItem> AddedOn(int page) => _added.Where(a => a.PageIndex == page);
 
-    /// <summary>New text on a page, with its top-left corner at (x, y), wrapping at <paramref name="width"/>.</summary>
-    public AddedText AddText(int page, double x, double y, double width, string text, TextStyle style)
+    /// <summary>
+    /// New text on a page, with its top-left corner at (x, y), wrapping at <paramref name="width"/>
+    /// (or, sized <see cref="TextSizing.AutoWidth"/>, as wide as its words).
+    /// </summary>
+    public AddedText AddText(int page, double x, double y, double width, string text, TextStyle style, TextSizing sizing = TextSizing.AutoHeight)
     {
-        var item = new AddedText(page, new PdfRect(x, y - style.Size, x + width, y)) { Added = Guid.NewGuid() };
+        var item = new AddedText(page, new PdfRect(x, y - style.Size, x + width, y)) { Added = Guid.NewGuid(), Sizing = sizing };
         AddItem(item, new ItemEdit { Text = text, Family = style.Family, Size = style.Size, Bold = style.Bold, Italic = style.Italic, Color = style.Color }, "Add text");
         return item;
     }
@@ -362,7 +402,7 @@ public sealed partial class DocumentSession
         }
 
         var now = BoundsOf(item);
-        var resized = Math.Abs(bounds.Width - now.Width) > 0.01 || (!item.Wraps && Math.Abs(bounds.Height - now.Height) > 0.01);
+        var resized = Math.Abs(bounds.Width - now.Width) > 0.01 || ((!Wraps(item) || SizingOf(item) == TextSizing.Fixed) && Math.Abs(bounds.Height - now.Height) > 0.01);
         Edit(item, e => e with { Bounds = bounds }, resized ? "Resize" : "Move");
     }
 
@@ -527,9 +567,10 @@ public sealed partial class DocumentSession
         {
             var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
             var style = StyleOf(line);
-            if (edit.Runs != null || edit.Paragraphs != null)
+            if (edit.Runs != null || edit.Paragraphs != null || edit.Sizing != null)
             {
-                return result with { Replace = true, Texts = RichTexts(line) };
+                var (texts, lines) = RichTexts(line);
+                return result with { Replace = true, Texts = texts, Paths = lines };
             }
 
             return edit.Redraws
@@ -553,7 +594,8 @@ public sealed partial class DocumentSession
             var x = para.First.X + dx;
             if (Formatted(para))
             {
-                return result with { Replace = true, Texts = RichTexts(para, box) };
+                var (texts, lines) = RichTexts(para, box);
+                return result with { Replace = true, Texts = texts, Paths = lines };
             }
 
             return result with
@@ -565,7 +607,8 @@ public sealed partial class DocumentSession
 
         if (item is AddedText added)
         {
-            return result with { Replace = true, Texts = RichTexts(added) };
+            var (texts, lines) = RichTexts(added);
+            return result with { Replace = true, Texts = texts, Paths = lines };
         }
 
         var to = edit.Bounds ?? item.Bounds;

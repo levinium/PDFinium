@@ -164,6 +164,113 @@
   <Style Selector="StackPanel.iconText > TextBlock">
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
+  <!-- Properties panel cards: each group of settings on its own rounded card, a short title on top. -->
+  <Style Selector="Border.card">
+    <Setter Property="Background" Value="{DynamicResource CardBg}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource CardLine}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,10,12,12" />
+    <Setter Property="Margin" Value="0,10,0,0" />
+  </Style>
+  <Style Selector="TextBlock.cardTitle">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="0,0,0,6" />
+  </Style>
+  <!-- What is picked, over its hint. -->
+  <Style Selector="TextBlock.title">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="0,4,0,2" />
+  </Style>
+  <!-- Settings that belong together inside a card (line spacing with the space before and after). -->
+  <Style Selector="Border.inset">
+    <Setter Property="Background" Value="{DynamicResource SegBg}" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,0,8,8" />
+    <Setter Property="Margin" Value="0,4,0,0" />
+  </Style>
+  <Style Selector="Border.inset TextBlock.label">
+    <Setter Property="Margin" Value="0,6,0,3" />
+  </Style>
+  <!-- A label with a small icon before it. -->
+  <Style Selector="StackPanel.iconLabel">
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Spacing" Value="4" />
+  </Style>
+  <Style Selector="StackPanel.iconLabel > ic|FluentIcon">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="Foreground" Value="{DynamicResource Subtle}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="0,6,0,3" />
+  </Style>
+
+  <!-- Segmented buttons: a grey track with the picked choice raised on it, as macOS and Figma draw them. -->
+  <Style Selector="Border.seg">
+    <Setter Property="Background" Value="{DynamicResource SegBg}" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="2" />
+  </Style>
+  <Style Selector="ToggleButton.seg">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="Padding" Value="7,4" />
+    <Setter Property="MinWidth" Value="32" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.seg ic|FluentIcon">
+    <Setter Property="FontSize" Value="16" />
+  </Style>
+  <Style Selector="ToggleButton.seg TextBlock">
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+  <Style Selector="ToggleButton.seg:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource ToolHover}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+  </Style>
+  <Style Selector="ToggleButton.seg:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SegOn}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SegOnLine}" />
+  </Style>
+  <Style Selector="ToggleButton.seg:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.seg:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource SegOn}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource SegOnLine}" />
+    <Setter Property="Foreground" Value="{DynamicResource SystemAccentColor}" />
+  </Style>
+  <Style Selector="ToggleButton.seg:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <!-- Segmented choices with an icon over a label: less padding, so the label fits. -->
+  <Style Selector="ToggleButton.seg.tight">
+    <Setter Property="Padding" Value="2,4" />
+  </Style>
+  <Style Selector="ToggleButton.seg.tight TextBlock">
+    <Setter Property="FontSize" Value="11" />
+  </Style>
+  <!-- An icon over its label, for segmented choices too wide to sit side by side. -->
+  <Style Selector="StackPanel.iconAbove">
+    <Setter Property="Spacing" Value="2" />
+    <Setter Property="Margin" Value="0,2" />
+  </Style>
+  <Style Selector="StackPanel.iconAbove > ic|FluentIcon, StackPanel.iconAbove > TextBlock">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+  <!-- A hairline between groups of segmented buttons. -->
+  <Style Selector="Rectangle.segLine">
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Margin" Value="4,5" />
+    <Setter Property="Fill" Value="{DynamicResource SegOnLine}" />
+  </Style>
+
   <Style Selector="Button.swatch">
     <Setter Property="Width" Value="20" />
     <Setter Property="Height" Value="20" />

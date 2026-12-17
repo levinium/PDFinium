@@ -279,7 +279,13 @@ public sealed class RichTextBox : Control, ITypingBox, IEditsText
     }
 
     /// <summary>Bold (or italic) on, or off when every letter it would touch already has it.</summary>
-    public void Toggle(bool bold)
+    public void Toggle(bool bold) => Toggle(bold ? s => s.Bold : s => s.Italic, bold ? (s, on) => s with { Bold = on } : (s, on) => s with { Italic = on });
+
+    /// <summary>
+    /// A part of the look on (bold, underline, superscript...) for the picked words, or the word at
+    /// the caret, as Word does; off when every letter it would touch already has it.
+    /// </summary>
+    public void Toggle(Func<TextStyle, bool> has, Func<TextStyle, bool, TextStyle> set)
     {
         var (from, to) = Range;
         if (from == to)
@@ -287,10 +293,8 @@ public sealed class RichTextBox : Control, ITypingBox, IEditsText
             (from, to) = WordAt(from);
         }
 
-        var on = from == to
-            ? !(bold ? LookHere.Bold : LookHere.Italic)
-            : Enumerable.Range(from, to - from).Any(i => !(bold ? _looks[i].Bold : _looks[i].Italic));
-        Restyle(s => bold ? s with { Bold = on } : s with { Italic = on });
+        var on = from == to ? !has(LookHere) : Enumerable.Range(from, to - from).Any(i => !has(_looks[i]));
+        Restyle(s => set(s, on));
     }
 
     public void SelectAll()
@@ -547,6 +551,9 @@ public sealed class RichTextBox : Control, ITypingBox, IEditsText
         {
             case Key.B or Key.I when command && !shift:
                 Toggle(e.Key == Key.B);
+                break;
+            case Key.U when command && !shift:
+                Toggle(s => s.Underline, (s, on) => s with { Underline = on });
                 break;
             case Key.A when command:
                 SelectAll();
@@ -971,26 +978,52 @@ public sealed class RichTextBox : Control, ITypingBox, IEditsText
             context.DrawText(text, at);
         }
 
+        foreach (var (brush, bar) in _bars)
+        {
+            context.FillRectangle(brush, bar);
+        }
+
         if (IsFocused && from == to && _caretShown && CaretBrush is { } caret)
         {
             context.FillRectangle(caret, CaretRect);
         }
     }
 
-    /// <summary>The words to draw: each piece in its look; spaced ones letter by letter or word by word, where the layout puts them.</summary>
+    /// <summary>Underlines and strikethroughs, drawn over the words.</summary>
+    private List<(IBrush Brush, Rect Bar)> _bars = [];
+
+    /// <summary>
+    /// The words to draw: each piece in its look (superscript and subscript smaller, raised or
+    /// lowered); spaced ones letter by letter or word by word, where the layout puts them. Their
+    /// underlines and strikethroughs go in <see cref="_bars"/>, under spaces but not past a line's last word.
+    /// </summary>
     private List<(FormattedText, Point)> Pieces()
     {
         var drawn = new List<(FormattedText, Point)>();
+        _bars = [];
         var s = Scale;
         foreach (var line in Layout.Lines)
         {
-            foreach (var piece in line.Pieces)
+            for (var n = 0; n < line.Pieces.Count; n++)
             {
+                var piece = line.Pieces[n];
                 var look = piece.Style;
                 var typeface = new Typeface(PageCanvas.FontFamilyFor(look.Family), look.Italic ? FontStyle.Italic : FontStyle.Normal, look.Bold ? FontWeight.Bold : FontWeight.Normal);
                 var brush = BrushOf(look.Color);
-                FormattedText Text(string words) => new(words, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, look.Size * s), brush);
-                var baseline = Pad + line.Baseline * s;
+                FormattedText Text(string words) => new(words, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, look.DrawnSize * s), brush);
+                var baseline = Pad + (line.Baseline - look.Rise) * s;
+                var reach = n == line.Pieces.Count - 1 ? piece.Text.TrimEnd().Length : piece.Text.Length;
+                var (x0, x1) = (line.Carets[piece.Start - line.Start], line.Carets[piece.Start + reach - line.Start]);
+                foreach (var (rise, thickness) in look.Lines())
+                {
+                    var middle = baseline - rise * s;
+                    var tall = Math.Max(1, thickness * s);
+                    if (x1 > x0)
+                    {
+                        _bars.Add((brush, new Rect(Pad + x0 * s, middle - tall / 2, (x1 - x0) * s, tall)));
+                    }
+                }
+
                 var spaced = look.LetterSpacing != 0 || look.WordSpacing + piece.Spread != 0;
                 if (!spaced)
                 {

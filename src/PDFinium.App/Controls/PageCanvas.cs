@@ -824,8 +824,9 @@ public sealed partial class PageCanvas : Control
         item.IsText && !ToView(item.PageIndex, doc.Session.BoundsOf(item)).Deflate(1).Contains(p);
 
     /// <summary>
-    /// The grips an item has: added text only gets wider or narrower, lines move by their ends,
-    /// thin rules stretch along their length, everything else by its corners.
+    /// The grips an item has: text a move handle, its corners (a set width and height) and its
+    /// sides (a set width, the height following its words); lines move by their ends, thin rules
+    /// stretch along their length, everything else by its corners.
     /// </summary>
     private List<(Point P, int Code)> Grips(DocumentViewModel doc, PageItem item)
     {
@@ -838,15 +839,15 @@ public sealed partial class PageCanvas : Control
 
         var bounds = ReferenceEquals(item, _selectedItem) && _itemPreview is { } preview ? preview : doc.Session.BoundsOf(item);
         var r = ToView(page, bounds).Inflate(1.5);
-        if (item.Wraps)
-        {
-            var (left, right) = SideGrips(r);
-            return [(left, 4), (right, 5), (MoveGripAt(r), MoveGrip)];
-        }
-
         if (item.IsText)
         {
-            return [(MoveGripAt(r), MoveGrip)];
+            if (!DocumentSession.CanSize(item))
+            {
+                return [(MoveGripAt(r), MoveGrip)];
+            }
+
+            var (left, right) = SideGrips(r);
+            return [(TextMoveGripAt(r), MoveGrip), (r.TopLeft, 0), (r.TopRight, 1), (r.BottomRight, 2), (r.BottomLeft, 3), (left, 4), (right, 5)];
         }
 
         if (!item.CanResize)
@@ -878,8 +879,26 @@ public sealed partial class PageCanvas : Control
         return (new Point(text.Left - gap, y), new Point(text.Right + gap, y));
     }
 
-    /// <summary>The move handle of text: just off its top-left corner, clear of the words and the width grips.</summary>
+    /// <summary>The move handle of text being typed, a group or a selection: just off its top-left corner, clear of the words and the width grips.</summary>
     private static Point MoveGripAt(Rect text) => new(text.Left - 10, text.Top - 10);
+
+    /// <summary>The move handle of picked text: further out, clear of its top-left corner grip too.</summary>
+    private static Point TextMoveGripAt(Rect text) => new(text.Left - 18, text.Top - 18);
+
+    /// <summary>
+    /// How text is sized once a grip has been dragged, as design tools do it: a side sets its width
+    /// (the height follows its words), a corner its width and height.
+    /// </summary>
+    private static TextSizing SizingAfter(DocumentViewModel doc, PageItem item, int grip) => grip switch
+    {
+        0 or 1 or 2 or 3 => TextSizing.Fixed,
+        4 or 5 when doc.Session.SizingOf(item) == TextSizing.AutoWidth => TextSizing.AutoHeight,
+        _ => doc.Session.SizingOf(item),
+    };
+
+    /// <summary>Whether text being typed or picked wraps to a set width: new text by how it was started, the rest as the page has it.</summary>
+    private bool WrapsNow(DocumentViewModel doc, PageItem item) =>
+        _editingDraft && ReferenceEquals(item, _editingLine) && item is AddedText draft ? draft.Sizing != TextSizing.AutoWidth : doc.Session.Wraps(item);
 
     private const double MoveGripSize = 14;
 
@@ -950,6 +969,7 @@ public sealed partial class PageCanvas : Control
     {
         AddedText or AddedShape => true,
         TextParagraph p => doc.Session.Rewraps(p) || preview is { } b && Math.Abs(b.Width - doc.Session.BoundsOf(p).Width) > 0.5,
+        TextLine l => doc.Session.Wraps(l) || preview != null && _itemHandle >= 0 && ReferenceEquals(l, _selectedItem),
         _ => false,
     };
 
@@ -1068,17 +1088,25 @@ public sealed partial class PageCanvas : Control
         var s = Scale;
         var page = item.PageIndex;
         var session = doc.Session;
-        if (item.Wraps)
+        if (item.IsText)
         {
             // Piece by piece as the page will have them: their looks, alignment and spacing.
-            foreach (var piece in session.PlacedPieces(item, box))
+            var sizing = ReferenceEquals(item, _selectedItem) && _itemHandle >= 0 && _itemPreview != null ? SizingAfter(doc, item, _itemHandle) : (TextSizing?)null;
+            foreach (var piece in session.PlacedPieces(item, box, sizing))
             {
                 var look = piece.Style;
                 var typeface = new Typeface(FontFamilyFor(look.Family), look.Italic ? FontStyle.Italic : FontStyle.Normal, look.Bold ? FontWeight.Bold : FontWeight.Normal);
-                var text = new FormattedText(piece.Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, look.Size * s), RichTextBox.BrushOf(look.Color));
+                var text = new FormattedText(piece.Text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, Math.Max(1, look.DrawnSize * s), RichTextBox.BrushOf(look.Color));
                 var spacing = look.WordSpacing + piece.Spread;
 
-                var at = ViewPoint(page, piece.X, piece.Y);
+                var at = ViewPoint(page, piece.X, piece.Y + look.Rise);
+                var reach = session.MeasureIn(item, piece.Text.TrimEnd(), look) + look.LetterSpacing * piece.Text.TrimEnd().Length + spacing * piece.Text.TrimEnd().Count(c => c == ' ');
+                foreach (var (rise, thickness) in look.Lines())
+                {
+                    var tall = Math.Max(1, thickness * s);
+                    context.FillRectangle(RichTextBox.BrushOf(look.Color), new Rect(at.X, at.Y - rise * s - tall / 2, reach * s, tall));
+                }
+
                 if (look.LetterSpacing == 0 && spacing == 0)
                 {
                     context.DrawText(text, new Point(at.X, at.Y - text.Baseline));
@@ -1176,13 +1204,13 @@ public sealed partial class PageCanvas : Control
             return new PdfRect(r.Left + dx, r.Bottom + dy, r.Right + dx, r.Top + dy);
         }
 
-        // Never smaller than 4 points, but never thicker than it was: a thin rule stays thin.
-        var (minW, minH) = (Math.Min(4, r.Width), Math.Min(4, r.Height));
+        // Never smaller than 4 points, but never thicker than it was: a thin rule stays thin. Text never narrower than 24.
+        var (minW, minH) = (_selectedItem?.IsText == true ? 24 : Math.Min(4, r.Width), Math.Min(4, r.Height));
         if (_itemHandle is 4 or 5)
         {
             return _itemHandle == 4
-                ? r with { Left = Math.Min(r.Left + dx, r.Right - Math.Max(minW, _selectedItem?.Wraps == true ? 24 : 0)) }
-                : r with { Right = Math.Max(r.Right + dx, r.Left + Math.Max(minW, _selectedItem?.Wraps == true ? 24 : 0)) };
+                ? r with { Left = Math.Min(r.Left + dx, r.Right - Math.Max(minW, _selectedItem?.IsText == true ? 24 : 0)) }
+                : r with { Right = Math.Max(r.Right + dx, r.Left + Math.Max(minW, _selectedItem?.IsText == true ? 24 : 0)) };
         }
 
         if (_itemHandle is 8 or 9)
@@ -1260,6 +1288,15 @@ public sealed partial class PageCanvas : Control
             }
 
             _held.Add((item, _itemStart, doc.Session.BoundsOf(item), doc.Session.ContentVersion));
+        }
+        else if (_itemPreview is { } sized && item.IsText && _itemHandle >= 0)
+        {
+            // A grip of text: a new width (and height, from a corner); the words rewrap in it.
+            var sizing = SizingAfter(doc, item, _itemHandle);
+            _itemPreview = null;
+            doc.Session.ResizeText(item, sized, sizing);
+            _held.Add((item, _itemStart, doc.Session.BoundsOf(item), doc.Session.ContentVersion));
+            doc.ItemSettings?.Refresh();
         }
         else if (_itemPreview is { } bounds)
         {
@@ -1339,9 +1376,11 @@ public sealed partial class PageCanvas : Control
             return null;
         }
 
-        if (_lineEditor != null && _editingLine is { Wraps: true } added)
+        if (_lineEditor != null && _editingLine is { } added && (added is not TextLine || WrapsNow(doc, added)))
         {
-            return (added.PageIndex, TypingBox(doc, added));
+            // Text as wide as its words: its box is as wide as the editor's lines.
+            var box = TypingBox(doc, added);
+            return (added.PageIndex, WrapsNow(doc, added) ? box : box with { Right = box.Left + _lineEditor.Layout.Width });
         }
 
         if (_lineEditor != null && _editingLine is TextLine { Angle: 0 } line && Pages[line.PageIndex].Geometry.Rotate == 0)
@@ -1373,9 +1412,9 @@ public sealed partial class PageCanvas : Control
         }
 
         var r = editor.Bounds;
-        if (_lineEditor != null && !_editingLine!.Wraps)
+        if (_lineEditor != null && !DocumentSession.CanSize(_editingLine!))
         {
-            // A line of the file's text keeps its width: it only moves.
+            // A turned line keeps its width: it only moves.
             return [(MoveGripAt(r), 0)];
         }
 
@@ -1411,6 +1450,37 @@ public sealed partial class PageCanvas : Control
                 DrawGrip(context, grip, HoverLinePen);
             }
         }
+    }
+
+    /// <summary>
+    /// Text being typed that grows as wide as its words gets a set width, as wide as it is now:
+    /// new text by being started again with one, the rest as one undo step.
+    /// </summary>
+    private void GiveTypingWidth(DocumentViewModel doc)
+    {
+        if (_lineEditor is not { } editor || _editingLine is not { } item || TypingArea() is not { } area)
+        {
+            return;
+        }
+
+        var box = area.Box with { Right = area.Box.Right + 0.5 };
+        if (_editingDraft && item is AddedText draft)
+        {
+            _editingLine = draft with { Bounds = box, Sizing = TextSizing.AutoHeight };
+        }
+        else
+        {
+            if (_typingBounds is { } moved)
+            {
+                doc.Session.MoveItem(item, moved);
+            }
+
+            doc.Session.ResizeText(item, item is TextLine ? doc.Session.BoundsOf(item) with { Right = doc.Session.BoundsOf(item).Right + 0.5 } : box, TextSizing.AutoHeight, "Fixed width");
+        }
+
+        _typingBounds = null;
+        editor.Relayout();
+        InvalidateArrange();
     }
 
     /// <summary>
@@ -1463,7 +1533,7 @@ public sealed partial class PageCanvas : Control
         CloseEditor(commit: true);
         var s = Scale;
         var style = draft ? doc.PageTextStyle : doc.Session.StyleOf(item);
-        var multi = item.Wraps;
+        var multi = item is not TextLine || doc.Session.Wraps(item);
         var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
         var box = new RichTextBox(draft ? [new StyledRun("", style)] : doc.Session.RunsOf(item), s, draft ? [doc.PageParagraph] : doc.Session.ParagraphsOf(item))
         {
@@ -1471,7 +1541,10 @@ public sealed partial class PageCanvas : Control
             SelectionBrush = OnPageSelection,
             BorderBrush = HoverLinePen.Brush,
             // Laid out as the page will have it, so what is typed looks as it will.
-            LayOut = (runs, paragraphs) => doc.Session.LayOutTyped(item, runs, paragraphs, multi ? TypingBox(doc, item).Width : null),
+            // Text as wide as its words lays out unwrapped; a side grip dragged while typing gives it a width.
+            LayOut = (runs, paragraphs) => _editingLine is { } typed && (ReferenceEquals(typed, item) || _editingDraft)
+                ? doc.Session.LayOutTyped(typed, runs, paragraphs, WrapsNow(doc, typed) ? TypingBox(doc, typed).Width : null)
+                : doc.Session.LayOutTyped(item, runs, paragraphs, doc.Session.Wraps(item) ? TypingBox(doc, item).Width : null),
         };
 
         box.TextChanged += (_, _) => InvalidateArrange();
@@ -1574,6 +1647,9 @@ public sealed partial class PageCanvas : Control
             Color = style.Color != was.Color ? style.Color : s.Color,
             LetterSpacing = style.LetterSpacing != was.LetterSpacing ? style.LetterSpacing : s.LetterSpacing,
             WordSpacing = style.WordSpacing != was.WordSpacing ? style.WordSpacing : s.WordSpacing,
+            Underline = style.Underline != was.Underline ? style.Underline : s.Underline,
+            Strike = style.Strike != was.Strike ? style.Strike : s.Strike,
+            Script = style.Script != was.Script ? style.Script : s.Script,
         }, all: box.Range.From == box.Range.To);
         var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
         box.CaretBrush = CaretBrushFor(color);
@@ -1612,6 +1688,12 @@ public sealed partial class PageCanvas : Control
             box.SetParagraphs(change);
             refocus();
         }
+
+        public void Relayout()
+        {
+            box.Relayout();
+            refocus();
+        }
     }
 
     /// <summary>The place in an editor's words under a point of this canvas.</summary>
@@ -1634,13 +1716,14 @@ public sealed partial class PageCanvas : Control
         editor.Measure(Size.Infinity);
         var size = editor.DesiredSize;
         var pad = RichTextBox.Pad;
-        if (item.Wraps)
+        if (item is not TextLine || WrapsNow(doc, item))
         {
             var box = TypingBox(doc, item);
             var (x, top) = _editingDraft ? (box.Left, box.Top) : doc.Session.TypingOrigin(item, box, layout);
             var corner = ViewPoint(page, x, top);
             var left = ViewPoint(page, box.Left, box.Top).X;
-            editor.Arrange(new Rect(corner.X - pad, corner.Y - pad, Math.Max(size.Width, (box.Width * s) + (2 * pad) - (corner.X - left)), size.Height));
+            var wide = WrapsNow(doc, item) ? Math.Max(size.Width, (box.Width * s) + (2 * pad) - (corner.X - left)) : size.Width;
+            editor.Arrange(new Rect(corner.X - pad, corner.Y - pad, wide, size.Height));
             return;
         }
 
@@ -1690,10 +1773,10 @@ public sealed partial class PageCanvas : Control
             if (text.Trim().Length > 0)
             {
                 var b = typedBox ?? item.Bounds;
-                doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, runs, paragraphs);
+                doc.AddPageText(item.PageIndex, b.Left, b.Top, b.Width, runs, paragraphs, (item as AddedText)?.Sizing ?? TextSizing.AutoHeight);
             }
         }
-        else if (commit && item.Wraps && text.Trim().Length == 0)
+        else if (commit && (item is not TextLine || doc.Session.Wraps(item)) && text.Trim().Length == 0)
         {
             doc.Session.DeleteItem(item);
             _selectedItem = null;
@@ -2767,6 +2850,11 @@ public sealed partial class PageCanvas : Control
     /// <summary>The move grip of the text being typed in, in this control's coordinates.</summary>
     internal Point? TypingMoveGripForCheck() => TypingGrips().Where(g => g.Side == 0).Select(g => (Point?)g.P).FirstOrDefault();
 
+    internal Point? TypingSideGripForCheck() => TypingGrips().Where(g => g.Side == 1).Select(g => (Point?)g.P).FirstOrDefault();
+
+    /// <summary>The picked item's grips: 0 to 3 its corners from the top left, 4 and 5 its sides, 10 the move handle.</summary>
+    internal List<(Point P, int Code)> ItemGripsForCheck() => Document is { } doc && _selectedItem is { } item ? Grips(doc, item) : [];
+
     internal Point? SelectionGripForCheck() => Document is { } doc && SelectionFrame(doc) is { } frame ? MoveGripAt(frame) : null;
 
     private bool OnSelectionGrip(DocumentViewModel doc, Point p) => SelectionFrame(doc) is { } frame && OnGrip(p, MoveGripAt(frame), MoveGrip);
@@ -3185,6 +3273,12 @@ public sealed partial class PageCanvas : Control
             return;
         }
 
+        if (TypingGripAt(p) is { } widthSide && widthSide != 0 && _lineEditor != null && _editingLine is { } unwrapped && !WrapsNow(doc, unwrapped))
+        {
+            // Text as wide as its words, given a width by a side grip: from now on it wraps in it.
+            GiveTypingWidth(doc);
+        }
+
         if (TypingGripAt(p) is { } side && TypingArea() is { } typing)
         {
             // A side of the text being typed: drag it to change the width, then keep typing.
@@ -3198,7 +3292,7 @@ public sealed partial class PageCanvas : Control
             return;
         }
 
-        if (_lineEditor != null && _editingLine is { Wraps: true })
+        if (_lineEditor != null && _editingLine is { } finishing && (finishing is not TextLine || doc.Session.Wraps(finishing)))
         {
             // A click away from added text being typed finishes it, and nothing else: the
             // click mustn't also pick or start something with the tool the text switched to.
@@ -3715,9 +3809,13 @@ public sealed partial class PageCanvas : Control
                 break;
             case Drag.Item:
                 _itemPreview = DraggedBounds(p, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-                if (_selectedItem is { Wraps: true } typed)
+                if (_selectedItem is { IsText: true } typed && _itemHandle >= 0)
                 {
-                    _itemPreview = doc.Session.TextBoundsAt(typed, _itemPreview.Value);
+                    _itemPreview = doc.Session.TextBoundsAt(typed, _itemPreview.Value, SizingAfter(doc, typed, _itemHandle));
+                }
+                else if (_selectedItem is { IsText: true } moved && doc.Session.Wraps(moved))
+                {
+                    _itemPreview = doc.Session.TextBoundsAt(moved, _itemPreview.Value);
                 }
 
                 break;
@@ -4189,7 +4287,7 @@ public sealed partial class PageCanvas : Control
                 var right = ToUser(_dragPage, page).Right - 36;
                 var width = Math.Max(72, Math.Min(300, right - x));
                 var size = doc.PageTextStyle.Size;
-                text = new AddedText(_dragPage, new PdfRect(x, y + size * 0.6 - size, x + width, y + size * 0.6));
+                text = new AddedText(_dragPage, new PdfRect(x, y + size * 0.6 - size, x + width, y + size * 0.6)) { Sizing = TextSizing.AutoWidth };
             }
 
             OpenTextEditor(doc, text, draft: true);

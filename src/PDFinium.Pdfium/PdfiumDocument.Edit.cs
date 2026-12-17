@@ -51,6 +51,9 @@ public sealed record ShapeRun(int Index, bool IsPicture, PdfRect Bounds, uint? F
 {
     /// <summary>How many dashes and gaps its line has: 0 for a solid line.</summary>
     public int Dashes { get; init; }
+
+    /// <summary>The piece of text PDFinium drew it with (an underline, a strikethrough), if any (see <see cref="TextRun.Group"/>).</summary>
+    public string? Group { get; init; }
 }
 
 /// <summary>What a page draws at its top level, by kind.</summary>
@@ -161,6 +164,9 @@ public sealed record NewPath(IReadOnlyList<PathSegment> Segments, uint? Fill, ui
 
     /// <summary>Darkens what is under it instead of covering it, as a highlighter does.</summary>
     public bool Multiply { get; init; }
+
+    /// <summary>Drawn with a piece of text (an underline, a strikethrough): marked as part of it (see <see cref="NewText.Group"/>).</summary>
+    public string? Group { get; init; }
 }
 
 /// <summary>
@@ -324,7 +330,7 @@ public sealed partial class PdfiumDocument
         }
 
         Native.FPDFPageObj_GetStrokeWidth(obj, out var width);
-        return new ShapeRun(index, false, new PdfRect(l, b, r, t), fill, line, width) { Dashes = Math.Max(0, Native.FPDFPageObj_GetDashCount(obj)) };
+        return new ShapeRun(index, false, new PdfRect(l, b, r, t), fill, line, width) { Dashes = Math.Max(0, Native.FPDFPageObj_GetDashCount(obj)), Group = GroupOf(obj).Group };
     }
 
     private static uint Rgb(uint r, uint g, uint b) => (Math.Min(r, 255u) << 16) | (Math.Min(g, 255u) << 8) | Math.Min(b, 255u);
@@ -623,6 +629,7 @@ public sealed partial class PdfiumDocument
                         if (NewPathObject(path) is var drawn && drawn != 0)
                         {
                             MarkArtifact(doc, drawn, edit.Artifact);
+                            MarkGroup(doc, drawn, path.Group, null);
                             place.Add((drawn, key));
                         }
                     }

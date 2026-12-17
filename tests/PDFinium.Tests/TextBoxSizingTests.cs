@@ -1,0 +1,225 @@
+using PDFinium.Core;
+using PDFinium.Core.Forms;
+using PDFinium.Core.Text;
+using PDFinium.Pdfium;
+
+namespace PDFinium.Tests;
+
+/// <summary>
+/// How a text box is sized (as wide as its words, a set width, or a set width and height), and
+/// the looks Word's Home tab adds: underline, strikethrough, superscript and subscript.
+/// </summary>
+public class TextBoxSizingTests
+{
+    private static readonly TextStyle Plain = new(FieldFont.Helvetica, 12, false, false, 0);
+
+    private static string TempPdf()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "pdfinium-size-" + Guid.NewGuid().ToString("N") + ".pdf");
+        File.WriteAllBytes(path, SamplePdf.Create([0], content: _ => "BT /F1 12 Tf 72 650 Td (Please write clearly.) Tj ET"));
+        return path;
+    }
+
+    [Fact]
+    public async Task Auto_width_text_grows_with_its_words_and_an_indent_moves_them_inside_the_box()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = doc.AddText(0, 72, 500, 40, "Words that never wrap however long they get", Plain, TextSizing.AutoWidth);
+                var box = doc.BoundsOf(added);
+                Assert.Single(doc.LayOut(added));
+                Assert.Equal(FontMetrics.Measure(FieldFont.Helvetica, false, false, doc.TextOf(added), 12), box.Width, 0.5);
+
+                doc.SetParagraphs(added, 0, 0, p => p with { LeftIndent = 24 }, "Indent");
+                var indented = doc.BoundsOf(added);
+                Assert.Equal(box.Left, indented.Left, 0.01);
+                Assert.Equal(box.Width + 24, indented.Width, 0.5);
+                Assert.Equal(72 + 24, doc.PlacedPieces(added)[0].X, 0.01);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = Assert.Single((await doc.PageItemsAsync(0)).OfType<AddedText>());
+                Assert.Equal(TextSizing.AutoWidth, doc.SizingOf(added));
+                Assert.Equal(72, doc.BoundsOf(added).Left, 0.5);
+                Assert.Single(doc.LayOut(added));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task A_line_of_the_files_text_given_a_width_wraps_in_it_and_keeps_its_first_baseline()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var line = Assert.Single(await doc.TextLinesAsync(0));
+                var (x, baseline) = doc.OriginOf(line);
+                var was = doc.BoundsOf(line);
+
+                // An indent on a line of the file's text moves the words, not the line's box.
+                doc.SetParagraphs(line, 0, 0, p => p with { LeftIndent = 12 }, "Indent");
+                Assert.Equal(was.Left, doc.BoundsOf(line).Left, 0.01);
+                Assert.Equal(x + 12, doc.PlacedPieces(line)[0].X, 0.01);
+                doc.SetParagraphs(line, 0, 0, p => p with { LeftIndent = 0 }, "Indent");
+
+                // Its right side dragged in: a set width the words wrap to, the left edge and first baseline kept.
+                var now = doc.BoundsOf(line);
+                doc.ResizeText(line, now with { Right = now.Left + 60 }, TextSizing.AutoHeight);
+                Assert.True(doc.Wraps(line));
+                Assert.True(doc.LayOut(line).Count > 1);
+                var (x2, baseline2) = doc.OriginOf(line);
+                Assert.Equal(x, x2, 0.01);
+                Assert.Equal(baseline, baseline2, 0.01);
+                Assert.Equal(60, doc.BoundsOf(line).Width, 1);
+
+                // Centred in its width: the alignment now means something.
+                doc.SetParagraphs(line, 0, 0, p => p with { Align = ParagraphAlign.Center }, "Centre");
+                var lines = doc.LayOut(line);
+                Assert.All(lines, l => Assert.Equal(doc.BoundsOf(line).Width - l.Width, 2 * l.Left, 0.5));
+
+                // Back to as wide as its words: one line again, its first baseline where it was.
+                doc.SetSizing(line, TextSizing.AutoWidth);
+                Assert.False(doc.Wraps(line));
+                Assert.Single(doc.LayOut(line));
+                Assert.Equal(baseline, doc.OriginOf(line).Baseline, 0.01);
+                Assert.Equal(x, doc.OriginOf(line).X, 0.01);
+
+                doc.SetSizing(line, TextSizing.AutoHeight);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var text = Assert.Single((await doc.PageItemsAsync(0)).OfType<AddedText>());
+                Assert.Equal(TextSizing.AutoHeight, doc.SizingOf(text));
+                Assert.Equal("Please write clearly.", doc.TextOf(text));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task A_fixed_box_keeps_its_height_and_grows_only_when_its_words_need_more_room()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = doc.AddText(0, 72, 500, 200, "Short", Plain);
+                var box = doc.BoundsOf(added);
+                doc.ResizeText(added, box with { Bottom = box.Top - 120 }, TextSizing.Fixed);
+                Assert.Equal(120, doc.BoundsOf(added).Height, 0.01);
+
+                doc.EditText(added, string.Join(" ", Enumerable.Repeat("many words that fill the box", 20)));
+                Assert.True(doc.BoundsOf(added).Height > 120);
+                doc.EditText(added, "Short");
+                Assert.Equal(120, doc.BoundsOf(added).Height, 0.01);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = Assert.Single((await doc.PageItemsAsync(0)).OfType<AddedText>());
+                Assert.Equal(TextSizing.Fixed, doc.SizingOf(added));
+                Assert.Equal(120, doc.BoundsOf(added).Height, 0.5);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Underlined_and_struck_words_are_written_with_their_lines_and_read_back_as_one_text()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = doc.AddText(0, 72, 500, 300, "Underlined and struck", Plain);
+                doc.StyleRange(added, 0, 10, s => s with { Underline = true }, "Underline");
+                doc.StyleRange(added, 15, 21, s => s with { Strike = true }, "Strikethrough");
+                await doc.SaveAsync();
+            }
+
+            await using (var pdfium = await PdfiumDocument.OpenAsync(File.ReadAllBytes(path)))
+            {
+                var objects = await pdfium.ReadPageObjectsAsync(0, TestContext.Current.CancellationToken);
+                var group = objects.Text.First(r => r.Text.Contains("Underlined")).Group;
+                Assert.NotNull(group);
+                Assert.Equal(2, objects.Shapes.Count(s => s.Group == group));
+                var under = objects.Shapes.Where(s => s.Group == group).MinBy(s => s.Bounds.Bottom)!;
+                Assert.True(under.Bounds.Top < 500 - 12 * 0.75 + 0.1); // Below the first baseline.
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var items = await doc.PageItemsAsync(0);
+                var added = Assert.Single(items.OfType<AddedText>());
+                Assert.DoesNotContain(items, i => i is PageGraphic);
+                var runs = doc.RunsOf(added);
+                Assert.True(runs.First(r => r.Text.StartsWith("Underlined")).Style.Underline);
+                Assert.True(runs.First(r => r.Text.Contains("struck")).Style.Strike);
+
+                // Edited again, the old lines go with the old words.
+                doc.StyleRange(added, 0, 21, s => s with { Underline = false, Strike = false }, "Plain");
+                await doc.SaveAsync();
+            }
+
+            await using (var pdfium = await PdfiumDocument.OpenAsync(File.ReadAllBytes(path)))
+            {
+                var objects = await pdfium.ReadPageObjectsAsync(0, TestContext.Current.CancellationToken);
+                Assert.Empty(objects.Shapes);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task Superscript_is_written_smaller_and_raised()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = doc.AddText(0, 72, 500, 300, "E = mc2", Plain);
+                doc.StyleRange(added, 6, 7, s => s with { Script = TextScript.Super }, "Superscript");
+                var pieces = doc.PlacedPieces(added);
+                Assert.Equal(TextScript.Super, pieces[^1].Style.Script);
+                await doc.SaveAsync();
+            }
+
+            await using var pdfium = await PdfiumDocument.OpenAsync(File.ReadAllBytes(path));
+            var runs = (await pdfium.ReadPageObjectsAsync(0, TestContext.Current.CancellationToken)).Text.Where(r => r.Group != null).ToList();
+            var body = runs.Single(r => r.Text.Contains("mc"));
+            var raised = runs.Single(r => r.Text == "2");
+            Assert.Equal(12 * 0.65, raised.Size, 0.1);
+            Assert.Equal(body.Y + 12 * 0.35, raised.Y, 0.1);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}
