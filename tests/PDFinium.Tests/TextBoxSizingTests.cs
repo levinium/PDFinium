@@ -146,6 +146,62 @@ public class TextBoxSizingTests
     }
 
     [Fact]
+    public async Task Words_sit_at_the_middle_or_bottom_of_a_set_height_and_overflow_grows_the_box_away_from_that_edge()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = doc.AddText(0, 72, 500, 200, "Short", Plain);
+                var fit = doc.BoundsOf(added);
+                var topBaseline = doc.OriginOf(added).Baseline;
+                doc.ResizeText(added, fit with { Bottom = fit.Top - 100 }, TextSizing.Fixed);
+                var set = doc.BoundsOf(added);
+                var spare = 100 - fit.Height;
+
+                doc.SetVAlign(added, TextVAlign.Middle);
+                Assert.Equal(topBaseline - spare / 2, doc.OriginOf(added).Baseline, 0.05);
+                Assert.Equal(set, doc.BoundsOf(added));
+                doc.SetVAlign(added, TextVAlign.Bottom);
+                Assert.Equal(topBaseline - spare, doc.OriginOf(added).Baseline, 0.05);
+                Assert.Equal(topBaseline - spare, doc.PlacedPieces(added)[0].Y, 0.05);
+
+                // Words that need more room grow the box up from its bottom, which stays put.
+                doc.EditText(added, string.Join(" ", Enumerable.Repeat("many words that fill the box", 20)));
+                var grown = doc.BoundsOf(added);
+                Assert.True(grown.Height > 100);
+                Assert.Equal(set.Bottom, grown.Bottom, 0.01);
+                doc.SetVAlign(added, TextVAlign.Middle);
+                Assert.Equal((set.Top + set.Bottom) / 2, (doc.BoundsOf(added).Top + doc.BoundsOf(added).Bottom) / 2, 0.01);
+                doc.EditText(added, "Short");
+
+                // Moved, it keeps the height it was given.
+                doc.MoveItem(added, set with { Left = set.Left + 10, Right = set.Right + 10 });
+                Assert.Equal(100, doc.BoundsOf(added).Height, 0.01);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = Assert.Single((await doc.PageItemsAsync(0)).OfType<AddedText>());
+                Assert.Equal(TextVAlign.Middle, doc.VAlignOf(added));
+                Assert.Equal(100, doc.BoundsOf(added).Height, 0.5);
+                var middleBaseline = doc.OriginOf(added).Baseline;
+
+                // As tall as its words again: they stay where they are.
+                doc.SetSizing(added, TextSizing.AutoHeight);
+                Assert.Equal(middleBaseline, doc.OriginOf(added).Baseline, 0.05);
+                Assert.True(doc.BoundsOf(added).Height < 30);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Underlined_and_struck_words_are_written_with_their_lines_and_read_back_as_one_text()
     {
         var path = TempPdf();

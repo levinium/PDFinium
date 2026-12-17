@@ -735,6 +735,11 @@ public sealed partial class PageCanvas : Control
             context.DrawRectangle(FieldFill, FieldPen, p);
         }
 
+        if (TypingFrame() is { } typingFrame)
+        {
+            context.DrawRectangle(HoverLinePen, typingFrame);
+        }
+
         DrawTypingGrips(context);
     }
 
@@ -847,7 +852,8 @@ public sealed partial class PageCanvas : Control
             }
 
             var (left, right) = SideGrips(r);
-            return [(TextMoveGripAt(r), MoveGrip), (r.TopLeft, 0), (r.TopRight, 1), (r.BottomRight, 2), (r.BottomLeft, 3), (left, 4), (right, 5)];
+            var middle = (r.Left + r.Right) / 2;
+            return [(TextMoveGripAt(r), MoveGrip), (r.TopLeft, 0), (r.TopRight, 1), (r.BottomRight, 2), (r.BottomLeft, 3), (left, 4), (right, 5), (new Point(middle, r.Top), 8), (new Point(middle, r.Bottom), 9)];
         }
 
         if (!item.CanResize)
@@ -887,11 +893,11 @@ public sealed partial class PageCanvas : Control
 
     /// <summary>
     /// How text is sized once a grip has been dragged, as design tools do it: a side sets its width
-    /// (the height follows its words), a corner its width and height.
+    /// (the height follows its words), the top, bottom or a corner its height too.
     /// </summary>
     private static TextSizing SizingAfter(DocumentViewModel doc, PageItem item, int grip) => grip switch
     {
-        0 or 1 or 2 or 3 => TextSizing.Fixed,
+        0 or 1 or 2 or 3 or 8 or 9 => TextSizing.Fixed,
         4 or 5 when doc.Session.SizingOf(item) == TextSizing.AutoWidth => TextSizing.AutoHeight,
         _ => doc.Session.SizingOf(item),
     };
@@ -1213,6 +1219,12 @@ public sealed partial class PageCanvas : Control
                 : r with { Right = Math.Max(r.Right + dx, r.Left + Math.Max(minW, _selectedItem?.IsText == true ? 24 : 0)) };
         }
 
+        if (_itemHandle is 8 or 9 && _selectedItem is { IsText: true } sized && Document?.Session.SizingOf(sized) == TextSizing.AutoWidth)
+        {
+            // Text as wide as its words given a height: a hair wider, so its words don't wrap.
+            r = r with { Right = r.Right + 0.5 };
+        }
+
         if (_itemHandle is 8 or 9)
         {
             return _itemHandle == 8 ? r with { Top = Math.Max(r.Top + dy, r.Bottom + minH) } : r with { Bottom = Math.Min(r.Bottom + dy, r.Top - minH) };
@@ -1411,7 +1423,7 @@ public sealed partial class PageCanvas : Control
             spare = Document!.PageTextStyle.Size;
         }
 
-        var r = editor.Bounds;
+        var r = TypingFrame() is { } frame ? frame.Inflate(RichTextBox.Pad) : editor.Bounds;
         if (_lineEditor != null && !DocumentSession.CanSize(_editingLine!))
         {
             // A turned line keeps its width: it only moves.
@@ -1422,6 +1434,21 @@ public sealed partial class PageCanvas : Control
         var text = _lineEditor != null ? r : new Rect(r.Left, r.Top, r.Width, Math.Max(lineHeight, r.Height - lineHeight));
         var (left, right) = SideGrips(text);
         return [(left, -1), (right, 1), (MoveGripAt(text), 0)];
+    }
+
+    /// <summary>
+    /// Text with a set height being typed in: its whole box on screen, room to spare included (the
+    /// editor itself covers only the words). Null for text as tall as its words.
+    /// </summary>
+    private Rect? TypingFrame()
+    {
+        if (Document is not { } doc || _lineEditor is not { } editor || _editingLine is not { } item || _editingDraft
+            || doc.Session.SizingOf(item) != TextSizing.Fixed || TypingArea() is not { } area)
+        {
+            return null;
+        }
+
+        return ToView(area.Page, DocumentSession.SetHeightBox(area.Box, editor.Layout.Height, doc.Session.VAlignOf(item)).Box);
     }
 
     private int? TypingGripAt(Point p)

@@ -15,6 +15,9 @@ public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<Par
     /// <summary>How its box was sized; text written before sizing was kept wrapped in a set width.</summary>
     public TextSizing Sizing { get; init; } = TextSizing.AutoHeight;
 
+    /// <summary>Where its words sat in a box with a set height.</summary>
+    public TextVAlign VAlign { get; init; }
+
     public string Text => string.Concat(Runs.Select(r => r.Text));
 
     public string Write()
@@ -28,6 +31,11 @@ public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<Par
             ["paras"] = new JsonArray([.. Paragraphs.Select(ParaNode)]),
             ["sz"] = (int)Sizing,
         };
+        if (VAlign != TextVAlign.Top)
+        {
+            root["va"] = (int)VAlign;
+        }
+
         return root.ToJsonString();
     }
 
@@ -76,6 +84,7 @@ public sealed record TextSource(IReadOnlyList<StyledRun> Runs, IReadOnlyList<Par
             return new TextSource(parsedRuns, paras, rect, root["lf"]?.GetValue<double>() ?? 1.15)
             {
                 Sizing = (TextSizing)Math.Clamp(root["sz"]?.GetValue<int>() ?? 1, 0, 2),
+                VAlign = (TextVAlign)Math.Clamp(root["va"]?.GetValue<int>() ?? 0, 0, 2),
             };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)

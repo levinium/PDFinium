@@ -127,25 +127,31 @@ public sealed partial class PageItemSettings : ObservableObject
         set => Size(value ? TextSizing.AutoWidth : TextSizing.AutoHeight);
     }
 
-    /// <summary>The box is as tall as its words; off, it keeps a height of its own (taller only if the words need it).</summary>
-    public bool FitHeight
-    {
-        get => _session.SizingOf(Item) != TextSizing.Fixed;
-        set
-        {
-            if (CanSetHeight)
-            {
-                Size(value ? TextSizing.AutoHeight : TextSizing.Fixed);
-            }
-            else
-            {
-                Refresh();
-            }
-        }
-    }
+    /// <summary>The box has a height of its own (taller only if the words need it), not just as tall as its words.</summary>
+    public bool HasSetHeight => CanSize && _session.SizingOf(Item) == TextSizing.Fixed;
 
-    /// <summary>A height of its own needs a width of its own: words as wide as they are have nothing to fill.</summary>
-    public bool CanSetHeight => CanSize && !FitWidth;
+    /// <summary>Makes the box as tall as its words again, the words staying where they are.</summary>
+    [RelayCommand(CanExecute = nameof(HasSetHeight))]
+    private void FitHeight() => Size(TextSizing.AutoHeight);
+
+    public bool IsVAlignTop => _session.VAlignOf(Item) == TextVAlign.Top;
+
+    public bool IsVAlignMiddle => _session.VAlignOf(Item) == TextVAlign.Middle;
+
+    public bool IsVAlignBottom => _session.VAlignOf(Item) == TextVAlign.Bottom;
+
+    /// <summary>Puts the words at the top, middle or bottom of a box with a set height.</summary>
+    [RelayCommand]
+    private void SetVAlign(string align)
+    {
+        if (HasSetHeight)
+        {
+            _session.SetVAlign(Item, Enum.Parse<TextVAlign>(align));
+            Typing?.Relayout();
+        }
+
+        Refresh(); // Clicking the pressed button leaves it pressed.
+    }
 
     /// <summary>The box's width in points; a width typed here wraps the words in it.</summary>
     public double BoxWidth
@@ -163,15 +169,17 @@ public sealed partial class PageItemSettings : ObservableObject
         }
     }
 
-    /// <summary>The box's height in points; a height typed here is kept (taller only if the words need it).</summary>
+    /// <summary>The box's height in points; a height typed here is kept (the box is taller only if the words need it).</summary>
     public double BoxHeight
     {
         get => Math.Round(_session.BoundsOf(Item).Height, 1);
         set
         {
             var box = _session.BoundsOf(Item);
-            if (CanSetHeight && value >= 4 && value <= 2000 && Math.Abs(value - box.Height) > 0.05)
+            if (CanSize && value >= 4 && value <= 2000 && Math.Abs(value - box.Height) > 0.05)
             {
+                // Text as wide as its words keeps that width, a hair wider so its words don't wrap.
+                box = FitWidth ? box with { Right = box.Right + 0.5 } : box;
                 _session.ResizeText(Item, box with { Bottom = box.Top - value }, TextSizing.Fixed, "Resize", (Item, "height"));
                 Typing?.Relayout();
                 Refresh();
@@ -361,5 +369,6 @@ public sealed partial class PageItemSettings : ObservableObject
         SendBackwardCommand.NotifyCanExecuteChanged();
         SendToBackCommand.NotifyCanExecuteChanged();
         ClearFillCommand.NotifyCanExecuteChanged();
+        FitHeightCommand.NotifyCanExecuteChanged();
     }
 }

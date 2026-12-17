@@ -55,6 +55,7 @@ public abstract record PageItem(int PageIndex, IReadOnlyList<int> Objects, PdfRe
                 {
                     Source = source,
                     Sizing = source.Sizing,
+                    VAlign = source.VAlign,
                     LineFactor = source.LineFactor,
                     Fonts = [.. pieces.SelectMany(p => p.Spans)],
                     Container = group.First().Container,
@@ -109,6 +110,9 @@ public sealed record AddedText(int PageIndex, PdfRect Bounds, IReadOnlyList<int>
 
     /// <summary>How its box is sized: text added to the page wraps in a set width unless made otherwise.</summary>
     public TextSizing Sizing { get; init; } = TextSizing.AutoHeight;
+
+    /// <summary>Where its words sit in a box with a set height and room to spare.</summary>
+    public TextVAlign VAlign { get; init; }
 }
 
 /// <summary>How the letters of text break: Enter starts a paragraph, Shift+Enter a line within one, as in Word.</summary>
@@ -284,6 +288,18 @@ public enum TextSizing
 }
 
 /// <summary>
+/// Where words sit in a box with a set height and room to spare. When they need more room than
+/// that, the box grows away from this edge: down from the top, both ways from the middle, up
+/// from the bottom.
+/// </summary>
+public enum TextVAlign
+{
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// <summary>
 /// How an item has been changed since the file was opened or saved. Unset parts are as they were.
 /// </summary>
 public sealed record ItemEdit
@@ -355,8 +371,11 @@ public sealed record ItemEdit
     /// <summary>Text: how its box is sized; null leaves it as it was.</summary>
     public TextSizing? Sizing { get; init; }
 
+    /// <summary>Text: where its words sit in a box with a set height; null leaves it as it was.</summary>
+    public TextVAlign? VAlign { get; init; }
+
     /// <summary>Text drawn again in a standard font (rather than kept and moved or recoloured).</summary>
-    public bool Redraws => Text != null || Runs != null || Paragraphs != null || Size != null || Family != null || Bold != null || Italic != null || Sizing != null;
+    public bool Redraws => Text != null || Runs != null || Paragraphs != null || Size != null || Family != null || Bold != null || Italic != null || Sizing != null || VAlign != null;
 
     public bool IsEmpty => this == new ItemEdit();
 }

@@ -63,7 +63,7 @@ public sealed partial class DocumentSession
 
     /// <summary>Text laid out by <see cref="LayOut"/>: added text, and text with several looks, line breaks or paragraph settings.</summary>
     private bool Formatted(PageItem item) =>
-        item is AddedText || EditOf(item) is { Runs: not null } or { Paragraphs: not null } or { Sizing: not null } || TextOf(item).Contains(TextBreaks.Line);
+        item is AddedText || EditOf(item) is { Runs: not null } or { Paragraphs: not null } or { Sizing: not null } or { VAlign: not null } || TextOf(item).Contains(TextBreaks.Line);
 
     /// <summary>
     /// How text's box is sized now: as changed, as PDFinium wrote it, or as the file has it (a line
@@ -84,6 +84,18 @@ public sealed partial class DocumentSession
     };
 
     /// <summary>Text that wraps to a set width now (rather than growing as wide as its words).</summary>
+    /// <summary>Where text's words sit in a box with a set height: as changed, as PDFinium wrote it, or at the top.</summary>
+    public TextVAlign VAlignOf(PageItem item) => EditOf(item).VAlign ?? (item as AddedText)?.VAlign ?? TextVAlign.Top;
+
+    /// <summary>Puts text's words at the top, middle or bottom of a box with a set height, as one undo step.</summary>
+    public void SetVAlign(PageItem item, TextVAlign align)
+    {
+        if (align != VAlignOf(item) && CanSize(item))
+        {
+            Edit(item, e => e with { VAlign = align }, "Vertical alignment");
+        }
+    }
+
     public bool Wraps(PageItem item) => item.IsText && SizingOf(item) != TextSizing.AutoWidth;
 
     /// <summary>Whether text's box can be resized: everything but a turned line.</summary>
@@ -403,6 +415,14 @@ public sealed partial class DocumentSession
 
         var now = BoundsOf(item);
         var resized = Math.Abs(bounds.Width - now.Width) > 0.01 || ((!Wraps(item) || SizingOf(item) == TextSizing.Fixed) && Math.Abs(bounds.Height - now.Height) > 0.01);
+        if (!resized && item.IsText && SizingOf(item) == TextSizing.Fixed)
+        {
+            // Moved, not sized: the height it was given moves with it (its words may need more).
+            var set = EditOf(item).Bounds ?? item.Bounds;
+            var (dx, dy) = (bounds.Left - now.Left, bounds.Top - now.Top);
+            bounds = new PdfRect(set.Left + dx, set.Bottom + dy, set.Right + dx, set.Top + dy);
+        }
+
         Edit(item, e => e with { Bounds = bounds }, resized ? "Resize" : "Move");
     }
 
@@ -567,7 +587,7 @@ public sealed partial class DocumentSession
         {
             var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
             var style = StyleOf(line);
-            if (edit.Runs != null || edit.Paragraphs != null || edit.Sizing != null)
+            if (edit.Runs != null || edit.Paragraphs != null || edit.Sizing != null || edit.VAlign != null)
             {
                 var (texts, lines) = RichTexts(line);
                 return result with { Replace = true, Texts = texts, Paths = lines };

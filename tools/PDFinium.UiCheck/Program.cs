@@ -1896,7 +1896,7 @@ if (autoText != null)
     doc.SelectedItem = autoText;
     Pump();
     var textGrips = canvas.ItemGripsForCheck();
-    Check(textGrips.Count(g => g.Code is >= 0 and <= 3) == 4 && textGrips.Count(g => g.Code is 4 or 5) == 2, $"picked text has four cornerGripAt textGrips and two side textGrips ({textGrips.Count} textGrips)");
+    Check(textGrips.Count(g => g.Code is >= 0 and <= 3) == 4 && textGrips.Count(g => g.Code is 4 or 5 or 8 or 9) == 4, $"picked text has four corner grips and a grip on each side ({textGrips.Count} grips)");
     var sizedFrom = doc.Session.BoundsOf(autoText);
     var cornerGripAt = textGrips.FirstOrDefault(g => g.Code == 2).P;
     var cornerAt = canvas.TranslatePoint(cornerGripAt, window)!.Value;
@@ -1917,15 +1917,39 @@ if (autoText != null)
     }
 
     Check(doc.Session.RunsOf(autoText).All(r => r.Style.Underline), "the Underline button underlines the picked text");
-    Shot("19i-text-panel");
-    // Width and height in the panel: a width typed wraps the words in it, and Fit to Words puts them back on one line.
-    var boxWidth = window.GetVisualDescendants().OfType<NumericUpDown>().FirstOrDefault(b => b.Name == "BoxWidth" && b.IsEffectivelyVisible);
-    var fitHeight = window.GetVisualDescendants().OfType<ToggleButton>().FirstOrDefault(b => b.Name == "FitHeight" && b.IsEffectivelyVisible);
-    Check(boxWidth != null && Math.Abs((double)(boxWidth.Value ?? 0) - doc.Session.BoundsOf(autoText).Width) < 0.1 && fitHeight is { IsChecked: false, IsEnabled: true },
-        $"the panel shows the box's width, and its height as set ({boxWidth?.Value:0.#}pt)");
-    fitHeight!.IsChecked = true;
+
+    // A set height: the words sit in the middle of the room to spare, and Fit Height closes the box on them where they are.
+    var boxHeight = window.GetVisualDescendants().OfType<NumericUpDown>().FirstOrDefault(b => b.Name == "BoxHeight" && b.IsEffectivelyVisible);
+    var fitHeight = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "FitHeight" && b.IsEffectivelyVisible);
+    var middleButton = window.GetVisualDescendants().OfType<ToggleButton>().FirstOrDefault(b => b.Name == "VAlignMiddle" && b.IsEffectivelyVisible);
+    Check(boxHeight != null && Math.Abs((double)(boxHeight.Value ?? 0) - sizedTo.Height) < 0.1 && fitHeight is { IsEffectivelyEnabled: true } && middleButton is { IsEffectivelyEnabled: true },
+        $"the panel shows the set height, with Fit Height and the vertical alignment on ({boxHeight?.Value:0.#}pt)");
+    var topBaseline = doc.Session.OriginOf(autoText).Baseline;
+    middleButton!.Command!.Execute(middleButton.CommandParameter);
     Pump(600);
-    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoHeight, "Fit to Words for the height makes the box as tall as its words");
+    var middleBaseline = doc.Session.OriginOf(autoText).Baseline;
+    Check(doc.Session.VAlignOf(autoText) == PDFinium.Core.Text.TextVAlign.Middle && topBaseline - middleBaseline > 20 && Math.Abs(doc.Session.BoundsOf(autoText).Top - sizedTo.Top) < 0.01,
+        $"Middle puts the words in the middle of the box, the box staying put ({topBaseline - middleBaseline:0.#}pt down)");
+    Shot("19i-text-panel");
+    fitHeight!.Command!.Execute(null);
+    Pump(600);
+    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoHeight && Math.Abs(doc.Session.OriginOf(autoText).Baseline - middleBaseline) < 0.05 && doc.Session.BoundsOf(autoText).Height < sizedTo.Height - 20 && !fitHeight.IsEffectivelyEnabled,
+        $"Fit Height makes the box as tall as its words, which stay where they are ({doc.Session.BoundsOf(autoText).Height:0.#}pt tall)");
+
+    // The top grip gives it a height again (the bottom one, near the window's edge here, works the same way).
+    var heightFrom = doc.Session.BoundsOf(autoText);
+    var topGripAt = canvas.TranslatePoint(canvas.ItemGripsForCheck().First(g => g.Code == 8).P, window)!.Value;
+    DragTo(topGripAt, new Point(topGripAt.X, topGripAt.Y - 50 * viewScale));
+    Pump(600);
+    var heightTo = doc.Session.BoundsOf(autoText);
+    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.Fixed && Math.Abs(heightTo.Height - (heightFrom.Height + 50)) < 1.5 && Math.Abs(heightTo.Bottom - heightFrom.Bottom) < 0.01 && Math.Abs(heightTo.Width - heightFrom.Width) < 0.6,
+        $"dragging the top grip sets a height, the bottom and width kept ({heightFrom.Height:0} to {heightTo.Height:0}pt)");
+
+    // Width in the panel: a width typed wraps the words in it, and Fit to Words puts them back on one line.
+    var boxWidth = window.GetVisualDescendants().OfType<NumericUpDown>().FirstOrDefault(b => b.Name == "BoxWidth" && b.IsEffectivelyVisible);
+    Check(boxWidth != null && Math.Abs((double)(boxWidth.Value ?? 0) - doc.Session.BoundsOf(autoText).Width) < 0.1, $"the panel shows the box's width ({boxWidth?.Value:0.#}pt)");
+    fitHeight.Command.Execute(null);
+    Pump(600);
     if (boxWidth != null)
     {
         boxWidth.Value = 120;
@@ -1936,7 +1960,7 @@ if (autoText != null)
     var fitWidth = window.GetVisualDescendants().OfType<ToggleButton>().First(b => b.Name == "FitWidth" && b.IsEffectivelyVisible);
     fitWidth.IsChecked = true;
     Pump(600);
-    Check(fitHeight is { IsChecked: true, IsEnabled: false }, "while the width fits the words, so does the height, and it can't be set");
+    Check(fitHeight is { IsEffectivelyEnabled: false } && middleButton is { IsEffectivelyEnabled: false }, "while the box is as tall as its words, Fit Height and the vertical alignment are off");
     Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoWidth && doc.Session.LayOut(autoText).Count == 1 && Math.Abs(doc.Session.BoundsOf(autoText).Left - sizedFrom.Left) < 0.01,
         $"Auto Width in the panel puts the words back on one line, where they start ({doc.Session.LayOut(autoText).Count} lines)");
     Shot("19j-text-panel-auto-width");

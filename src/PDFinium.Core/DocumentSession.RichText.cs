@@ -401,7 +401,13 @@ public sealed partial class DocumentSession
         }
 
         var now = BoundsOf(item);
-        var box = SizingOf(item) == TextSizing.AutoWidth ? now with { Right = now.Right + 0.5 } : now;
+        var box = SizingOf(item) switch
+        {
+            TextSizing.AutoWidth => now with { Right = now.Right + 0.5 },
+            // Out of a set height: the words stay where they are, the box closing in on them.
+            TextSizing.Fixed => now with { Top = SetWordsTop(item) },
+            _ => now,
+        };
         ResizeText(item, box, sizing, sizing switch
         {
             TextSizing.AutoWidth => "Auto width",
@@ -654,6 +660,46 @@ public sealed partial class DocumentSession
     }
 
     /// <summary>
+    /// A box with a set height (<paramref name="area"/>) holding words <paramref name="height"/>
+    /// tall: the box, and the top the words are laid out under. Words that fit sit at its top,
+    /// middle or bottom; words that need more room grow it away from that edge, so the edge they
+    /// are aligned to stays where it was put.
+    /// </summary>
+    public static (PdfRect Box, double WordsTop) SetHeightBox(PdfRect area, double height, TextVAlign align)
+    {
+        var k = align switch { TextVAlign.Middle => 0.5, TextVAlign.Bottom => 1.0, _ => 0.0 };
+        if (height <= area.Height)
+        {
+            return (area, area.Top - (area.Height - height) * k);
+        }
+
+        var top = align switch
+        {
+            TextVAlign.Middle => (area.Top + area.Bottom + height) / 2,
+            TextVAlign.Bottom => area.Bottom + height,
+            _ => area.Top,
+        };
+        return (area with { Bottom = top - height, Top = top }, top);
+    }
+
+    /// <summary>The top text with a set height lays its words out under: where its alignment puts them in its box.</summary>
+    private double SetWordsTop(PageItem item)
+    {
+        var area = EditOf(item).Bounds ?? item.Bounds;
+        var paragraphs = ParagraphsOf(item);
+        var lines = LayOutRuns(item, RunsOf(item), paragraphs, area.Width);
+        return SetHeightBox(area, WordsHeight(item, lines, paragraphs), VAlignOf(item)).WordsTop;
+    }
+
+    /// <summary>How tall wrapping text's lines are: the first's space before, every step down, and a step for the last line.</summary>
+    private double WordsHeight(PageItem item, IReadOnlyList<LaidLine> lines, IReadOnlyList<ParagraphStyle> paragraphs)
+    {
+        var last = lines.Count > 0 ? lines[^1] : null;
+        var set = last == null ? paragraphs[0] : paragraphs[Math.Min(last.Paragraph, paragraphs.Count - 1)];
+        return paragraphs[0].Before + (lines.Count > 0 ? Drops(item, lines, paragraphs)[^1] : 0) + StepFor(item, last?.Size ?? StyleOf(item).Size, set);
+    }
+
+    /// <summary>
     /// Words being typed into an item, laid out as the page will have them once typing finishes:
     /// wrapped to <paramref name="width"/> (or, for a line of the file's text, not wrapped), each
     /// line where its baseline will be below the top of the text. The editor draws this, so what
@@ -756,7 +802,8 @@ public sealed partial class DocumentSession
         }
 
         var area = box ?? edit.Bounds ?? item.Bounds;
-        return (item is TextParagraph p ? p.First.X + (area.Left - p.Bounds.Left) : area.Left, area.Top);
+        var top = SizingOf(item) == TextSizing.Fixed ? SetHeightBox(area, layout.Height, VAlignOf(item)).WordsTop : area.Top;
+        return (item is TextParagraph p ? p.First.X + (area.Left - p.Bounds.Left) : area.Left, top);
     }
 
     /// <summary>Where each line's baseline falls, top first, for rich wrapping text whose box's top is <paramref name="top"/>.</summary>
@@ -776,14 +823,13 @@ public sealed partial class DocumentSession
         var how = sizing ?? SizingOf(item);
         var paragraphs = ParagraphsOf(item);
         var lines = LayOutRuns(item, RunsOf(item), paragraphs, how == TextSizing.AutoWidth ? null : box.Width);
-        var last = lines.Count > 0 ? lines[^1] : null;
-        var set = last == null ? paragraphs[0] : paragraphs[Math.Min(last.Paragraph, paragraphs.Count - 1)];
-        var bottom = box.Top - paragraphs[0].Before - (lines.Count > 0 ? Drops(item, lines)[^1] : 0) - StepFor(item, last?.Size ?? StyleOf(item).Size, set);
+        var height = WordsHeight(item, lines, paragraphs);
         if (how == TextSizing.Fixed)
         {
-            bottom = Math.Min(bottom, box.Bottom);
+            return SetHeightBox(box, height, VAlignOf(item)).Box;
         }
 
+        var bottom = box.Top - height;
         var right = how == TextSizing.AutoWidth ? box.Left + NaturalWidth(lines, paragraphs) : box.Right;
         return new PdfRect(box.Left, Math.Min(bottom, box.Top - 1), right, box.Top);
     }
@@ -831,7 +877,6 @@ public sealed partial class DocumentSession
         double x;
         List<double> baselines;
         double width;
-        var bottomAt = double.PositiveInfinity;
         if (item is TextLine line && !wraps)
         {
             var (dx, dy) = edit.Bounds is { } moved && !Wraps(line) ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
@@ -845,9 +890,15 @@ public sealed partial class DocumentSession
             var area = box ?? edit.Bounds ?? item.Bounds;
             lines = LayOutRuns(item, RunsOf(item), ParagraphsOf(item), wraps ? area.Width : null);
             x = item is TextParagraph p ? p.First.X + (area.Left - p.Bounds.Left) : area.Left;
-            baselines = Baselines(item, lines, area.Top);
             width = wraps ? area.Width : NaturalWidth(lines, ParagraphsOf(item)) + 0.5;
-            bottomAt = how == TextSizing.Fixed ? area.Bottom : bottomAt;
+            if (how == TextSizing.Fixed)
+            {
+                // A set height: the words where their alignment puts them; the box kept as it was set, so it reopens so.
+                var (_, wordsTop) = SetHeightBox(area, WordsHeight(item, lines, ParagraphsOf(item)), VAlignOf(item));
+                return (lines, x, Baselines(item, lines, wordsTop), new PdfRect(x, area.Bottom, x + width, area.Top));
+            }
+
+            baselines = Baselines(item, lines, area.Top);
         }
 
         // The top that puts the first baseline where it is for text added to the page.
@@ -860,7 +911,7 @@ public sealed partial class DocumentSession
             top += set.Before + (StepFor(item, first.Size, set) - first.Size) / 2 + first.Size * FontMetrics.Vertical(family).Ascent;
         }
 
-        var bottom = Math.Min(bottomAt, baselines.Count > 0 ? baselines[^1] : top - 12);
+        var bottom = baselines.Count > 0 ? baselines[^1] : top - 12;
         return (lines, x, baselines, new PdfRect(x, Math.Min(bottom, top - 1), x + width, top));
     }
 
@@ -964,7 +1015,7 @@ public sealed partial class DocumentSession
                 TextParagraph p => p.Step / p.First.Size,
                 _ => AddedLineSpacing,
             };
-            var source = new TextSource(RunsOf(item), ParagraphsOf(item), sourceBox, lineFactor) { Sizing = SizingOf(item) };
+            var source = new TextSource(RunsOf(item), ParagraphsOf(item), sourceBox, lineFactor) { Sizing = SizingOf(item), VAlign = VAlignOf(item) };
             texts[0] = texts[0] with { Source = source.Write() };
         }
 
