@@ -479,6 +479,10 @@ public static class FormWriter
                 var listTop = AppearanceBuilder.ListTop(field, field.Value, h);
                 dict["TI"] = listTop > 0 ? PdfNumber.Int(listTop) : null;
                 break;
+            case FieldKind.Signature when field.KeepsFileLook:
+                // Unsigned and unchanged: its own look, which other viewers never redraw.
+                dict["AP"] = new PdfDict().Set("N", new PdfRef(field.FileLook!.Number, field.FileLook.Generation));
+                break;
             case FieldKind.Signature:
                 dict["AP"] = new PdfDict().Set("N", Form(AppearanceBuilder.Signature(field, w, h)));
                 dict[SignedKey] = field.SignatureImage != null ? new PdfBool(true) : null;

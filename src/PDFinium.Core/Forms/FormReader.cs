@@ -365,6 +365,12 @@ public static partial class FormReader
             {
                 field.SignatureImage = PDFinium.Core.Annotations.CommentReader.ReadImage(source, w);
             }
+            else if (kind == FieldKind.Signature && source.Get<DictionaryToken>(w, "AP") is { } ap
+                && ap.Data.TryGetValue("N", out var normal) && normal is IndirectReferenceToken look)
+            {
+                field.FileLook = new FileAppearance(look.Data.ObjectNumber, look.Data.Generation,
+                    Math.Abs(rect.Right - rect.Left), Math.Abs(rect.Top - rect.Bottom), field.ShowBorder);
+            }
 
             if (kind is FieldKind.Dropdown or FieldKind.ListBox && at.Opt != null)
             {

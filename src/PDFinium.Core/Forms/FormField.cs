@@ -139,6 +139,18 @@ public sealed class FormField : INotifyPropertyChanged
     /// </summary>
     public PDFinium.Core.Annotations.ImageData? SignatureImage { get => _signatureImage; set => Set(ref _signatureImage, value); }
 
+    /// <summary>
+    /// An unsigned signature field's own appearance in the file it was read from. Acrobat, Chrome
+    /// and Firefox show it as the file draws it and never redraw it, so saving keeps it while the
+    /// field still looks as the file had it (see <see cref="KeepsFileLook"/>). Not copied by
+    /// <see cref="Clone"/>: it names an object of this file only.
+    /// </summary>
+    public FileAppearance? FileLook { get; set; }
+
+    /// <summary>Whether saving keeps <see cref="FileLook"/>: not signed here, and the same size and border as in the file.</summary>
+    public bool KeepsFileLook => FileLook is { } look && _kind == FieldKind.Signature && _signatureImage == null && _showBorder == look.ShowBorder
+        && Math.Abs(Math.Abs(_rect.Right - _rect.Left) - look.Width) < 0.5 && Math.Abs(Math.Abs(_rect.Top - _rect.Bottom) - look.Height) < 0.5;
+
     private PDFinium.Core.Annotations.ImageData? _signatureImage;
 
     /// <summary>True when a check box or radio button is on.</summary>
@@ -207,3 +219,6 @@ public sealed class FormField : INotifyPropertyChanged
         }
     }
 }
+
+/// <summary>An appearance stream in the file a field was read from, and the size and border the field had there.</summary>
+public sealed record FileAppearance(long Number, int Generation, double Width, double Height, bool ShowBorder);
