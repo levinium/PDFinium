@@ -111,15 +111,6 @@
     {
       "PackageId": "PDFinium",
       "Version": "0.1.7",
-      "Type": "Full",
-      "FileName": "PDFinium-0.1.7-linux-x64-full.nupkg",
-      "SHA1": "D49E79722C16681B7D77CBC827CB56F7CE71A225",
-      "SHA256": "C389E6409001DED0FDFC690816E3F8B7B9B2C9EB14CC0A562D18E6233F6123D1",
-      "Size": 83688619
-    },
-    {
-      "PackageId": "PDFinium",
-      "Version": "0.1.7",
       "Type": "Delta",
       "FileName": "PDFinium-0.1.7-linux-x64-delta.nupkg",
       "SHA1": "B3D7CB872C53C6574F83931D091911F0C5285D43",
@@ -134,6 +125,33 @@
       "SHA1": "1676FF2DF580180847578E864B7FD6C159A7A91B",
       "SHA256": "B59450420D9AEBC1C23A5D42A93C8514FDB27A3B9AD421F63ACF25AC23820F43",
       "Size": 83678364
+    },
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.8",
+      "Type": "Full",
+      "FileName": "PDFinium-0.1.8-linux-x64-full.nupkg",
+      "SHA1": "45164E4D5F3815105A2328A87B0E897EBDB51083",
+      "SHA256": "738B6A12EF56115279288DF1860D6839C731C843CF63291F71BBFBEE8F68EA0D",
+      "Size": 83765007
+    },
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.8",
+      "Type": "Delta",
+      "FileName": "PDFinium-0.1.8-linux-x64-delta.nupkg",
+      "SHA1": "11C1301E9EF91782C7CFD93D81000E743D0B72D3",
+      "SHA256": "8D2AE201C8F18D0B478D33DE31F442FB083419FBE27677FD62E034489CDEDDF0",
+      "Size": 786999
+    },
+    {
+      "PackageId": "PDFinium",
+      "Version": "0.1.7",
+      "Type": "Full",
+      "FileName": "PDFinium-0.1.7-linux-x64-full.nupkg",
+      "SHA1": "D49E79722C16681B7D77CBC827CB56F7CE71A225",
+      "SHA256": "C389E6409001DED0FDFC690816E3F8B7B9B2C9EB14CC0A562D18E6233F6123D1",
+      "Size": 83688619
     }
   ]
 }
