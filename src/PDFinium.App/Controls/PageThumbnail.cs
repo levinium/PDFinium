@@ -22,6 +22,7 @@ public sealed class PageThumbnail : Control
 
     private Bitmap? _bitmap;
     private (DocumentViewModel?, int, int) _for;
+    private int _retries;
 
     static PageThumbnail()
     {
@@ -152,8 +153,18 @@ public sealed class PageThumbnail : Control
         }
         catch (Exception e) when (e is PdfiumException or ObjectDisposedException)
         {
+            // The document was being reloaded (a watermark, a background): try again shortly, a
+            // few times, or the old picture would stay until something else redrew the list.
+            if (_for == (doc, page, version) && _retries++ < 5)
+            {
+                _for = default;
+                Avalonia.Threading.DispatcherTimer.RunOnce(InvalidateVisual, TimeSpan.FromMilliseconds(250));
+            }
+
             return;
         }
+
+        _retries = 0;
 
         var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         using (var buffer = bitmap.Lock())
