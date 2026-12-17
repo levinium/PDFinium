@@ -1540,6 +1540,29 @@ else
     Check(false, "clicking text with Edit opens the rich editor");
 }
 
+// A line being typed in has a move grip too: dragging it moves the line and typing goes on.
+var titleBefore = doc.Session.BoundsOf(titleLine);
+Click(PagePoint(titleLine.Bounds.Left + 30, 792 - (titleLine.Bounds.Top + titleLine.Bounds.Bottom) / 2));
+Pump(300);
+var lineMoveGrip = canvas.TypingMoveGripForCheck();
+Check(lineMoveGrip != null, "a line being typed in shows a move grip");
+if (lineMoveGrip is { } tg && canvas.TypingBoxForCheck is { } movingBox)
+{
+    var lineGripAt = canvas.TranslatePoint(tg, window)!.Value;
+    DragTo(lineGripAt, lineGripAt + new Point(40, 30));
+    Pump(200);
+    Shot("17h-typing-move-grip");
+    Check(canvas.TypingBoxForCheck == movingBox && movingBox.IsFocused, "after the move the line is still being typed in");
+    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+    Pump(400);
+    var titleAfter = doc.Session.BoundsOf(titleLine);
+    Check(titleAfter.Left > titleBefore.Left + 5 && titleAfter.Top < titleBefore.Top - 5 && Math.Abs(titleAfter.Width - titleBefore.Width) < 0.5,
+        $"dragging the grip moves the line ({titleBefore} to {titleAfter})");
+    doc.Session.Undo.Undo();
+    Pump(200);
+    Check(doc.Session.BoundsOf(titleLine).Equals(titleBefore), "one undo puts the line back");
+}
+
 // The properties panel shows what is picked, and changes it.
 var planLine = lines.First(l => l.Text == "Plan");
 Click(PagePoint(planLine.Bounds.Left + 8, 792 - (planLine.Bounds.Top + planLine.Bounds.Bottom) / 2));

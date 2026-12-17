@@ -432,7 +432,7 @@ public sealed partial class PageCanvas : Control
             else
             {
                 // From the line's left to the page's right edge, so longer words have room.
-                var r = ToView(editingLine.PageIndex, lineDoc.Session.BoundsOf(editingLine)).Inflate(new Thickness(2, 3));
+                var r = ToView(editingLine.PageIndex, _typingBounds ?? lineDoc.Session.BoundsOf(editingLine)).Inflate(new Thickness(2, 3));
                 _lineEditor.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 var grow = Math.Max(0, _lineEditor.DesiredSize.Height - r.Height); // Bigger words typed: room above, on the same baseline.
                 _lineEditor.Arrange(new Rect(r.Left, r.Top - grow, Math.Max(r.Width, linePage.Right - r.Left), r.Height + grow));
@@ -1330,7 +1330,7 @@ public sealed partial class PageCanvas : Control
     private PdfRect TypingBox(DocumentViewModel doc, PageItem item) =>
         _typingBounds ?? (_editingDraft ? item.Bounds : doc.Session.EditOf(item).Bounds ?? item.Bounds);
 
-    /// <summary>The page and the user-space box of the wrapping text being typed, if any: added text or a text box comment.</summary>
+    /// <summary>The page and the user-space box of the text being typed, if any: added text, a line of the file's text or a text box comment.</summary>
     private (int Page, PdfRect Box)? TypingArea()
     {
         if (Document is not { } doc)
@@ -1341,6 +1341,11 @@ public sealed partial class PageCanvas : Control
         if (_lineEditor != null && _editingLine is { Wraps: true } added)
         {
             return (added.PageIndex, TypingBox(doc, added));
+        }
+
+        if (_lineEditor != null && _editingLine is TextLine { Angle: 0 } line && Pages[line.PageIndex].Geometry.Rotate == 0)
+        {
+            return (line.PageIndex, _typingBounds ?? doc.Session.BoundsOf(line));
         }
 
         if (_boxEditor != null && _boxDraft is { } draft && Pages[draft.PageIndex].Geometry.Rotate == 0)
@@ -1366,8 +1371,14 @@ public sealed partial class PageCanvas : Control
             spare = Document!.PageTextStyle.Size;
         }
 
-        var lineHeight = (_lineEditor != null ? LineStep(Document!, _editingLine!) : spare * TextBoxLayout.LineSpacing) * Scale;
         var r = editor.Bounds;
+        if (_lineEditor != null && !_editingLine!.Wraps)
+        {
+            // A line of the file's text keeps its width: it only moves.
+            return [(MoveGripAt(r), 0)];
+        }
+
+        var lineHeight = (_lineEditor != null ? LineStep(Document!, _editingLine!) : spare * TextBoxLayout.LineSpacing) * Scale;
         var text = new Rect(r.Left, r.Top, r.Width, Math.Max(lineHeight, r.Height - lineHeight));
         var (left, right) = SideGrips(text);
         return [(left, -1), (right, 1), (MoveGripAt(text), 0)];
@@ -1651,12 +1662,18 @@ public sealed partial class PageCanvas : Control
         }
         else if (commit)
         {
-            // A new width and new words are one step to undo.
+            // A new place or width and new words are one step to undo.
+            var from = doc.Session.BoundsOf(item);
+            var moved = typedBox is { } to && !to.Equals(from);
             using (doc.Session.Undo.Group("Edit text"))
             {
-                if (typedBox is { } resized && item.Wraps && !resized.Equals(doc.Session.EditOf(item).Bounds ?? item.Bounds))
+                if (moved)
                 {
-                    doc.Session.MoveItem(item, resized);
+                    doc.Session.MoveItem(item, typedBox!.Value);
+                    if (Math.Abs(typedBox.Value.Width - from.Width) < 0.01)
+                    {
+                        doc.CarryLinks(item.PageIndex, from, typedBox.Value);
+                    }
                 }
 
                 // Words in one look, the one they had: just new words, so they keep the file's own font where they can.
@@ -1668,6 +1685,11 @@ public sealed partial class PageCanvas : Control
                 {
                     doc.Session.EditRuns(item, Tidy(editor.Runs));
                 }
+            }
+
+            if (moved)
+            {
+                _held.Add((item, from, doc.Session.BoundsOf(item), doc.Session.ContentVersion));
             }
         }
 
@@ -2704,6 +2726,9 @@ public sealed partial class PageCanvas : Control
     }
 
     /// <summary>For the UI check: where the move grip of the fields picked together is drawn.</summary>
+    /// <summary>The move grip of the text being typed in, in this control's coordinates.</summary>
+    internal Point? TypingMoveGripForCheck() => TypingGrips().Where(g => g.Side == 0).Select(g => (Point?)g.P).FirstOrDefault();
+
     internal Point? SelectionGripForCheck() => Document is { } doc && SelectionFrame(doc) is { } frame ? MoveGripAt(frame) : null;
 
     private bool OnSelectionGrip(DocumentViewModel doc, Point p) => SelectionFrame(doc) is { } frame && OnGrip(p, MoveGripAt(frame), MoveGrip);
