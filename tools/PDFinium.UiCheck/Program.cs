@@ -1920,10 +1920,10 @@ if (autoText != null)
 
     // A set height: the words sit in the middle of the room to spare, and Fit Height closes the box on them where they are.
     var boxHeight = window.GetVisualDescendants().OfType<NumericUpDown>().FirstOrDefault(b => b.Name == "BoxHeight" && b.IsEffectivelyVisible);
-    var fitHeight = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "FitHeight" && b.IsEffectivelyVisible);
+    var fitHeight = window.GetVisualDescendants().OfType<ToggleSwitch>().FirstOrDefault(b => b.Name == "FitHeight" && b.IsEffectivelyVisible);
     var middleButton = window.GetVisualDescendants().OfType<ToggleButton>().FirstOrDefault(b => b.Name == "VAlignMiddle" && b.IsEffectivelyVisible);
-    Check(boxHeight != null && Math.Abs((double)(boxHeight.Value ?? 0) - sizedTo.Height) < 0.1 && fitHeight is { IsEffectivelyEnabled: true } && middleButton is { IsEffectivelyEnabled: true },
-        $"the panel shows the set height, with Fit Height and the vertical alignment on ({boxHeight?.Value:0.#}pt)");
+    Check(boxHeight != null && Math.Abs((double)(boxHeight.Value ?? 0) - sizedTo.Height) < 0.1 && fitHeight is { IsChecked: false } && middleButton is { IsEffectivelyEnabled: true },
+        $"the panel shows the set height, Fit to Words off for it ({boxHeight?.Value:0.#}pt)");
     var topBaseline = doc.Session.OriginOf(autoText).Baseline;
     middleButton!.Command!.Execute(middleButton.CommandParameter);
     Pump(600);
@@ -1931,10 +1931,21 @@ if (autoText != null)
     Check(doc.Session.VAlignOf(autoText) == PDFinium.Core.Text.TextVAlign.Middle && topBaseline - middleBaseline > 20 && Math.Abs(doc.Session.BoundsOf(autoText).Top - sizedTo.Top) < 0.01,
         $"Middle puts the words in the middle of the box, the box staying put ({topBaseline - middleBaseline:0.#}pt down)");
     Shot("19i-text-panel");
-    fitHeight!.Command!.Execute(null);
+    fitHeight!.IsChecked = true;
     Pump(600);
-    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoHeight && Math.Abs(doc.Session.OriginOf(autoText).Baseline - middleBaseline) < 0.05 && doc.Session.BoundsOf(autoText).Height < sizedTo.Height - 20 && !fitHeight.IsEffectivelyEnabled,
-        $"Fit Height makes the box as tall as its words, which stay where they are ({doc.Session.BoundsOf(autoText).Height:0.#}pt tall)");
+    Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoHeight && Math.Abs(doc.Session.OriginOf(autoText).Baseline - middleBaseline) < 0.05 && doc.Session.BoundsOf(autoText).Height < sizedTo.Height - 20 && middleButton.IsEffectivelyEnabled,
+        $"Fit to Words for the height closes the box on its words where they are, still aligned ({doc.Session.BoundsOf(autoText).Height:0.#}pt tall)");
+
+    // Anchored on its middle, a box as tall as its words grows both ways as lines are added.
+    var anchoredFrom = doc.Session.BoundsOf(autoText);
+    var wordsBefore = doc.Session.TextOf(autoText);
+    doc.Session.EditText(autoText, wordsBefore + "\n" + "Another line" + "\n" + "And one more");
+    Pump(300);
+    var anchoredTo = doc.Session.BoundsOf(autoText);
+    Check(anchoredTo.Height > anchoredFrom.Height + 10 && Math.Abs((anchoredTo.Top + anchoredTo.Bottom) / 2 - (anchoredFrom.Top + anchoredFrom.Bottom) / 2) < 0.05,
+        $"a box aligned to its middle grows both ways as lines are added ({anchoredFrom.Height:0} to {anchoredTo.Height:0}pt)");
+    doc.Session.EditText(autoText, wordsBefore);
+    Pump(300);
 
     // The top grip gives it a height again (the bottom one, near the window's edge here, works the same way).
     var heightFrom = doc.Session.BoundsOf(autoText);
@@ -1948,7 +1959,7 @@ if (autoText != null)
     // Width in the panel: a width typed wraps the words in it, and Fit to Words puts them back on one line.
     var boxWidth = window.GetVisualDescendants().OfType<NumericUpDown>().FirstOrDefault(b => b.Name == "BoxWidth" && b.IsEffectivelyVisible);
     Check(boxWidth != null && Math.Abs((double)(boxWidth.Value ?? 0) - doc.Session.BoundsOf(autoText).Width) < 0.1, $"the panel shows the box's width ({boxWidth?.Value:0.#}pt)");
-    fitHeight.Command.Execute(null);
+    fitHeight.IsChecked = true;
     Pump(600);
     if (boxWidth != null)
     {
@@ -1960,7 +1971,7 @@ if (autoText != null)
     var fitWidth = window.GetVisualDescendants().OfType<ToggleButton>().First(b => b.Name == "FitWidth" && b.IsEffectivelyVisible);
     fitWidth.IsChecked = true;
     Pump(600);
-    Check(fitHeight is { IsEffectivelyEnabled: false } && middleButton is { IsEffectivelyEnabled: false }, "while the box is as tall as its words, Fit Height and the vertical alignment are off");
+    Check(fitHeight is { IsChecked: true } && middleButton is { IsEffectivelyEnabled: true }, "text as wide as its words fits its height too, and can still be aligned");
     Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoWidth && doc.Session.LayOut(autoText).Count == 1 && Math.Abs(doc.Session.BoundsOf(autoText).Left - sizedFrom.Left) < 0.01,
         $"Auto Width in the panel puts the words back on one line, where they start ({doc.Session.LayOut(autoText).Count} lines)");
     Shot("19j-text-panel-auto-width");

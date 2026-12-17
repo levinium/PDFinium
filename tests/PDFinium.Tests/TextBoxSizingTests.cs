@@ -202,6 +202,45 @@ public class TextBoxSizingTests
     }
 
     [Fact]
+    public async Task A_box_as_tall_as_its_words_aligned_to_the_bottom_grows_up_and_reopens_where_it_was()
+    {
+        var path = TempPdf();
+        try
+        {
+            double bottom;
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = doc.AddText(0, 72, 500, 200, "One line", Plain);
+                doc.EditText(added, "One line");
+                doc.SetVAlign(added, TextVAlign.Bottom);
+                var before = doc.BoundsOf(added);
+                bottom = before.Bottom;
+
+                doc.EditText(added, "One line\nTwo lines\nThree lines");
+                var after = doc.BoundsOf(added);
+                Assert.Equal(bottom, after.Bottom, 0.01);
+                Assert.True(after.Top > before.Top + 20);
+                Assert.Equal(doc.OriginOf(added).Baseline, doc.PlacedPieces(added)[0].Y, 0.01);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var added = Assert.Single((await doc.PageItemsAsync(0)).OfType<AddedText>());
+                Assert.Equal(TextVAlign.Bottom, doc.VAlignOf(added));
+                Assert.Equal(TextSizing.AutoHeight, doc.SizingOf(added));
+                Assert.Equal(bottom, doc.BoundsOf(added).Bottom, 0.5);
+                doc.EditText(added, "One line");
+                Assert.Equal(bottom, doc.BoundsOf(added).Bottom, 0.5);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Underlined_and_struck_words_are_written_with_their_lines_and_read_back_as_one_text()
     {
         var path = TempPdf();

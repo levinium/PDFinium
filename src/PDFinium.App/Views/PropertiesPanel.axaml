@@ -122,17 +122,17 @@
                 <ToggleSwitch Grid.Column="3" Classes="fit" x:Name="FitWidth" IsChecked="{Binding FitWidth}" OnContent="Fit to Words" OffContent="Fit to Words" ToolTip.Tip="As wide as the words: nothing wraps, and the box grows as you type" />
                 <TextBlock Grid.Row="2" Classes="label" Margin="0" VerticalAlignment="Center" Text="Height" />
                 <NumericUpDown Grid.Row="2" Grid.Column="1" x:Name="BoxHeight" Value="{Binding BoxHeight}" Minimum="4" Maximum="2000" Increment="6" FormatString="0.#" ShowButtonSpinner="False" ToolTip.Tip="A height in points; the box grows only if the words need more room" />
-                <Button Grid.Row="2" Grid.Column="3" HorizontalAlignment="Stretch" x:Name="FitHeight" Command="{Binding FitHeightCommand}" ToolTip.Tip="Make the box as tall as its words"><StackPanel Classes="iconText"><ic:FluentIcon Icon="ArrowAutofitHeight" /><TextBlock Text="Fit Height" /></StackPanel></Button>
+                <ToggleSwitch Grid.Row="2" Grid.Column="3" Classes="fit" x:Name="FitHeight" IsChecked="{Binding FitHeight}" OnContent="Fit to Words" OffContent="Fit to Words" ToolTip.Tip="As tall as the words: the box grows as you type" />
                 <TextBlock Grid.Row="4" Classes="label" Margin="0" VerticalAlignment="Center" Text="Align" />
-                <Border Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Classes="seg" HorizontalAlignment="Left" IsEnabled="{Binding HasSetHeight}">
+                <Border Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Classes="seg" HorizontalAlignment="Left" IsEnabled="{Binding CanVAlign}">
                   <StackPanel Orientation="Horizontal">
-                    <ToggleButton Classes="seg" x:Name="VAlignTop" IsChecked="{Binding IsVAlignTop, Mode=OneWay}" Command="{Binding SetVAlignCommand}" CommandParameter="Top" ToolTip.Tip="Top" AutomationProperties.Name="Align Top"><ic:FluentIcon Icon="AlignTop" /></ToggleButton>
-                    <ToggleButton Classes="seg" x:Name="VAlignMiddle" IsChecked="{Binding IsVAlignMiddle, Mode=OneWay}" Command="{Binding SetVAlignCommand}" CommandParameter="Middle" ToolTip.Tip="Middle" AutomationProperties.Name="Align Middle"><ic:FluentIcon Icon="AlignCenterVertical" /></ToggleButton>
-                    <ToggleButton Classes="seg" x:Name="VAlignBottom" IsChecked="{Binding IsVAlignBottom, Mode=OneWay}" Command="{Binding SetVAlignCommand}" CommandParameter="Bottom" ToolTip.Tip="Bottom" AutomationProperties.Name="Align Bottom"><ic:FluentIcon Icon="AlignBottom" /></ToggleButton>
+                    <ToggleButton Classes="seg" x:Name="VAlignTop" IsChecked="{Binding IsVAlignTop, Mode=OneWay}" Command="{Binding SetVAlignCommand}" CommandParameter="Top" ToolTip.Tip="Top: in a box as tall as its words, it grows down" AutomationProperties.Name="Align Top"><ic:FluentIcon Icon="AlignTop" /></ToggleButton>
+                    <ToggleButton Classes="seg" x:Name="VAlignMiddle" IsChecked="{Binding IsVAlignMiddle, Mode=OneWay}" Command="{Binding SetVAlignCommand}" CommandParameter="Middle" ToolTip.Tip="Middle: in a box as tall as its words, it grows both ways" AutomationProperties.Name="Align Middle"><ic:FluentIcon Icon="AlignCenterVertical" /></ToggleButton>
+                    <ToggleButton Classes="seg" x:Name="VAlignBottom" IsChecked="{Binding IsVAlignBottom, Mode=OneWay}" Command="{Binding SetVAlignCommand}" CommandParameter="Bottom" ToolTip.Tip="Bottom: in a box as tall as its words, it grows up" AutomationProperties.Name="Align Bottom"><ic:FluentIcon Icon="AlignBottom" /></ToggleButton>
                   </StackPanel>
                 </Border>
               </Grid>
-              <TextBlock Classes="hint" Margin="0,6,0,0" Text="Sizes are in points. A set height leaves room for the words to sit at the top, middle or bottom; the box grows if they need more. On the page, drag a side for the width, the top or bottom for the height." />
+              <TextBlock Classes="hint" Margin="0,6,0,0" Text="Sizes are in points. Align places the words in a set height, and is the edge the box grows away from as lines are added. On the page, drag a side for the width, the top or bottom for the height." />
             </StackPanel>
           </Border>
           <v:TextLayoutPanel x:Name="ItemTextLayout" DataContext="{Binding Layout}" />

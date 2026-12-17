@@ -127,12 +127,15 @@ public sealed partial class PageItemSettings : ObservableObject
         set => Size(value ? TextSizing.AutoWidth : TextSizing.AutoHeight);
     }
 
-    /// <summary>The box has a height of its own (taller only if the words need it), not just as tall as its words.</summary>
-    public bool HasSetHeight => CanSize && _session.SizingOf(Item) == TextSizing.Fixed;
+    /// <summary>The box is as tall as its words, the words staying where they are; off, it keeps a height of its own (taller only if the words need it).</summary>
+    public bool FitHeight
+    {
+        get => _session.SizingOf(Item) != TextSizing.Fixed;
+        set => Size(value ? (FitWidth ? TextSizing.AutoWidth : TextSizing.AutoHeight) : TextSizing.Fixed);
+    }
 
-    /// <summary>Makes the box as tall as its words again, the words staying where they are.</summary>
-    [RelayCommand(CanExecute = nameof(HasSetHeight))]
-    private void FitHeight() => Size(TextSizing.AutoHeight);
+    /// <summary>Text in a box can be aligned in it (or, as tall as its words, grow away from that edge).</summary>
+    public bool CanVAlign => _session.CanVAlign(Item);
 
     public bool IsVAlignTop => _session.VAlignOf(Item) == TextVAlign.Top;
 
@@ -144,7 +147,7 @@ public sealed partial class PageItemSettings : ObservableObject
     [RelayCommand]
     private void SetVAlign(string align)
     {
-        if (HasSetHeight)
+        if (CanVAlign)
         {
             _session.SetVAlign(Item, Enum.Parse<TextVAlign>(align));
             Typing?.Relayout();
@@ -369,6 +372,5 @@ public sealed partial class PageItemSettings : ObservableObject
         SendBackwardCommand.NotifyCanExecuteChanged();
         SendToBackCommand.NotifyCanExecuteChanged();
         ClearFillCommand.NotifyCanExecuteChanged();
-        FitHeightCommand.NotifyCanExecuteChanged();
     }
 }

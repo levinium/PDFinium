@@ -405,7 +405,7 @@ public sealed partial class DocumentSession
         {
             TextSizing.AutoWidth => now with { Right = now.Right + 0.5 },
             // Out of a set height: the words stay where they are, the box closing in on them.
-            TextSizing.Fixed => now with { Top = SetWordsTop(item) },
+            TextSizing.Fixed => SetWords(item) is var (top, height) ? now with { Top = top, Bottom = top - height } : now,
             _ => now,
         };
         ResizeText(item, box, sizing, sizing switch
@@ -682,13 +682,26 @@ public sealed partial class DocumentSession
         return (area with { Bottom = top - height, Top = top }, top);
     }
 
-    /// <summary>The top text with a set height lays its words out under: where its alignment puts them in its box.</summary>
-    private double SetWordsTop(PageItem item)
+    /// <summary>
+    /// The top of a box as tall as its words (<paramref name="height"/>), anchored on
+    /// <paramref name="area"/> by its alignment: its top kept, its middle, or its bottom, so it grows
+    /// away from that edge as lines are added.
+    /// </summary>
+    public static double AnchoredTop(PdfRect area, double height, TextVAlign align) => align switch
+    {
+        TextVAlign.Middle => (area.Top + area.Bottom + height) / 2,
+        TextVAlign.Bottom => area.Bottom + height,
+        _ => area.Top,
+    };
+
+    /// <summary>Where text with a set height has its words: the top their lines are laid out under, and how tall they are.</summary>
+    private (double Top, double Height) SetWords(PageItem item)
     {
         var area = EditOf(item).Bounds ?? item.Bounds;
         var paragraphs = ParagraphsOf(item);
         var lines = LayOutRuns(item, RunsOf(item), paragraphs, area.Width);
-        return SetHeightBox(area, WordsHeight(item, lines, paragraphs), VAlignOf(item)).WordsTop;
+        var height = WordsHeight(item, lines, paragraphs);
+        return (SetHeightBox(area, height, VAlignOf(item)).WordsTop, height);
     }
 
     /// <summary>How tall wrapping text's lines are: the first's space before, every step down, and a step for the last line.</summary>
@@ -802,7 +815,7 @@ public sealed partial class DocumentSession
         }
 
         var area = box ?? edit.Bounds ?? item.Bounds;
-        var top = SizingOf(item) == TextSizing.Fixed ? SetHeightBox(area, layout.Height, VAlignOf(item)).WordsTop : area.Top;
+        var top = SizingOf(item) == TextSizing.Fixed ? SetHeightBox(area, layout.Height, VAlignOf(item)).WordsTop : AnchoredTop(area, layout.Height, VAlignOf(item));
         return (item is TextParagraph p ? p.First.X + (area.Left - p.Bounds.Left) : area.Left, top);
     }
 
@@ -829,9 +842,9 @@ public sealed partial class DocumentSession
             return SetHeightBox(box, height, VAlignOf(item)).Box;
         }
 
-        var bottom = box.Top - height;
+        var top = AnchoredTop(box, height, VAlignOf(item));
         var right = how == TextSizing.AutoWidth ? box.Left + NaturalWidth(lines, paragraphs) : box.Right;
-        return new PdfRect(box.Left, Math.Min(bottom, box.Top - 1), right, box.Top);
+        return new PdfRect(box.Left, Math.Min(top - height, top - 1), right, top);
     }
 
     /// <summary>A line of the file's text with looks, breaks or paragraph settings: how wide and tall it is drawn now.</summary>
@@ -896,6 +909,15 @@ public sealed partial class DocumentSession
                 // A set height: the words where their alignment puts them; the box kept as it was set, so it reopens so.
                 var (_, wordsTop) = SetHeightBox(area, WordsHeight(item, lines, ParagraphsOf(item)), VAlignOf(item));
                 return (lines, x, Baselines(item, lines, wordsTop), new PdfRect(x, area.Bottom, x + width, area.Top));
+            }
+
+            var align = VAlignOf(item);
+            if (align != TextVAlign.Top)
+            {
+                // Anchored on its middle or bottom: the box as it is, so it reopens anchored there.
+                var height = WordsHeight(item, lines, ParagraphsOf(item));
+                var anchored = AnchoredTop(area, height, align);
+                return (lines, x, Baselines(item, lines, anchored), new PdfRect(x, anchored - height, x + width, anchored));
             }
 
             baselines = Baselines(item, lines, area.Top);

@@ -87,14 +87,22 @@ public sealed partial class DocumentSession
     /// <summary>Where text's words sit in a box with a set height: as changed, as PDFinium wrote it, or at the top.</summary>
     public TextVAlign VAlignOf(PageItem item) => EditOf(item).VAlign ?? (item as AddedText)?.VAlign ?? TextVAlign.Top;
 
-    /// <summary>Puts text's words at the top, middle or bottom of a box with a set height, as one undo step.</summary>
+    /// <summary>
+    /// Puts text's words at the top, middle or bottom of a box with a set height, or, in a box as
+    /// tall as its words, sets the edge it grows away from as lines are added. As one undo step.
+    /// </summary>
     public void SetVAlign(PageItem item, TextVAlign align)
     {
-        if (align != VAlignOf(item) && CanSize(item))
+        if (align != VAlignOf(item) && CanVAlign(item))
         {
-            Edit(item, e => e with { VAlign = align }, "Vertical alignment");
+            // A box as tall as its words is anchored where it is now.
+            var now = SizingOf(item) == TextSizing.Fixed ? (PdfRect?)null : BoundsOf(item);
+            Edit(item, e => e with { VAlign = align, Bounds = now ?? e.Bounds }, "Vertical alignment");
         }
     }
+
+    /// <summary>Text laid out in a box, which can be aligned in it: everything sizable but a line of the file's text as wide as its words.</summary>
+    public bool CanVAlign(PageItem item) => CanSize(item) && (item is not TextLine || Wraps(item));
 
     public bool Wraps(PageItem item) => item.IsText && SizingOf(item) != TextSizing.AutoWidth;
 
