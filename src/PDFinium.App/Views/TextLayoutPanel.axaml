@@ -21,10 +21,10 @@
     <TextBlock Classes="section" Text="Paragraph" />
     <TextBlock Classes="label" Text="Alignment" />
     <UniformGrid Classes="buttons compact" Columns="4">
-      <ToggleButton x:Name="AlignLeft" Command="{Binding AlignCommand}" CommandParameter="Left" IsChecked="{Binding IsLeft, Mode=OneWay}" Margin="0,0,6,0" ToolTip.Tip="Align Left" AutomationProperties.Name="Align Left"><ic:FluentIcon Icon="TextAlignLeft" FontSize="18" /></ToggleButton>
-      <ToggleButton x:Name="AlignCenter" Command="{Binding AlignCommand}" CommandParameter="Center" IsChecked="{Binding IsCenter, Mode=OneWay}" Margin="0,0,6,0" ToolTip.Tip="Centre" AutomationProperties.Name="Centre"><ic:FluentIcon Icon="TextAlignCenter" FontSize="18" /></ToggleButton>
-      <ToggleButton x:Name="AlignRight" Command="{Binding AlignCommand}" CommandParameter="Right" IsChecked="{Binding IsRight, Mode=OneWay}" Margin="0,0,6,0" ToolTip.Tip="Align Right" AutomationProperties.Name="Align Right"><ic:FluentIcon Icon="TextAlignRight" FontSize="18" /></ToggleButton>
-      <ToggleButton x:Name="AlignJustify" Command="{Binding AlignCommand}" CommandParameter="Justify" IsChecked="{Binding IsJustify, Mode=OneWay}" ToolTip.Tip="Justify" AutomationProperties.Name="Justify"><ic:FluentIcon Icon="TextAlignJustify" FontSize="18" /></ToggleButton>
+      <ToggleButton x:Name="AlignLeft" Command="{Binding AlignCommand}" CommandParameter="Left" IsChecked="{Binding IsLeft, Mode=OneWay}" Margin="0,0,6,6" HorizontalContentAlignment="Center" ToolTip.Tip="Align Left" AutomationProperties.Name="Align Left"><ic:FluentIcon Icon="TextAlignLeft" FontSize="18" /></ToggleButton>
+      <ToggleButton x:Name="AlignCenter" Command="{Binding AlignCommand}" CommandParameter="Center" IsChecked="{Binding IsCenter, Mode=OneWay}" Margin="0,0,6,6" HorizontalContentAlignment="Center" ToolTip.Tip="Centre" AutomationProperties.Name="Centre"><ic:FluentIcon Icon="TextAlignCenter" FontSize="18" /></ToggleButton>
+      <ToggleButton x:Name="AlignRight" Command="{Binding AlignCommand}" CommandParameter="Right" IsChecked="{Binding IsRight, Mode=OneWay}" Margin="0,0,6,6" HorizontalContentAlignment="Center" ToolTip.Tip="Align Right" AutomationProperties.Name="Align Right"><ic:FluentIcon Icon="TextAlignRight" FontSize="18" /></ToggleButton>
+      <ToggleButton x:Name="AlignJustify" Command="{Binding AlignCommand}" CommandParameter="Justify" IsChecked="{Binding IsJustify, Mode=OneWay}" Margin="0,0,6,6" HorizontalContentAlignment="Center" ToolTip.Tip="Justify" AutomationProperties.Name="Justify"><ic:FluentIcon Icon="TextAlignJustify" FontSize="18" /></ToggleButton>
     </UniformGrid>
 
     <Grid ColumnDefinitions="*,8,*">

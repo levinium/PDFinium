@@ -12,6 +12,9 @@ namespace PDFinium.Core;
 public sealed record LaidPiece(string Text, TextStyle Style, double X, double Width)
 {
     public double Spread { get; init; }
+
+    /// <summary>Where its first letter is in the text.</summary>
+    public int Start { get; init; }
 }
 
 /// <summary>
@@ -31,7 +34,29 @@ public sealed record LaidLine(IReadOnlyList<LaidPiece> Pieces, double Width, dou
 
     /// <summary>Where its words end, from the left of the text's box.</summary>
     public double Right => Left + Width;
+
+    /// <summary>Where its letters start in the text.</summary>
+    public int Start { get; init; }
+
+    /// <summary>Where its letters end in the text: at the break or space after it that ends it, if any.</summary>
+    public int End { get; init; }
 }
+
+/// <summary>
+/// A line of words being typed, as the editor draws it: its letters (<see cref="Start"/> to
+/// <see cref="End"/>), where the caret goes before each of them and after the last
+/// (<see cref="Carets"/>, from the left of the text), where its baseline is below the top of the
+/// text, and how far its letters reach above and below that baseline. All in page points.
+/// </summary>
+public sealed record TypedLine(int Start, int End, IReadOnlyList<LaidPiece> Pieces, IReadOnlyList<double> Carets, double Baseline, double Ascent, double Descent)
+{
+    public double Top => Baseline - Ascent;
+
+    public double Bottom => Baseline + Descent;
+}
+
+/// <summary>Words being typed, laid out as the page will have them: line by line, top to bottom, and how wide and tall they are in all.</summary>
+public sealed record TypedLayout(IReadOnlyList<TypedLine> Lines, double Width, double Height);
 
 /// <summary>A piece of text placed on the page: its words, look, where its baseline starts, and the space a justified line adds after each space.</summary>
 public sealed record PlacedPiece(string Text, TextStyle Style, double X, double Y, double Spread);
@@ -300,9 +325,17 @@ public sealed partial class DocumentSession
     /// paragraph's indents, each line placed by the paragraph's alignment. A line of the file's
     /// text doesn't wrap: its lines are aligned across the widest of them.
     /// </summary>
-    public List<LaidLine> LayOut(PageItem item, PdfRect? box = null)
+    public List<LaidLine> LayOut(PageItem item, PdfRect? box = null) =>
+        LayOutRuns(item, RunsOf(item), ParagraphsOf(item), item.Wraps ? (box ?? EditOf(item).Bounds ?? item.Bounds).Width : null);
+
+    /// <summary>Words in their looks and paragraphs laid out as an item has them, wrapped to <paramref name="width"/> (or not at all).</summary>
+    private List<LaidLine> LayOutRuns(PageItem item, IReadOnlyList<StyledRun> runs, IReadOnlyList<ParagraphStyle> paragraphs, double? width)
     {
-        var runs = RunsOf(item);
+        if (paragraphs.Count == 0)
+        {
+            paragraphs = [ParagraphStyle.Default];
+        }
+
         var text = string.Concat(runs.Select(r => r.Text));
 
         // The look each letter is in.
@@ -333,9 +366,9 @@ public sealed partial class DocumentSession
                 }
 
                 var words = text[i..j];
-                var width = Advance(item, words, styleAt[i], spread);
-                pieces.Add(new LaidPiece(words, styleAt[i], x, width) { Spread = spread });
-                x += width;
+                var advance = Advance(item, words, styleAt[i], spread);
+                pieces.Add(new LaidPiece(words, styleAt[i], x, advance) { Spread = spread, Start = i });
+                x += advance;
                 i = j;
             }
 
@@ -344,10 +377,9 @@ public sealed partial class DocumentSession
 
         double Width(int start, int end) => Pieces(start, end, 0, 0).Sum(p => p.Width);
 
-        var paragraphs = ParagraphsOf(item);
-        var wraps = item.Wraps;
+        var wraps = width != null;
         var largest = runs.Count > 0 ? runs.Max(r => r.Style.Size) : fallback.Size;
-        var limit = wraps ? Math.Max(largest, (box ?? EditOf(item).Bounds ?? item.Bounds).Width) : double.PositiveInfinity;
+        var limit = width is { } w ? Math.Max(largest, w) : double.PositiveInfinity;
 
         // The lines' letters: by paragraph, then by line break, then wrapped.
         var raw = new List<(int Start, int End, int Paragraph, bool First, bool Ends)>();
@@ -424,7 +456,7 @@ public sealed partial class DocumentSession
 
             var pieces = Pieces(start, end, left, spread);
             var size = pieces.Count > 0 ? pieces.Max(x => x.Style.Size) : LookAt(start).Size;
-            lines.Add(new LaidLine(pieces, pieces.Sum(x => x.Width), size) { Paragraph = k, FirstInParagraph = first, Left = left });
+            lines.Add(new LaidLine(pieces, pieces.Sum(x => x.Width), size) { Paragraph = k, FirstInParagraph = first, Left = left, Start = start, End = end });
         }
 
         return lines;
@@ -496,9 +528,10 @@ public sealed partial class DocumentSession
         set.Exactly is { } exactly ? exactly : SingleStep(item, size) * (set.Spacing ?? 1);
 
     /// <summary>How far below the first line's baseline each line's baseline is: line spacing, and the space after and before paragraphs.</summary>
-    private List<double> Drops(PageItem item, IReadOnlyList<LaidLine> lines)
+    private List<double> Drops(PageItem item, IReadOnlyList<LaidLine> lines) => Drops(item, lines, ParagraphsOf(item));
+
+    private static List<double> Drops(PageItem item, IReadOnlyList<LaidLine> lines, IReadOnlyList<ParagraphStyle> paragraphs)
     {
-        var paragraphs = ParagraphsOf(item);
         ParagraphStyle SetOf(LaidLine line) => paragraphs[Math.Min(line.Paragraph, paragraphs.Count - 1)];
         var drops = new List<double>();
         var y = 0.0;
@@ -520,19 +553,127 @@ public sealed partial class DocumentSession
     }
 
     /// <summary>Where wrapping text's first baseline falls when its box's top is <paramref name="top"/>: under the first paragraph's space before.</summary>
-    private double FirstBaseline(PageItem item, IReadOnlyList<LaidLine> lines, double top)
+    private double FirstBaseline(PageItem item, IReadOnlyList<LaidLine> lines, double top) =>
+        FirstBaseline(item, lines, top, ParagraphsOf(item), StyleOf(item));
+
+    private static double FirstBaseline(PageItem item, IReadOnlyList<LaidLine> lines, double top, IReadOnlyList<ParagraphStyle> paragraphs, TextStyle fallback)
     {
         var first = lines.Count > 0 ? lines[0] : null;
-        var size = first?.Size ?? StyleOf(item).Size;
-        var before = ParagraphsOf(item)[0].Before;
+        var size = first?.Size ?? fallback.Size;
+        var set = paragraphs.Count > 0 ? paragraphs[0] : ParagraphStyle.Default;
         if (item is TextParagraph para)
         {
-            return top - before - (para.Bounds.Top - para.First.Y) * size / para.First.Size;
+            return top - set.Before - (para.Bounds.Top - para.First.Y) * size / para.First.Size;
         }
 
-        var family = first is { Pieces.Count: > 0 } ? first.Pieces.MaxBy(p => p.Style.Size)!.Style.Family : StyleOf(item).Family;
+        var family = first is { Pieces.Count: > 0 } ? first.Pieces.MaxBy(p => p.Style.Size)!.Style.Family : fallback.Family;
         var (ascent, _) = FontMetrics.Vertical(family);
-        return top - before - (StepFor(item, size, ParagraphsOf(item)[0]) - size) / 2 - size * ascent;
+        return top - set.Before - (StepFor(item, size, set) - size) / 2 - size * ascent;
+    }
+
+    /// <summary>
+    /// Words being typed into an item, laid out as the page will have them once typing finishes:
+    /// wrapped to <paramref name="width"/> (or, for a line of the file's text, not wrapped), each
+    /// line where its baseline will be below the top of the text. The editor draws this, so what
+    /// is typed looks as it will on the page: indents, alignment, spacing and all.
+    /// </summary>
+    public TypedLayout LayOutTyped(PageItem item, IReadOnlyList<StyledRun> runs, IReadOnlyList<ParagraphStyle> paragraphs, double? width)
+    {
+        var text = string.Concat(runs.Select(r => r.Text));
+        var fallback = runs.Count > 0 ? runs[0].Style : StyleOf(item);
+        var set = Fit(paragraphs, TextBreaks.Paragraphs(text));
+        var laid = LayOutRuns(item, runs, set, width);
+        var drops = Drops(item, laid, set);
+
+        // The look of each letter, for an empty line's caret: the look of the break that ends it.
+        TextStyle LookAt(int at)
+        {
+            var i = 0;
+            foreach (var run in runs)
+            {
+                if (at < i + run.Text.Length)
+                {
+                    return run.Style;
+                }
+
+                i += run.Text.Length;
+            }
+
+            return runs.Count > 0 ? runs[^1].Style : fallback;
+        }
+
+        (double Ascent, double Descent) Reach(LaidLine line)
+        {
+            var looks = line.Pieces.Count > 0 ? line.Pieces.Select(p => p.Style) : [LookAt(line.Start > 0 && line.Start == line.End ? line.Start - 1 : line.Start)];
+            return (looks.Max(s => FontMetrics.Vertical(s.Family).Ascent * s.Size), looks.Max(s => FontMetrics.Vertical(s.Family).Descent * s.Size));
+        }
+
+        // The first baseline below the top: under the first paragraph's space before, as on the page.
+        var firstReach = laid.Count > 0 ? Reach(laid[0]) : (fallback.Size * 0.8, fallback.Size * 0.2);
+        var first = width == null ? firstReach.Item1 : -FirstBaseline(item, laid, 0, set, fallback);
+
+        var lines = new List<TypedLine>();
+        for (var i = 0; i < laid.Count; i++)
+        {
+            var line = laid[i];
+            var carets = new double[line.End - line.Start + 1];
+            var x = line.Left;
+            var at = line.Start;
+            carets[0] = x;
+            foreach (var piece in line.Pieces)
+            {
+                for (var k = 0; k < piece.Text.Length; k++)
+                {
+                    x += Advance(item, piece.Text[k].ToString(), piece.Style, piece.Spread);
+                    carets[piece.Start + k + 1 - line.Start] = x;
+                }
+
+                at = piece.Start + piece.Text.Length;
+            }
+
+            // Spaces a wrapped line ends on, past its last word: the caret stays at its end.
+            for (var k = at + 1 - line.Start; k < carets.Length; k++)
+            {
+                carets[k] = x;
+            }
+
+            var (ascent, descent) = Reach(line);
+            lines.Add(new TypedLine(line.Start, line.End, line.Pieces, carets, first + drops[i], ascent, descent));
+        }
+
+        double height;
+        if (width == null)
+        {
+            height = lines.Count > 0 ? lines[^1].Bottom : fallback.Size;
+        }
+        else
+        {
+            // As tall as on the page: the first's space before, every step down, and a step for the last line.
+            var last = laid.Count > 0 ? laid[^1] : null;
+            var lastSet = last == null ? set[0] : set[Math.Min(last.Paragraph, set.Count - 1)];
+            height = Math.Max(set[0].Before + (drops.Count > 0 ? drops[^1] : 0) + StepFor(item, last?.Size ?? fallback.Size, lastSet), lines.Count > 0 ? lines[^1].Bottom : 0);
+        }
+
+        var wide = width ?? (laid.Count > 0 ? laid.Max(l => l.Right) : 0);
+        return new TypedLayout(lines, wide, height);
+    }
+
+    /// <summary>
+    /// Where on the page the words being typed start: the left edge their lines are measured
+    /// from, and the top their baselines are measured down from. Wrapping text is in
+    /// <paramref name="box"/> (or its own box); a line of the file's text keeps its first baseline.
+    /// </summary>
+    public (double X, double Top) TypingOrigin(PageItem item, PdfRect? box, TypedLayout layout)
+    {
+        var edit = EditOf(item);
+        if (item is TextLine line)
+        {
+            var (dx, dy) = edit.Bounds is { } moved ? (moved.Left - line.Bounds.Left, moved.Bottom - line.Bounds.Bottom) : (0, 0);
+            return (line.X + dx, line.Y + dy + (layout.Lines.Count > 0 ? layout.Lines[0].Baseline : 0));
+        }
+
+        var area = box ?? edit.Bounds ?? item.Bounds;
+        return (item is TextParagraph p ? p.First.X + (area.Left - p.Bounds.Left) : area.Left, area.Top);
     }
 
     /// <summary>Where each line's baseline falls, top first, for rich wrapping text whose box's top is <paramref name="top"/>.</summary>

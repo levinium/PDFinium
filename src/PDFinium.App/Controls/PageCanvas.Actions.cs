@@ -216,7 +216,7 @@ public sealed partial class PageCanvas
         ];
 
         // Words being typed, with some picked.
-        if (((TextBox?)_lineEditor ?? _boxEditor) is { } box && Picked(box) is var (pickFrom, pickTo) && pickFrom != pickTo)
+        if (((ITypingBox?)_lineEditor ?? _boxEditor) is { } box && Picked(box) is var (pickFrom, pickTo) && pickFrom != pickTo)
         {
             var page = _editingLine?.PageIndex ?? _boxDraft?.PageIndex ?? 0;
             var typedLink = EditorPick(box, page, wholeIfEmpty: false) is { } typed ? doc.LinkOn(typed) : null;
@@ -233,7 +233,7 @@ public sealed partial class PageCanvas
         }
 
         // The caret resting in linked words: their link can be edited or removed without picking them all.
-        if (((TextBox?)_lineEditor ?? _boxEditor) is { IsFocused: true } caretBox && (caretBox.Text ?? "") is { Length: > 0 } typing)
+        if (((ITypingBox?)_lineEditor ?? _boxEditor) is { IsFocused: true } caretBox && (caretBox.Text ?? "") is { Length: > 0 } typing)
         {
             var page = _editingLine?.PageIndex ?? _boxDraft?.PageIndex ?? 0;
             var at = Math.Clamp(caretBox.CaretIndex, 0, typing.Length);
@@ -330,28 +330,26 @@ public sealed partial class PageCanvas
     /// The letters last picked in an edit box while it had the focus: a text box lets go of its
     /// pick when it loses the focus, which is just when Link (on the ribbon or the bar) needs it.
     /// </summary>
-    private (TextBox Box, int From, int To)? _typedRange;
+    private (ITypingBox Box, int From, int To)? _typedRange;
 
-    private (int From, int To) Picked(TextBox box) =>
+    private (int From, int To) Picked(ITypingBox box) =>
         box.IsFocused || _typedRange is not { } kept || kept.Box != box
             ? (Math.Min(box.SelectionStart, box.SelectionEnd), Math.Max(box.SelectionStart, box.SelectionEnd))
             : (kept.From, kept.To);
 
     /// <summary>The picked letters of an edit box, one rectangle per line, in this control's coordinates.</summary>
-    private List<Rect> EditorRects(TextBox box, int? from = null, int? to = null)
+    private List<Rect> EditorRects(ITypingBox box, int? from = null, int? to = null)
     {
         var lines = new List<Rect>();
         var (pickedFrom, pickedTo) = Picked(box);
         var start = from ?? pickedFrom;
         var end = to ?? pickedTo;
-        if (end <= start
-            || box.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault() is not { } presenter
-            || presenter.TransformToVisual(this) is not { } toHere)
+        if (end <= start || ((Visual)box).TransformToVisual(this) is not { } toHere)
         {
             return lines;
         }
 
-        foreach (var r in presenter.TextLayout.HitTestTextRange(start, end - start))
+        foreach (var r in box.RangeRects(start, end))
         {
             var v = r.TransformToAABB(toHere);
             if (lines.Count > 0 && Math.Abs(lines[^1].Center.Y - v.Center.Y) < v.Height / 2)
@@ -371,7 +369,7 @@ public sealed partial class PageCanvas
     /// The words picked in an edit box, as words picked on the page: where the box shows them,
     /// and what they say (spaces at either end left out). With none picked, all of its words.
     /// </summary>
-    private PickedText? EditorPick(TextBox box, int page, bool wholeIfEmpty)
+    private PickedText? EditorPick(ITypingBox box, int page, bool wholeIfEmpty)
     {
         var text = box.Text ?? "";
         var (from, to) = Picked(box);
@@ -456,8 +454,9 @@ public sealed partial class PageCanvas
     }
 
     /// <summary>An edit box on the page: Ctrl+K links its picked words, and its right-click menu can too.</summary>
-    private void AddLinking(TextBox box)
+    private void AddLinking(Control box)
     {
+        var typing = (ITypingBox)box;
         box.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.K && e.KeyModifiers.HasFlag(PlatformKeys.Command) && Document is { } doc)
@@ -468,9 +467,9 @@ public sealed partial class PageCanvas
         }, RoutingStrategies.Tunnel);
         box.PropertyChanged += (_, e) =>
         {
-            if ((e.Property == TextBox.SelectionStartProperty || e.Property == TextBox.SelectionEndProperty) && box.IsFocused)
+            if (e.Property.Name is nameof(ITypingBox.SelectionStart) or nameof(ITypingBox.SelectionEnd) && box.IsFocused)
             {
-                _typedRange = (box, Math.Min(box.SelectionStart, box.SelectionEnd), Math.Max(box.SelectionStart, box.SelectionEnd));
+                _typedRange = (typing, Math.Min(typing.SelectionStart, typing.SelectionEnd), Math.Max(typing.SelectionStart, typing.SelectionEnd));
                 Dispatcher.UIThread.Post(UpdateActionBar, DispatcherPriority.Background);
             }
         };
@@ -484,14 +483,14 @@ public sealed partial class PageCanvas
 
         var cmd = PlatformKeys.Command;
         var menu = new MenuFlyout();
-        menu.Items.Add(Item("Cut", box.Cut, new KeyGesture(Key.X, cmd)));
-        menu.Items.Add(Item("Copy", box.Copy, new KeyGesture(Key.C, cmd)));
-        menu.Items.Add(Item("Paste", box.Paste, new KeyGesture(Key.V, cmd)));
+        menu.Items.Add(Item("Cut", typing.Cut, new KeyGesture(Key.X, cmd)));
+        menu.Items.Add(Item("Copy", typing.Copy, new KeyGesture(Key.C, cmd)));
+        menu.Items.Add(Item("Paste", typing.Paste, new KeyGesture(Key.V, cmd)));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Link…", () => Document?.LinkCommand.Execute(null), new KeyGesture(Key.K, cmd)));
         box.ContextFlyout = menu;
     }
 
     /// <summary>For the UI check: the edit box being typed in, if any.</summary>
-    internal TextBox? TypingBoxForCheck => (TextBox?)_lineEditor ?? _boxEditor;
+    internal RichTextBox? TypingBoxForCheck => _lineEditor;
 }

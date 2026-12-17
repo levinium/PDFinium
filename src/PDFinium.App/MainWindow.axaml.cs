@@ -159,7 +159,7 @@ public partial class MainWindow : Window, IShell
         var cmd = PlatformKeys.Command;
         KeyBindings.Clear();
 
-        void Add(Key key, KeyModifiers extra, Func<ICommand?> command, Action<TextBox>? inText = null)
+        void Add(Key key, KeyModifiers extra, Func<ICommand?> command, Func<IEditsText, bool>? inText = null)
         {
             KeyBindings.Add(new KeyBinding
             {
@@ -175,23 +175,26 @@ public partial class MainWindow : Window, IShell
         Add(Key.S, KeyModifiers.Shift, () => model.SaveAsCommand);
         Add(Key.P, KeyModifiers.None, () => model.PrintCommand);
         Add(Key.W, KeyModifiers.None, () => model.CloseCommand);
-        Add(Key.Z, KeyModifiers.None, () => Doc()?.UndoCommand);
-        Add(Key.Z, KeyModifiers.Shift, () => Doc()?.RedoCommand);
-        Add(Key.Y, KeyModifiers.None, () => Doc()?.RedoCommand);
+        // Words being typed on the page undo their own typing first, as Word does; other boxes leave undo to the document.
+        Add(Key.Z, KeyModifiers.None, () => Doc()?.UndoCommand, t => t.Undo());
+        Add(Key.Z, KeyModifiers.Shift, () => Doc()?.RedoCommand, t => t.Redo());
+        Add(Key.Y, KeyModifiers.None, () => Doc()?.RedoCommand, t => t.Redo());
         Add(Key.F, KeyModifiers.None, () => Doc()?.OpenFindCommand);
         Add(Key.D, KeyModifiers.None, () => Doc()?.DuplicateCommand);
         // While typing on the page, Ctrl+K links the words picked in it; not in other boxes.
         Add(Key.K, KeyModifiers.None, () => Doc()?.LinkCommand, typing =>
         {
-            if (typing.FindAncestorOfType<PageCanvas>() != null)
+            if (typing.Owner.FindAncestorOfType<PageCanvas>() != null)
             {
                 Doc()?.LinkCommand.Execute(null);
             }
+
+            return true;
         });
-        Add(Key.X, KeyModifiers.None, () => Doc()?.CutCommand, t => t.Cut());
-        Add(Key.C, KeyModifiers.None, () => Doc()?.CopyCommand, t => t.Copy());
-        Add(Key.V, KeyModifiers.None, () => Doc()?.PasteCommand, t => t.Paste());
-        Add(Key.A, KeyModifiers.None, () => Doc()?.SelectAllCommand, t => t.SelectAll());
+        Add(Key.X, KeyModifiers.None, () => Doc()?.CutCommand, t => Did(t.Cut));
+        Add(Key.C, KeyModifiers.None, () => Doc()?.CopyCommand, t => Did(t.Copy));
+        Add(Key.V, KeyModifiers.None, () => Doc()?.PasteCommand, t => Did(t.Paste));
+        Add(Key.A, KeyModifiers.None, () => Doc()?.SelectAllCommand, t => Did(t.SelectAll));
         Add(Key.OemPlus, KeyModifiers.None, () => Doc()?.ZoomInCommand);
         Add(Key.Add, KeyModifiers.None, () => Doc()?.ZoomInCommand);
         Add(Key.OemMinus, KeyModifiers.None, () => Doc()?.ZoomOutCommand);
@@ -207,13 +210,42 @@ public partial class MainWindow : Window, IShell
     }
 
     /// <summary>The text box with the cursor, if any: select all, cut, copy and paste belong to it then.</summary>
-    private TextBox? FocusedText() => FocusManager?.GetFocusedElement() as TextBox;
+    private IEditsText? FocusedText() => FocusManager?.GetFocusedElement() switch
+    {
+        IEditsText words => words,
+        TextBox box => new TextBoxEditing(box),
+        _ => null,
+    };
+
+    private static bool Did(Action act)
+    {
+        act();
+        return true;
+    }
+
+    /// <summary>A plain text box's editing, for the shortcuts: its own undo is left to the document.</summary>
+    private sealed class TextBoxEditing(TextBox box) : IEditsText
+    {
+        public Visual Owner => box;
+
+        public void Cut() => box.Cut();
+
+        public void Copy() => box.Copy();
+
+        public void Paste() => box.Paste();
+
+        public void SelectAll() => box.SelectAll();
+
+        public bool Undo() => false;
+
+        public bool Redo() => false;
+    }
 
     /// <summary>
     /// Passes a shortcut to whichever command is current when it fires, or, for the text
     /// editing ones, to the text box being typed in.
     /// </summary>
-    private sealed class Forward(Func<ICommand?> target, Action<TextBox>? inText = null, Func<TextBox?>? focusedText = null) : ICommand
+    private sealed class Forward(Func<ICommand?> target, Func<IEditsText, bool>? inText = null, Func<IEditsText?>? focusedText = null) : ICommand
     {
         public event EventHandler? CanExecuteChanged { add { } remove { } }
 
@@ -221,9 +253,8 @@ public partial class MainWindow : Window, IShell
 
         public void Execute(object? parameter)
         {
-            if (inText != null && focusedText?.Invoke() is { } box)
+            if (inText != null && focusedText?.Invoke() is { } box && inText(box))
             {
-                inText(box);
                 return;
             }
 
@@ -235,9 +266,9 @@ public partial class MainWindow : Window, IShell
     }
 
     /// <summary>The macOS menu bar; on Windows and Linux the ribbon does this job.</summary>
-    private static NativeMenu MacMenu(MainViewModel model, Func<TextBox?> focusedText)
+    private static NativeMenu MacMenu(MainViewModel model, Func<IEditsText?> focusedText)
     {
-        NativeMenuItem Item(string header, Func<ICommand?> command, KeyGesture? gesture = null, Action<TextBox>? inText = null) =>
+        NativeMenuItem Item(string header, Func<ICommand?> command, KeyGesture? gesture = null, Func<IEditsText, bool>? inText = null) =>
             new(header) { Command = new Forward(command, inText, focusedText), Gesture = gesture };
 
         var cmd = KeyModifiers.Meta;
@@ -260,15 +291,15 @@ public partial class MainWindow : Window, IShell
             {
                 Menu =
                 [
-                    Item("Undo", () => model.Current?.UndoCommand, new KeyGesture(Key.Z, cmd)),
-                    Item("Redo", () => model.Current?.RedoCommand, new KeyGesture(Key.Z, cmd | KeyModifiers.Shift)),
+                    Item("Undo", () => model.Current?.UndoCommand, new KeyGesture(Key.Z, cmd), t => t.Undo()),
+                    Item("Redo", () => model.Current?.RedoCommand, new KeyGesture(Key.Z, cmd | KeyModifiers.Shift), t => t.Redo()),
                     new NativeMenuItemSeparator(),
-                    Item("Cut", () => model.Current?.CutCommand, new KeyGesture(Key.X, cmd), t => t.Cut()),
-                    Item("Copy", () => model.Current?.CopyCommand, new KeyGesture(Key.C, cmd), t => t.Copy()),
-                    Item("Paste", () => model.Current?.PasteCommand, new KeyGesture(Key.V, cmd), t => t.Paste()),
+                    Item("Cut", () => model.Current?.CutCommand, new KeyGesture(Key.X, cmd), t => Did(t.Cut)),
+                    Item("Copy", () => model.Current?.CopyCommand, new KeyGesture(Key.C, cmd), t => Did(t.Copy)),
+                    Item("Paste", () => model.Current?.PasteCommand, new KeyGesture(Key.V, cmd), t => Did(t.Paste)),
                     Item("Duplicate", () => model.Current?.DuplicateCommand, new KeyGesture(Key.D, cmd)),
                     Item("Delete", () => model.Current?.DeleteCommand),
-                    Item("Select All", () => model.Current?.SelectAllCommand, new KeyGesture(Key.A, cmd), t => t.SelectAll()),
+                    Item("Select All", () => model.Current?.SelectAllCommand, new KeyGesture(Key.A, cmd), t => Did(t.SelectAll)),
                     new NativeMenuItemSeparator(),
                     Item("Find…", () => model.Current?.OpenFindCommand, new KeyGesture(Key.F, cmd)),
                 ],

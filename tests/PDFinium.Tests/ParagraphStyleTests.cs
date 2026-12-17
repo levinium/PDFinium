@@ -46,6 +46,50 @@ public class ParagraphStyleTests
     }
 
     [Fact]
+    public async Task The_editor_lays_out_typed_words_where_the_page_puts_them()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using var doc = await DocumentSession.OpenAsync(path);
+            var spaced = Plain with { LetterSpacing = 1.5 };
+            var added = doc.AddText(0, 72, 500, 220, "Intro words that wrap round onto more lines here\nSecond" + LineBreak + "line", Plain);
+            doc.StyleRange(added, 0, 5, _ => spaced, "Space");
+            doc.SetParagraphs(added, 0, 0, p => p with { LeftIndent = 18, FirstIndent = 12, RightIndent = 10, After = 6, Align = ParagraphAlign.Justify }, "Indent");
+            doc.SetParagraphs(added, 60, 60, p => p with { Before = 9, Spacing = 1.5, Align = ParagraphAlign.Center }, "Spacing");
+
+            var box = doc.BoundsOf(added);
+            var typed = doc.LayOutTyped(added, doc.RunsOf(added), doc.ParagraphsOf(added), box.Width);
+            var (x, top) = doc.TypingOrigin(added, box, typed);
+            var fromEditor = typed.Lines.SelectMany(l => l.Pieces.Select(p => (p.Text, X: x + l.Carets[p.Start - l.Start], Y: top - l.Baseline))).ToList();
+            var onPage = doc.PlacedPieces(added);
+            Assert.Equal(onPage.Select(p => p.Text), fromEditor.Select(p => p.Text));
+            for (var i = 0; i < onPage.Count; i++)
+            {
+                Assert.Equal(onPage[i].X, fromEditor[i].X, 0.01);
+                Assert.Equal(onPage[i].Y, fromEditor[i].Y, 0.01);
+            }
+
+            // The editor is as tall as the text on the page, and every place in the words has a caret.
+            Assert.Equal(box.Height, typed.Height, 0.01);
+            var text = doc.TextOf(added);
+            for (var at = 0; at <= text.Length; at++)
+            {
+                Assert.Contains(typed.Lines, l => at >= l.Start && at <= l.End);
+            }
+
+            // A line ends where its last letter's caret is: letter spacing and the first indent are in the carets.
+            var first = typed.Lines[0];
+            Assert.Equal(18 + 12, first.Carets[0], 0.01);
+            Assert.Equal(first.Pieces[^1].X + first.Pieces[^1].Width, first.Carets[^1], 0.01);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public async Task Each_paragraph_has_its_own_alignment_and_justified_lines_fill_the_width()
     {
         var path = TempPdf();

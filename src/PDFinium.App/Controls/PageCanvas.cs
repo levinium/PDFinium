@@ -23,6 +23,9 @@ namespace PDFinium.App.Controls;
 public static class PlatformKeys
 {
     public static KeyModifiers Command => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+
+    /// <summary>The key held to move or delete a word at a time: Option on a Mac, else Ctrl.</summary>
+    public static KeyModifiers Word => OperatingSystem.IsMacOS() ? KeyModifiers.Alt : KeyModifiers.Control;
 }
 
 /// <summary>
@@ -398,53 +401,9 @@ public sealed partial class PageCanvas : Control
             _editor.Arrange(FieldViewRect(_editing));
         }
 
-        if (_lineEditor != null && _editingLine is { } editingLine && Document is { } lineDoc && PageRect(editingLine.PageIndex) is { } linePage)
+        if (_lineEditor != null && _editingLine is { } editingLine && Document is { } lineDoc && PageRect(editingLine.PageIndex) != null)
         {
-            if (editingLine.Wraps)
-            {
-                var s = Scale;
-                var style = _editingDraft ? lineDoc.PageTextStyle : lineDoc.Session.StyleOf(editingLine);
-                var box = TypingBox(lineDoc, editingLine);
-                var lines = PDFinium.Core.Forms.AppearanceBuilder.Wrap(
-                    t => _editingDraft ? PDFinium.Core.Forms.FontMetrics.Measure(style.Family, style.Bold, style.Italic, t, style.Size) : lineDoc.Session.Measure(editingLine, t, style.Size),
-                    _lineEditor.Text ?? "", Math.Max(style.Size, box.Width)).Count;
-                var step = LineStep(lineDoc, editingLine);
-                var corner = ViewPoint(editingLine.PageIndex, box.Left, box.Top);
-                _lineEditor.Measure(new Size(box.Width * s + 2, double.PositiveInfinity));
-                var tall = Math.Max((Math.Max(1, lines) + 1) * step * s + 2, _lineEditor.DesiredSize.Height + step * s);
-                _lineEditor.Arrange(new Rect(corner.X - 1, corner.Y - 1, box.Width * s + 2, tall));
-            }
-            else if (editingLine is TextLine { Angle: not 0 } turned)
-            {
-                // Turned with the words, its baseline on theirs.
-                var s = Scale;
-                var style = lineDoc.Session.StyleOf(turned);
-                var (ascent, descent) = PDFinium.Core.Forms.FontMetrics.Vertical(style.Family);
-                var moved = lineDoc.Session.EditOf(turned).Bounds is { } b ? (X: b.Left - turned.Bounds.Left, Y: b.Bottom - turned.Bounds.Bottom) : (X: 0.0, Y: 0.0);
-                var origin = ViewPoint(turned.PageIndex, turned.X + moved.X, turned.Y + moved.Y);
-                var up = ascent * style.Size * s + 4;
-                var height = up + descent * style.Size * s + 4;
-                var width = Math.Max(120, lineDoc.Session.Measure(turned, _lineEditor.Text ?? "", style.Size) * s + 48);
-                _lineEditor.RenderTransformOrigin = new RelativePoint(0, up / height, RelativeUnit.Relative);
-                _lineEditor.RenderTransform = new RotateTransform(-turned.Angle);
-                _lineEditor.Arrange(new Rect(origin.X - 4, origin.Y - up, width, height));
-            }
-            else
-            {
-                // From the line's left to the page's right edge, so longer words have room.
-                var r = ToView(editingLine.PageIndex, _typingBounds ?? lineDoc.Session.BoundsOf(editingLine)).Inflate(new Thickness(2, 3));
-                _lineEditor.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                var grow = Math.Max(0, _lineEditor.DesiredSize.Height - r.Height);
-                var width = Math.Max(r.Width, linePage.Right - r.Left);
-                if (TextBreaks.HasBreak(_lineEditor.Text ?? ""))
-                {
-                    _lineEditor.Arrange(new Rect(r.Left, r.Top, width, r.Height + grow)); // Lines of its own: new ones go below, under the same top.
-                }
-                else
-                {
-                    _lineEditor.Arrange(new Rect(r.Left, r.Top - grow, width, r.Height + grow)); // Bigger words typed: room above, on the same baseline.
-                }
-            }
+            ArrangeTyping(lineDoc, editingLine, _lineEditor);
         }
 
         if (_boxEditor != null && _boxDraft is { } draft && PageRect(draft.PageIndex) != null)
@@ -1421,7 +1380,7 @@ public sealed partial class PageCanvas : Control
         }
 
         var lineHeight = (_lineEditor != null ? LineStep(Document!, _editingLine!) : spare * TextBoxLayout.LineSpacing) * Scale;
-        var text = new Rect(r.Left, r.Top, r.Width, Math.Max(lineHeight, r.Height - lineHeight));
+        var text = _lineEditor != null ? r : new Rect(r.Left, r.Top, r.Width, Math.Max(lineHeight, r.Height - lineHeight));
         var (left, right) = SideGrips(text);
         return [(left, -1), (right, 1), (MoveGripAt(text), 0)];
     }
@@ -1488,6 +1447,7 @@ public sealed partial class PageCanvas : Control
         else
         {
             _typingBounds = box;
+            _lineEditor?.Relayout();
         }
 
         InvalidateArrange();
@@ -1509,18 +1469,10 @@ public sealed partial class PageCanvas : Control
         {
             CaretBrush = CaretBrushFor(color),
             SelectionBrush = OnPageSelection,
-            TextWrapping = multi ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            Padding = new Thickness(0),
-            BorderThickness = new Thickness(1),
-            MinHeight = 0,
-            MinWidth = 0,
-            VerticalContentAlignment = multi ? Avalonia.Layout.VerticalAlignment.Top : Avalonia.Layout.VerticalAlignment.Center,
-            Classes = { "ontext" },
+            BorderBrush = HoverLinePen.Brush,
+            // Laid out as the page will have it, so what is typed looks as it will.
+            LayOut = (runs, paragraphs) => doc.Session.LayOutTyped(item, runs, paragraphs, multi ? TypingBox(doc, item).Width : null),
         };
-        if (multi)
-        {
-            box.LineHeight = (draft ? style.Size * DocumentSession.AddedLineSpacing : doc.Session.LineStepOf(item)) * s;
-        }
 
         box.TextChanged += (_, _) => InvalidateArrange();
         box.AddHandler(KeyDownEvent, (_, e) =>
@@ -1554,7 +1506,7 @@ public sealed partial class PageCanvas : Control
         box.LooksChanged += (_, _) => { InvalidateArrange(); doc.ItemSettings?.Refresh(); doc.RefreshNewText(); };
         box.PropertyChanged += (_, e) =>
         {
-            if ((e.Property == TextBox.SelectionStartProperty || e.Property == TextBox.SelectionEndProperty) && box.IsFocused)
+            if ((e.Property == RichTextBox.SelectionStartProperty || e.Property == RichTextBox.SelectionEndProperty) && box.IsFocused)
             {
                 doc.ItemSettings?.Refresh();
                 doc.RefreshNewText();
@@ -1625,11 +1577,6 @@ public sealed partial class PageCanvas : Control
         }, all: box.Range.From == box.Range.To);
         var color = Color.FromRgb((byte)(style.Color >> 16), (byte)(style.Color >> 8), (byte)style.Color);
         box.CaretBrush = CaretBrushFor(color);
-        if (box.AcceptsReturn)
-        {
-            box.LineHeight = style.Size * DocumentSession.AddedLineSpacing * Scale;
-        }
-
         InvalidateArrange();
         InvalidateVisual();
         BackToTyping(box);
@@ -1667,18 +1614,55 @@ public sealed partial class PageCanvas : Control
         }
     }
 
-    /// <summary>The place in an editor's words under a point of this canvas, if it is over them.</summary>
-    private int? CaretAt(TextBox box, Point point)
+    /// <summary>The place in an editor's words under a point of this canvas.</summary>
+    private int? CaretAt(ITypingBox box, Point point)
     {
-        box.UpdateLayout();
-        var presenter = box.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().FirstOrDefault();
-        if (presenter?.TextLayout is not { } layout || this.TranslatePoint(point, presenter) is not { } local)
+        var control = (Control)box;
+        control.UpdateLayout();
+        return this.TranslatePoint(point, control) is { } local ? box.PositionAt(local) : null;
+    }
+
+    /// <summary>
+    /// Puts the editor where the words are on the page: its words' first baseline on theirs, and
+    /// for wrapping text its sides on the box they wrap in. A turned line's editor turns with it.
+    /// </summary>
+    private void ArrangeTyping(DocumentViewModel doc, PageItem item, RichTextBox editor)
+    {
+        var s = Scale;
+        var page = item.PageIndex;
+        var layout = editor.Layout;
+        editor.Measure(Size.Infinity);
+        var size = editor.DesiredSize;
+        var pad = RichTextBox.Pad;
+        if (item.Wraps)
         {
-            return null;
+            var box = TypingBox(doc, item);
+            var (x, top) = _editingDraft ? (box.Left, box.Top) : doc.Session.TypingOrigin(item, box, layout);
+            var corner = ViewPoint(page, x, top);
+            var left = ViewPoint(page, box.Left, box.Top).X;
+            editor.Arrange(new Rect(corner.X - pad, corner.Y - pad, Math.Max(size.Width, (box.Width * s) + (2 * pad) - (corner.X - left)), size.Height));
+            return;
         }
 
-        var hit = layout.HitTestPoint(local);
-        return Math.Clamp(hit.TextPosition + (hit.IsTrailing ? 1 : 0), 0, box.Text?.Length ?? 0);
+        // A line of the file's text: its first baseline stays where it is (or where its move grip took it).
+        var (lineX, lineTop) = doc.Session.TypingOrigin(item, null, layout);
+        var first = layout.Lines.Count > 0 ? layout.Lines[0].Baseline : 0;
+        if (_typingBounds is { } moved)
+        {
+            var was = doc.Session.BoundsOf(item);
+            lineX += moved.Left - was.Left;
+            lineTop += moved.Top - was.Top;
+        }
+
+        var origin = ViewPoint(page, lineX, lineTop - first);
+        var rect = new Rect(origin.X - pad, origin.Y - pad - (first * s), size.Width, size.Height);
+        if (item is TextLine { Angle: not 0 } turned)
+        {
+            editor.RenderTransformOrigin = new RelativePoint(pad, pad + (first * s), RelativeUnit.Absolute);
+            editor.RenderTransform = new RotateTransform(-turned.Angle);
+        }
+
+        editor.Arrange(rect);
     }
 
     private void CloseLineEditor(bool commit)
@@ -2257,7 +2241,7 @@ public sealed partial class PageCanvas : Control
     // Typing into a text box: the box on the page (null while it is new), and the copy being typed into.
     private Comment? _boxTarget;
     private Comment? _boxDraft;
-    private TextBox? _boxEditor;
+    private PlainTypingBox? _boxEditor;
 
     /// <summary>Opens the inline editor on a text box, or on a new one (not on the page until it has text).</summary>
     private void OpenBoxEditor(DocumentViewModel doc, Comment? existing, Comment draft)
@@ -2267,7 +2251,7 @@ public sealed partial class PageCanvas : Control
         _boxTarget = existing;
         _boxDraft = draft;
         var color = Color.FromRgb((byte)(draft.Color >> 16), (byte)(draft.Color >> 8), (byte)draft.Color);
-        var box = new TextBox
+        var box = new PlainTypingBox
         {
             Text = draft.Text,
             FontFamily = FontFamilyFor(FieldFont.Helvetica),

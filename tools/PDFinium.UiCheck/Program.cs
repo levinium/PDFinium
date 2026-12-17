@@ -1580,6 +1580,25 @@ if (canvas.TypingBoxForCheck is PDFinium.App.Controls.RichTextBox breaking)
     Check(canvas.TypingBoxForCheck == breaking && breaking.Text == "Membership renewal\nSecond paragraph\u2028on a new line" && breaking.Paragraphs.Count == 2,
         $"Enter and Shift+Enter add a paragraph and a line while typing ({breaking.Text?.Replace("\n", "[P]").Replace("\u2028", "[L]")}, {breaking.Paragraphs.Count} paragraphs)");
     Shot("17i-typing-paragraphs");
+
+    // The editor's own keys: Up to the line above, Home to its start, Shift+Left to pick, Backspace, and Ctrl+Z.
+    var afterAll = breaking.Text!.Length;
+    window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+    var upAt = breaking.CaretIndex;
+    window.KeyPress(Key.Home, RawInputModifiers.None, PhysicalKey.Home, null);
+    var homeAt = breaking.CaretIndex;
+    Check(upAt > 19 && upAt <= 35 && homeAt == 19, $"Up goes to the line above and Home to its start ({upAt}, {homeAt})");
+    window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.End, null);
+    window.KeyPress(Key.Left, RawInputModifiers.Shift, PhysicalKey.ArrowLeft, null);
+    window.KeyPress(Key.Left, RawInputModifiers.Shift, PhysicalKey.ArrowLeft, null);
+    Check(breaking.Range == (33, 35), $"Shift+Left picks letters ({breaking.Range})");
+    window.KeyPress(Key.Back, RawInputModifiers.None, PhysicalKey.Backspace, null);
+    Pump(100);
+    Check(breaking.Text == "Membership renewal\nSecond paragra\u2028on a new line", $"Backspace deletes the picked letters ({breaking.Text?.Replace("\n", "[P]").Replace("\u2028", "[L]")})");
+    window.KeyPress(Key.Z, FinishMods, PhysicalKey.Z, null);
+    Pump(100);
+    Check(breaking.Text!.Length == afterAll && breaking.Range == (33, 35), "Ctrl+Z in the editor puts them back, picked");
+    breaking.CaretIndex = afterAll;
     window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
     Pump(400);
     var broken = doc.Session.LayOut(titleLine).Select(l => l.Text).ToList();
@@ -1685,12 +1704,12 @@ if (newText != null)
     DragTo(moveFrom, new Point(moveFrom.X + 30 * doc.Zoom * 96 / 72, moveFrom.Y));
     Pump(600);
     var moved = doc.Session.BoundsOf(newText);
-    Check(Math.Abs(moved.Left - (textAfter.Left + 30)) < 1 && Math.Abs(moved.Top - textAfter.Top) < 0.5 && !canvas.GetVisualChildren().OfType<TextBox>().Any(),
+    Check(Math.Abs(moved.Left - (textAfter.Left + 30)) < 1 && Math.Abs(moved.Top - textAfter.Top) < 0.5 && canvas.TypingBoxForCheck == null,
         $"dragging the move handle of picked text moves it without starting to type ({textAfter.Left:0} to {moved.Left:0})");
     var border = PagePoint(moved.Left, 792 - (moved.Top + moved.Bottom) / 2);
     Click(new Point(border.X - 3, border.Y));
     Pump();
-    Check(!canvas.GetVisualChildren().OfType<TextBox>().Any() && ReferenceEquals(doc.SelectedItem, newText), "clicking the border of text picks it without starting to type");
+    Check(canvas.TypingBoxForCheck == null && ReferenceEquals(doc.SelectedItem, newText), "clicking the border of text picks it without starting to type");
 
     // The full colour picker sets any colour.
     if (doc.ItemSettings is { } textSettings)
@@ -1741,12 +1760,20 @@ if (newText != null)
             Check(canvas.TypingBoxForCheck == paraBox && paraBox.Paragraphs.Count == 2
                 && paraBox.Paragraphs[0].Align == PDFinium.Core.Text.ParagraphAlign.Center && paraBox.Paragraphs[1].Align == PDFinium.Core.Text.ParagraphAlign.Right,
                 $"while typing, alignment in the panel sets just the paragraph at the caret ({string.Join(", ", paraBox.Paragraphs.Select(p => p.Align))})");
+            // Indents show in the editor while typing, where the page will put the words.
+            doc.ItemSettings!.Layout.RightIndent = 20;
+            Pump(300);
+            var typedLast = paraBox.Layout.Lines[^1];
+            Check(Math.Abs(typedLast.Carets[^1] - (paraBox.Layout.Width - 20)) < 0.5,
+                $"a right indent set while typing shows in the editor at once ({typedLast.Carets[^1]:0.#} of {paraBox.Layout.Width:0.#})");
             Shot("19f-typing-paragraph-aligned");
             window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
             Pump(400);
             Check(doc.Session.ParagraphsOf(newText).Select(p => p.Align).SequenceEqual([PDFinium.Core.Text.ParagraphAlign.Center, PDFinium.Core.Text.ParagraphAlign.Right])
                 && doc.Session.TextOf(newText).EndsWith("\nSecond", StringComparison.Ordinal),
                 $"Ctrl+Enter keeps each paragraph's alignment ({doc.Session.TextOf(newText).Replace("\n", "[P]")})");
+            var pageLast = doc.Session.LayOut(newText)[^1];
+            Check(Math.Abs(pageLast.Right - (doc.Session.BoundsOf(newText).Width - 20)) < 0.5, $"the page puts the indented line where the editor showed it ({pageLast.Right:0.#})");
             Shot("19g-paragraphs-aligned-on-page");
         }
         else
@@ -1925,9 +1952,9 @@ if (para != null)
     Pump();
     Check(doc.ItemSettings is { KindLabel: "Paragraph on the Page" }, "clicking it picks the whole paragraph");
     // The caret goes where the words were clicked: here, just after "The quick".
-    var caretAt = window.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsFocused)?.CaretIndex;
+    var caretAt = canvas.TypingBoxForCheck is { IsFocused: true } clickedBox ? clickedBox.CaretIndex : (int?)null;
     Check(caretAt is >= 6 and <= 12, $"the caret goes where the words were clicked ({caretAt})");
-    var paraEditor = window.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsFocused);
+    var paraEditor = canvas.TypingBoxForCheck;
     if (paraEditor != null)
     {
         paraEditor.CaretIndex = paraEditor.Text?.Length ?? 0;
@@ -1969,7 +1996,7 @@ if (turnedLine != null)
     Pump();
     window.KeyTextInput("Sideways words");
     Pump();
-    var turnedEditor = window.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsFocused);
+    var turnedEditor = canvas.TypingBoxForCheck;
     Check(turnedEditor?.RenderTransform is Avalonia.Media.RotateTransform { Angle: < -44 and > -46 }, "the box being typed in is turned with the words");
     Shot("20b-turned-typing");
     window.KeyPress(Key.Enter, FinishMods, PhysicalKey.Enter, null);
