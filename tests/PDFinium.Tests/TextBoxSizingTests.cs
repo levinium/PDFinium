@@ -1,4 +1,5 @@
 using PDFinium.Core;
+using PDFinium.Core.Annotations;
 using PDFinium.Core.Forms;
 using PDFinium.Core.Text;
 using PDFinium.Pdfium;
@@ -232,6 +233,57 @@ public class TextBoxSizingTests
                 Assert.Equal(bottom, doc.BoundsOf(added).Bottom, 0.5);
                 doc.EditText(added, "One line");
                 Assert.Equal(bottom, doc.BoundsOf(added).Bottom, 0.5);
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task A_text_box_comment_fits_its_words_or_keeps_a_set_size_and_aligns_them_and_keeps_both_when_saved()
+    {
+        var path = TempPdf();
+        try
+        {
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                // As wide and as tall as its words: one line per line typed, kept at its top.
+                var fit = new Comment { Kind = CommentKind.TextBox, Rect = new PdfRect(72, 600, 272, 620), Text = "One line\nTwo", Sizing = TextSizing.AutoWidth };
+                var fitBox = TextBoxLayout.Bounds(fit);
+                Assert.Equal(2, TextBoxLayout.Lines(fit).Count);
+                Assert.Equal(620, fitBox.Top, 0.01);
+                Assert.Equal(TextBoxLayout.Height(fit), fitBox.Height, 0.01);
+                Assert.True(fitBox.Width < 80, $"as wide as its words: {fitBox.Width}");
+
+                // A set height with the words at its bottom; the box grows up once they need more room.
+                var low = new Comment { Kind = CommentKind.TextBox, Rect = new PdfRect(72, 400, 200, 500), Text = "Low", Sizing = TextSizing.Fixed, VAlign = TextVAlign.Bottom };
+                Assert.Equal(100, TextBoxLayout.Bounds(low).Height, 0.01);
+                Assert.Equal(400, TextBoxLayout.WordsTop(low) - TextBoxLayout.Height(low), 0.01);
+                low.Text = string.Join("\n", Enumerable.Repeat("Line", 10));
+                Assert.Equal(400, TextBoxLayout.Bounds(low).Bottom, 0.01);
+                Assert.True(TextBoxLayout.Bounds(low).Top > 500);
+                low.Text = "Low";
+
+                // A height that fits its words, aligned to the middle, keeps its middle.
+                var middle = new Comment { Kind = CommentKind.TextBox, Rect = new PdfRect(300, 300, 400, 340), Text = "Mid", Sizing = TextSizing.AutoHeight, VAlign = TextVAlign.Middle };
+                var middleBox = TextBoxLayout.Bounds(middle);
+                Assert.Equal(320, (middleBox.Top + middleBox.Bottom) / 2, 0.01);
+
+                doc.Comments.Add(fit);
+                doc.Comments.Add(low);
+                doc.Comments.Add(middle);
+                await doc.SaveAsync();
+            }
+
+            await using (var doc = await DocumentSession.OpenAsync(path))
+            {
+                var boxes = doc.Comments.Where(c => c.IsTextBox).ToList();
+                Assert.Equal(3, boxes.Count);
+                Assert.Contains(boxes, c => c.Sizing == TextSizing.AutoWidth && c.Text == "One line\nTwo" && TextBoxLayout.Lines(c).Count == 2);
+                Assert.Contains(boxes, c => c is { Sizing: TextSizing.Fixed, VAlign: TextVAlign.Bottom } && Math.Abs(TextBoxLayout.Bounds(c).Height - 100) < 0.01);
+                Assert.Contains(boxes, c => c is { Sizing: TextSizing.AutoHeight, VAlign: TextVAlign.Middle } && Math.Abs((TextBoxLayout.Bounds(c).Top + TextBoxLayout.Bounds(c).Bottom) / 2 - 320) < 0.01);
             }
         }
         finally

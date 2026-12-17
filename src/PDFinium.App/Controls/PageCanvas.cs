@@ -425,10 +425,14 @@ public sealed partial class PageCanvas : Control
 
         if (_boxEditor != null && _boxDraft is { } draft && PageRect(draft.PageIndex) != null)
         {
+            // Over the words, where they sit in the box; a box as wide as its words never wraps, with room to type on.
             var s = Scale;
-            var corner = ToView(draft.PageIndex, new PdfRect(draft.Rect.Left, draft.Rect.Top, draft.Rect.Left, draft.Rect.Top)).TopLeft;
             var bounds = TextBoxLayout.Bounds(draft);
-            _boxEditor.Arrange(new Rect(corner, new Size((bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom + draft.FontSize * TextBoxLayout.LineSpacing) * s)));
+            var wordsTop = TextBoxLayout.WordsTop(draft);
+            var fits = DocumentSession.FitsWidth(draft.Sizing);
+            _boxEditor.TextWrapping = fits ? TextWrapping.NoWrap : TextWrapping.Wrap;
+            var corner = ToView(draft.PageIndex, new PdfRect(bounds.Left, wordsTop, bounds.Left, wordsTop)).TopLeft;
+            _boxEditor.Arrange(new Rect(corner, new Size((bounds.Width + (fits ? draft.FontSize : 0)) * s, (TextBoxLayout.Height(draft) + draft.FontSize * TextBoxLayout.LineSpacing) * s)));
         }
 
         ArrangeBar();
@@ -1418,7 +1422,7 @@ public sealed partial class PageCanvas : Control
 
         if (_boxEditor != null && _boxDraft is { } draft && Pages[draft.PageIndex].Geometry.Rotate == 0)
         {
-            return (draft.PageIndex, draft.Rect);
+            return (draft.PageIndex, TextBoxLayout.Bounds(draft));
         }
 
         return null;
@@ -1433,6 +1437,11 @@ public sealed partial class PageCanvas : Control
     /// <summary>The whole box of the text being typed, in the page's own units.</summary>
     private (int Page, PdfRect Box)? TypingFrameBox()
     {
+        if (_boxEditor != null && _boxDraft is { } boxDraft)
+        {
+            return Pages[boxDraft.PageIndex].Geometry.Rotate == 0 && PageRect(boxDraft.PageIndex) != null ? (boxDraft.PageIndex, TextBoxLayout.Bounds(boxDraft)) : null;
+        }
+
         if (Document is not { } doc || _lineEditor is not { } editor || _editingLine is not { } item)
         {
             return null;
@@ -1455,8 +1464,8 @@ public sealed partial class PageCanvas : Control
     }
 
     /// <summary>
-    /// The grips of what is being typed in: text has the grips it has when picked (corners, sides,
-    /// top and bottom, the move handle); a text box comment its sides and move handle.
+    /// The grips of what is being typed in: the grips it has when picked (corners, sides, top and
+    /// bottom, the move handle), for page text and text box comments alike.
     /// </summary>
     private List<(Point P, int Code)> TypingGrips()
     {
@@ -1471,16 +1480,7 @@ public sealed partial class PageCanvas : Control
             return DocumentSession.CanSize(item) ? TextGrips(r) : [(MoveGripAt(r), MoveGrip)];
         }
 
-        if (_boxEditor is not { } boxEditor || TypingArea() is null)
-        {
-            return [];
-        }
-
-        var lineHeight = _boxDraft!.FontSize * TextBoxLayout.LineSpacing * Scale;
-        var b = boxEditor.Bounds;
-        var text = new Rect(b.Left, b.Top, b.Width, Math.Max(lineHeight, b.Height - lineHeight));
-        var (left, right) = SideGrips(text);
-        return [(left, 4), (right, 5), (MoveGripAt(text), MoveGrip)];
+        return _boxEditor != null && TypingFrame() is { } boxFrame ? TextGrips(boxFrame.Inflate(1.5)) : [];
     }
 
     private int? TypingGripAt(Point p)
@@ -1535,26 +1535,17 @@ public sealed partial class PageCanvas : Control
         }
 
         var page = ToUser(area.Page, pageRect);
-        var (dx, dy) = ((p.X - _dragStart.X) / Scale, -(p.Y - _dragStart.Y) / Scale);
         var r = _typingStart;
-        var box = _typingSide switch
-        {
-            MoveGrip => MovedWithin(r, dx, dy, page),
-            4 => r with { Left = Math.Clamp(r.Left + dx, page.Left, r.Right - 24) },
-            5 => r with { Right = Math.Clamp(r.Right + dx, r.Left + 24, page.Right) },
-            8 => r with { Top = Math.Clamp(r.Top + dy, r.Bottom + 4, page.Top) },
-            9 => r with { Bottom = Math.Clamp(r.Bottom + dy, page.Bottom, r.Top - 4) },
-            _ => new PdfRect(
-                _typingSide is 0 or 3 ? Math.Clamp(r.Left + dx, page.Left, r.Right - 24) : r.Left,
-                _typingSide is 2 or 3 ? Math.Clamp(r.Bottom + dy, page.Bottom, r.Top - 4) : r.Bottom,
-                _typingSide is 1 or 2 ? Math.Clamp(r.Right + dx, r.Left + 24, page.Right) : r.Right,
-                _typingSide is 0 or 1 ? Math.Clamp(r.Top + dy, r.Bottom + 4, page.Top) : r.Top),
-        };
-
+        var box = GripDragged(r, _typingSide, (p.X - _dragStart.X) / Scale, -(p.Y - _dragStart.Y) / Scale, page);
         if (_boxDraft is { } boxDraft && _boxEditor != null)
         {
-            boxDraft.Rect = box;
+            // Moved, its own box goes as far as the outline did; resized, it takes the dragged box.
+            var start = _typingItemStart;
+            var (mx, my) = (box.Left - r.Left, box.Top - r.Top);
+            boxDraft.Rect = _typingSide == MoveGrip ? new PdfRect(start.Left + mx, start.Bottom + my, start.Right + mx, start.Top + my) : box;
+            boxDraft.Sizing = _typingSide == MoveGrip ? _typingSizing : SizingAfter(_typingSizing, _typingSide);
             InvalidateArrange();
+            InvalidateVisual();
             return;
         }
 
@@ -1584,6 +1575,25 @@ public sealed partial class PageCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>
+    /// A box with one grip dragged by (<paramref name="dx"/>, <paramref name="dy"/>) points, as text's
+    /// grips drag: the move handle moves it, a side, the top or bottom moves that edge, a corner two.
+    /// It stays on the page and never gets narrower than 24 points or shorter than 4.
+    /// </summary>
+    private static PdfRect GripDragged(PdfRect r, int grip, double dx, double dy, PdfRect page) => grip switch
+    {
+        MoveGrip => MovedWithin(r, dx, dy, page),
+        4 => r with { Left = Math.Clamp(r.Left + dx, page.Left, r.Right - 24) },
+        5 => r with { Right = Math.Clamp(r.Right + dx, r.Left + 24, page.Right) },
+        8 => r with { Top = Math.Clamp(r.Top + dy, r.Bottom + 4, page.Top) },
+        9 => r with { Bottom = Math.Clamp(r.Bottom + dy, page.Bottom, r.Top - 4) },
+        _ => new PdfRect(
+            grip is 0 or 3 ? Math.Clamp(r.Left + dx, page.Left, r.Right - 24) : r.Left,
+            grip is 2 or 3 ? Math.Clamp(r.Bottom + dy, page.Bottom, r.Top - 4) : r.Bottom,
+            grip is 1 or 2 ? Math.Clamp(r.Right + dx, r.Left + 24, page.Right) : r.Right,
+            grip is 0 or 1 ? Math.Clamp(r.Top + dy, r.Bottom + 4, page.Top) : r.Top),
+    };
+
     /// <summary>A grip or the outline of what is being typed in, pressed: dragged as when picked, then typing carries on.</summary>
     private bool StartTypingGrip(DocumentViewModel doc, Point p, int grip, PointerPressedEventArgs e)
     {
@@ -1597,8 +1607,8 @@ public sealed partial class PageCanvas : Control
         _dragMoved = false;
         _typingSide = grip;
         _typingStart = typing.Box;
-        _typingSizing = _editingLine is { } typedItem ? doc.Session.SizingOf(typedItem) : TextSizing.AutoWidth;
-        _typingItemStart = _editingLine is { } held && !_editingDraft ? doc.Session.BoundsOf(held) : typing.Box;
+        _typingSizing = _editingLine is { } typedItem ? doc.Session.SizingOf(typedItem) : _boxDraft?.Sizing ?? TextSizing.AutoWidth;
+        _typingItemStart = _editingLine is { } held ? (_editingDraft ? typing.Box : doc.Session.BoundsOf(held)) : _boxDraft?.Rect ?? typing.Box;
         e.Pointer.Capture(this);
         e.Handled = true;
         return true;
@@ -1954,10 +1964,10 @@ public sealed partial class PageCanvas : Control
         return bitmap;
     }
 
-    /// <summary>Pictures, upright in the page's own space (so they turn with a rotated page, as in the saved file).</summary>
     /// <summary>All of them, or just <paramref name="only"/>.</summary>
     private static IEnumerable<Comment> Only(Comment? only, IEnumerable<Comment> all) => only != null ? [only] : all;
 
+    /// <summary>Pictures, upright in the page's own space (so they turn with a rotated page, as in the saved file).</summary>
     private void DrawImages(DrawingContext context, DocumentViewModel doc, List<int> visible, Comment? only = null)
     {
         var s = Scale;
@@ -2310,10 +2320,11 @@ public sealed partial class PageCanvas : Control
     private IEnumerable<Comment> TextBoxes() =>
         Document!.Session.Comments.Where(c => c.IsTextBox && !c.IsReply && c.PageIndex >= 0 && c.PageIndex < _pageTops.Length);
 
-    /// <summary>The selected text box whose left or right edge is under the pointer: dragging it sets the width the text wraps to.</summary>
-    private Comment? TextBoxEdgeAt(Point p) => TextBoxSideAt(p)?.Box;
-
-    private (Comment Box, int Side)? TextBoxSideAt(Point p)
+    /// <summary>
+    /// The picked text box's grip under the pointer, as page text has them: a side sets the width,
+    /// the top or bottom the height, a corner both. The move handle is <see cref="TextBoxAt"/>'s.
+    /// </summary>
+    private (Comment Box, int Code)? TextBoxGripAt(Point p)
     {
         if (Document?.SelectedComment is not { IsTextBox: true } c || ReferenceEquals(c, _boxTarget) || c.PageIndex >= _pageTops.Length
             || Pages[c.PageIndex].Geometry.Rotate != 0)
@@ -2321,30 +2332,32 @@ public sealed partial class PageCanvas : Control
             return null;
         }
 
-        var r = ToView(c.PageIndex, TextBoxLayout.Bounds(c));
-        if (p.Y < r.Top - 2 || p.Y > r.Bottom + 2)
+        foreach (var (grip, code) in TextGrips(ToView(c.PageIndex, TextBoxLayout.Bounds(c)).Inflate(1)))
         {
-            return null;
+            if (code != MoveGrip && OnGrip(p, grip, code))
+            {
+                return (c, code);
+            }
         }
 
-        var (leftGrip, rightGrip) = SideGrips(r.Inflate(1));
-        bool On(Point g) => Math.Abs(p.X - g.X) <= HandleSize && Math.Abs(p.Y - g.Y) <= HandleSize;
-        return On(rightGrip) || Math.Abs(p.X - r.Right) <= 4 ? (c, 1) : On(leftGrip) || Math.Abs(p.X - r.Left) <= 4 ? (c, -1) : null;
+        return null;
     }
 
     private Comment? TextBoxAt(Point p) =>
         TextBoxes().LastOrDefault(c => !ReferenceEquals(c, _boxTarget) && ToView(c.PageIndex, TextBoxLayout.Bounds(c)).Inflate(2).Contains(p))
         ?? (Document?.SelectedComment is { IsTextBox: true } picked && !ReferenceEquals(picked, _boxTarget) && picked.PageIndex < _pageTops.Length
-            && Pages[picked.PageIndex].Geometry.Rotate == 0 && OnGrip(p, MoveGripAt(ToView(picked.PageIndex, TextBoxLayout.Bounds(picked)).Inflate(1)), MoveGrip) ? picked : null);
+            && Pages[picked.PageIndex].Geometry.Rotate == 0 && OnGrip(p, TextMoveGripAt(ToView(picked.PageIndex, TextBoxLayout.Bounds(picked)).Inflate(1)), MoveGrip) ? picked : null);
 
     /// <summary>
     /// Where a text box's first line starts on screen and which way its text runs: the top-left
     /// corner of the box as the page is stored, turned with the page.
     /// </summary>
-    private Matrix BoxTransform(Comment c)
+    private Matrix BoxTransform(Comment c) => BoxTransform(c.PageIndex, c.Rect.Left, c.Rect.Top);
+
+    private Matrix BoxTransform(int page, double left, double top)
     {
-        var corner = ToView(c.PageIndex, new PdfRect(c.Rect.Left, c.Rect.Top, c.Rect.Left, c.Rect.Top)).TopLeft;
-        var angle = Pages[c.PageIndex].Geometry.Rotate * Math.PI / 180;
+        var corner = ToView(page, new PdfRect(left, top, left, top)).TopLeft;
+        var angle = Pages[page].Geometry.Rotate * Math.PI / 180;
         return Matrix.CreateRotation(angle) * Matrix.CreateTranslation(corner);
     }
 
@@ -2359,10 +2372,10 @@ public sealed partial class PageCanvas : Control
         {
             var bounds = TextBoxLayout.Bounds(c);
             var brush = new SolidColorBrush(Color.FromRgb((byte)(c.Color >> 16), (byte)(c.Color >> 8), (byte)c.Color));
-            using (context.PushTransform(BoxTransform(c)))
+            using (context.PushTransform(BoxTransform(c.PageIndex, bounds.Left, bounds.Top)))
             using (context.PushOpacity(c.Resolved ? 0.5 : 1))
             {
-                var y = TextBoxLayout.Inset + c.FontSize * ascent;
+                var y = bounds.Top - TextBoxLayout.WordsTop(c) + TextBoxLayout.Inset + c.FontSize * ascent;
                 foreach (var line in TextBoxLayout.Lines(c))
                 {
                     var text = Text(line, c.FontSize * s, brush, Helvetica);
@@ -2375,12 +2388,19 @@ public sealed partial class PageCanvas : Control
                     var outline = new Rect(0, 0, (bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom) * s).Inflate(1);
                     context.DrawRectangle(null, MarkupSelectedPen, outline);
 
-                    // The grips on the left and right for setting the width.
-                    var (leftGrip, rightGrip) = SideGrips(outline);
+                    // The grips page text has: corners, sides, top and bottom, and the move handle.
                     var gripPen = new Pen(MarkupSelectedPen.Brush, 1);
-                    DrawGrip(context, leftGrip, gripPen);
-                    DrawGrip(context, rightGrip, gripPen);
-                    DrawMoveGrip(context, MoveGripAt(outline), gripPen);
+                    foreach (var (grip, code) in Pages[c.PageIndex].Geometry.Rotate == 0 ? TextGrips(outline) : [])
+                    {
+                        if (code == MoveGrip)
+                        {
+                            DrawMoveGrip(context, grip, gripPen);
+                        }
+                        else
+                        {
+                            DrawGrip(context, grip, gripPen);
+                        }
+                    }
                 }
             }
         }
@@ -2410,8 +2430,8 @@ public sealed partial class PageCanvas : Control
             SelectionBrush = OnPageSelection,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            Padding = new Thickness(Math.Max(0, TextBoxLayout.Inset * s - 1)),
-            BorderThickness = new Thickness(1),
+            Padding = new Thickness(TextBoxLayout.Inset * s),
+            BorderThickness = new Thickness(0),
             MinHeight = 0,
             MinWidth = 0,
             RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute),
@@ -2493,6 +2513,9 @@ public sealed partial class PageCanvas : Control
                     {
                         target.Rect = draft.Rect;
                     }
+
+                    target.Sizing = draft.Sizing;
+                    target.VAlign = draft.VAlign;
 
                     if (target.Text != text)
                     {
@@ -3582,14 +3605,15 @@ public sealed partial class PageCanvas : Control
             return;
         }
 
-        if (TextBoxSideAt(p) is { } edge)
+        if (TextBoxGripAt(p) is { } boxGrip)
         {
-            var widening = edge.Box;
-            _typingSide = edge.Side;
+            var resizing = boxGrip.Box;
+            _typingSide = boxGrip.Code;
+            _typingSizing = resizing.Sizing;
             _drag = Drag.WidenText;
-            _dragPage = widening.PageIndex;
-            _movingNote = widening;
-            _noteStart = widening.Rect;
+            _dragPage = resizing.PageIndex;
+            _movingNote = resizing;
+            _noteStart = TextBoxLayout.Bounds(resizing);
             _dragGroup = doc.Session.Undo.Group("Resize text");
             e.Pointer.Capture(this);
             e.Handled = true;
@@ -3891,13 +3915,9 @@ public sealed partial class PageCanvas : Control
             case Drag.ShapeHandle when _movingNote is { } gripped:
                 ResizeShape(gripped, Clamp(p, PageRect(_dragPage)!.Value));
                 break;
-            case Drag.WidenText when _movingNote is { } widened:
-                var pageRight = ToUser(_dragPage, PageRect(_dragPage)!.Value).Right;
-                var pageLeft = ToUser(_dragPage, PageRect(_dragPage)!.Value).Left;
-                var shift = (p.X - _dragStart.X) / Scale;
-                widened.Rect = _typingSide < 0
-                    ? _noteStart with { Left = Math.Clamp(_noteStart.Left + shift, pageLeft, _noteStart.Right - 24) }
-                    : _noteStart with { Right = Math.Clamp(_noteStart.Right + shift, _noteStart.Left + 24, pageRight) };
+            case Drag.WidenText when _movingNote is { } resized:
+                resized.Rect = GripDragged(_noteStart, _typingSide, (p.X - _dragStart.X) / Scale, -(p.Y - _dragStart.Y) / Scale, ToUser(_dragPage, PageRect(_dragPage)!.Value));
+                resized.Sizing = SizingAfter(_typingSizing, _typingSide);
                 break;
             case Drag.MoveNote when _movingNote is { } moving:
                 var bounds = PageRect(_dragPage)!.Value;
@@ -3956,9 +3976,10 @@ public sealed partial class PageCanvas : Control
         FontSize = c.FontSize,
         Color = c.Color,
         Text = c.Text,
+        Sizing = c.Sizing,
+        VAlign = c.VAlign,
     };
 
-    /// <summary>Picks the text between where the drag began and the pointer, line by line.</summary>
     /// <summary>A plain click on linked text, picking words: follows the link if the pointer doesn't move.</summary>
     private Comment? _followOnClick;
 
@@ -4179,7 +4200,7 @@ public sealed partial class PageCanvas : Control
         {
             Cursor = ShapeHandleAt(p) is { } overGrip ? new Cursor(overGrip.Shape.IsLine ? StandardCursorType.Cross
                     : overGrip.Handle is 0 or 2 ? StandardCursorType.TopLeftCorner : StandardCursorType.TopRightCorner)
-                : TextBoxEdgeAt(p) != null ? new Cursor(StandardCursorType.SizeWestEast)
+                : TextBoxGripAt(p) is { } textBoxGrip ? new Cursor(GripCursor(textBoxGrip.Code))
                 : ShapeAt(p) != null || ImageAt(p) != null ? new Cursor(StandardCursorType.SizeAll)
                 : NoteAt(p) != null || TextBoxAt(p) != null || (!doc.FieldsFill && FieldAt(p) != null) ? new Cursor(StandardCursorType.SizeAll)
                 : LinkAt(p) != null ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
@@ -4371,8 +4392,9 @@ public sealed partial class PageCanvas : Control
             var draft = doc.NewTextBox(_dragPage, corner.Left, corner.Top, ToUser(_dragPage, page).Right);
             if (DrawnTextBox() is { } boxArea)
             {
-                // The drawn box: its width to wrap in, its height the least the box will be.
+                // The drawn box: its width to wrap in, the height fitting the words, as drawn page text is.
                 draft.Rect = ToUser(_dragPage, boxArea);
+                draft.Sizing = TextSizing.AutoHeight;
             }
 
             if (!keepTool)

@@ -1001,12 +1001,15 @@ Pump();
 window.KeyTextInput("Signed in person, see attached");
 Pump();
 Check(doc.Session.Comments.All(c => !c.IsTextBox) && doc.Tool == EditorTool.Select, "a text box is not on the page until it is finished");
+Check(canvas.TypingGripsForCheck().Count == 9 && canvas.TypingBoxForCheck == null,
+    $"a text box being typed has the grips page text has, around one outline ({canvas.TypingGripsForCheck().Count} grips)");
 Shot("14-typing-text");
 Click(PagePoint(450, 330));
 Pump();
 var typed = doc.Session.Comments.FirstOrDefault(c => c.IsTextBox);
-Check(typed is { Text: "Signed in person, see attached", FontSize: 12 } && Math.Abs(typed.Rect.Left - 340) < 1.5,
-    $"clicking away puts the text on the page where it was clicked ({typed?.Text})");
+Check(typed is { Text: "Signed in person, see attached", FontSize: 12, Sizing: PDFinium.Core.Text.TextSizing.AutoWidth } && Math.Abs(typed.Rect.Left - 340) < 1.5
+    && TextBoxLayout.Lines(typed).Count == 1,
+    $"clicking away puts the text on the page where it was clicked, as wide and tall as its words ({typed?.Text}, {typed?.Sizing})");
 DoubleClick(PagePoint(350, 126));
 Pump();
 window.KeyPress(Key.End, RawInputModifiers.None, PhysicalKey.End, null);
@@ -1034,11 +1037,27 @@ if (typed != null)
     Pump();
     var edge = TextBoxLayout.Bounds(typed);
     var middle = (edge.Top + edge.Bottom) / 2;
-    var widthBefore = typed.Rect.Right - typed.Rect.Left;
-    var linesBefore = TextBoxLayout.Lines(typed).Count;
-    DragTo(PagePoint(edge.Right, 792 - middle), PagePoint(edge.Right + 120, 792 - middle));
-    Check(typed.Rect.Right - typed.Rect.Left > widthBefore + 50 && TextBoxLayout.Lines(typed).Count < linesBefore,
-        $"dragging the right edge widens the text box and rewraps it ({widthBefore:0} to {typed.Rect.Right - typed.Rect.Left:0}pt)");
+    var widthBefore = edge.Width;
+    var sideGrip = GripRightOf(edge.Right, 792 - middle);
+    DragTo(sideGrip, new Point(sideGrip.X - 100 * doc.Zoom * 96 / 72, sideGrip.Y));
+    Check(Math.Abs(TextBoxLayout.Bounds(typed).Width - (widthBefore - 100)) < 1.5 && TextBoxLayout.Lines(typed).Count > 1 && typed.Sizing == PDFinium.Core.Text.TextSizing.AutoHeight,
+        $"dragging the right grip sets the text box's width, its words wrap and its height still fits them ({widthBefore:0} to {TextBoxLayout.Bounds(typed).Width:0}pt, {TextBoxLayout.Lines(typed).Count} lines, {typed.Sizing})");
+
+    // The Comments panel: the width and height each fit the words or are set, and the words align in a set height.
+    typedThread!.FitWidth = true;
+    Check(typed.Sizing == PDFinium.Core.Text.TextSizing.AutoWidth && TextBoxLayout.Lines(typed).Count == 1 && typedThread.FitHeight,
+        $"Fit to Words for the width puts the words on one line and leaves the height fitting them ({typed.Sizing})");
+    typedThread.FitWidth = false;
+    Check(typed.Sizing == PDFinium.Core.Text.TextSizing.AutoHeight && TextBoxLayout.Lines(typed).Count == 1, $"and off, the width is set where it was ({typed.Sizing})");
+    typedThread.BoxWidth = widthBefore - 100;
+    typedThread.FitHeight = false;
+    typedThread.BoxHeight = 60;
+    typedThread.SetVAlignCommand.Execute("Bottom");
+    Pump();
+    var setBox = TextBoxLayout.Bounds(typed);
+    Check(typed is { Sizing: PDFinium.Core.Text.TextSizing.Fixed, VAlign: PDFinium.Core.Text.TextVAlign.Bottom } && Math.Abs(setBox.Height - 60) < 0.5
+        && Math.Abs(TextBoxLayout.WordsTop(typed) - TextBoxLayout.Height(typed) - setBox.Bottom) < 0.5 && !typedThread.FitWidth && TextBoxLayout.Lines(typed).Count > 1,
+        $"a set height of 60 with the words at its bottom, the width still set ({typed.Sizing}, {typed.VAlign}, {setBox.Height:0}pt)");
 }
 
 Shot("15-text");
@@ -2038,16 +2057,28 @@ DragTo(PagePoint(60, 280), PagePoint(200, 320));
 Pump();
 window.KeyTextInput("Comment box drawn");
 Pump();
-var boxGrip = GripRightOf(200, 300);
+var boxGrip = GripRightOf(200, 280 + (2 * TextBoxLayout.Inset + doc.TextBoxSize * TextBoxLayout.LineSpacing) / 2);
 DragTo(boxGrip, new Point(boxGrip.X + 60 * viewScale, boxGrip.Y));
 Pump();
 window.KeyTextInput(" wider");
 Pump();
+var boxBottomGrip = canvas.TypingGripsForCheck().Where(g => g.Code == 9).Select(g => (Point?)g.P).FirstOrDefault();
+var boxHeightFrom = 2 * TextBoxLayout.Inset + doc.TextBoxSize * TextBoxLayout.LineSpacing;
+if (boxBottomGrip is { } boxBottomAt)
+{
+    var from = canvas.TranslatePoint(boxBottomAt, window)!.Value;
+    DragTo(from, new Point(from.X, from.Y + 40 * viewScale));
+    Pump();
+}
+
+Shot("19m-typing-comment-box");
 Click(PagePoint(500, 120));
 Pump();
 var drawnComment = doc.Session.Comments.LastOrDefault(c => c.IsTextBox);
 Check(drawnComment is { Text: "Comment box drawn wider" } && Math.Abs(drawnComment.Rect.Left - 60) < 1 && Math.Abs(drawnComment.Rect.Right - 260) < 1.5,
     $"a text box comment takes the dragged size, and widens while typing ({drawnComment?.Rect.Left:0} to {drawnComment?.Rect.Right:0}, \"{drawnComment?.Text}\")");
+Check(drawnComment is { Sizing: PDFinium.Core.Text.TextSizing.Fixed } && Math.Abs(TextBoxLayout.Bounds(drawnComment).Height - (boxHeightFrom + 40)) < 1.5,
+    $"and its bottom grip dragged while typing sets its height ({drawnComment?.Sizing}, {(drawnComment == null ? 0 : TextBoxLayout.Bounds(drawnComment).Height):0}pt)");
 
 // Arrange: the filled box goes behind everything, then back in front with Ctrl+Shift+].
 if (newBox != null)
@@ -2083,7 +2114,8 @@ Check(readNote is { Resolved: true } && reread.Comments.Any(c => ReferenceEquals
 Check(reread.Comments.Any(c => c.Kind == CommentKind.Highlight && c.Quads.Count == 1), "and the highlight");
 Check(reread.Comments.Count(c => c.IsShape) == 3, "and the shapes");
 Check(reread.Comments.Any(c => c is { IsImage: true, Image: { Width: 200, Height: 100, HasAlpha: true } }), "and the picture, with its transparency");
-Check(reread.Comments.Any(c => c is { IsTextBox: true, Text: "Signed in person, see attached", FontSize: 16, Color: 0x1565C0 }), "and the text, with its size and colour");
+Check(reread.Comments.Any(c => c is { IsTextBox: true, Text: "Signed in person, see attached", FontSize: 16, Color: 0x1565C0, Sizing: PDFinium.Core.Text.TextSizing.Fixed, VAlign: PDFinium.Core.Text.TextVAlign.Bottom }
+    && Math.Abs(TextBoxLayout.Bounds(c).Height - 60) < 0.5), "and the text, with its size, colour, set height and alignment");
 var savedText = Wait(reread.Pdfium.ReadPageContentAsync(0));
 Check(string.Concat(savedText.Chars.Select(c => (char)c.CodePoint)).Contains("Membership renewal", StringComparison.Ordinal)
     && !doc.Session.Undo.CanUndo, "and the edited title, after which the edit is part of the file");

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using PDFinium.Core.Forms;
+using PDFinium.Core.Text;
 using PDFinium.Pdfium;
 
 namespace PDFinium.Core.Annotations;
@@ -153,6 +154,16 @@ public sealed class Comment : INotifyPropertyChanged
     /// <summary>A text box's font size in points.</summary>
     public double FontSize { get => _fontSize; set => Set(ref _fontSize, Math.Clamp(value, 4, 144)); }
 
+    private TextSizing _sizing = TextSizing.AutoHeight;
+
+    /// <summary>A text box: whether its width and its height each fit its words or are set (<see cref="Rect"/> holds a set size).</summary>
+    public TextSizing Sizing { get => _sizing; set => Set(ref _sizing, value); }
+
+    private TextVAlign _vAlign;
+
+    /// <summary>A text box: where its words sit in a set height, and the edge it grows away from.</summary>
+    public TextVAlign VAlign { get => _vAlign; set => Set(ref _vAlign, value); }
+
     private IReadOnlyList<PdfRect> _quads = [];
 
     /// <summary>
@@ -238,7 +249,7 @@ public sealed class Comment : INotifyPropertyChanged
     /// <summary>Marked done (Acrobat's "Completed" review state). Only notes are resolved, not replies.</summary>
     public bool Resolved { get => _resolved; set => Set(ref _resolved, value); }
 
-    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends, Link, Opacity, Quads);
+    internal CommentValues Values() => new(PageIndex, Rect, Text, Author, Color, Resolved, FontSize, LineWidth, Ends, Link, Opacity, Quads, Sizing, VAlign);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -272,4 +283,4 @@ public sealed class Comment : INotifyPropertyChanged
 }
 
 /// <summary>The parts of a comment PDFinium edits, compared to decide whether it changed.</summary>
-internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends, LinkTarget? Link, double Opacity, IReadOnlyList<PdfRect> Quads);
+internal sealed record CommentValues(int PageIndex, PdfRect Rect, string Text, string Author, uint Color, bool Resolved, double FontSize, double LineWidth, PdfRect Ends, LinkTarget? Link, double Opacity, IReadOnlyList<PdfRect> Quads, TextSizing Sizing, TextVAlign VAlign);

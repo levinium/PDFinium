@@ -233,7 +233,7 @@ public static class CommentReader
             }
         }
 
-        return new Comment
+        var built = new Comment
         {
             Image = kind == CommentKind.Image ? ReadImage(source, dict) : null,
             IsSignature = kind == CommentKind.Image && Text(source, dict, "Subj") == "Signature",
@@ -255,6 +255,16 @@ public static class CommentReader
             Color = kind == CommentKind.TextBox ? TextColor(da) : ColorOf(source.Get<ArrayToken>(dict, "C"), Comment.DefaultColorFor(kind)),
             Modified = ParseDate(Text(source, dict, "M")) ?? ParseDate(Text(source, dict, "CreationDate")) ?? DateTimeOffset.MinValue,
         };
+        if (kind == CommentKind.TextBox)
+        {
+            // How PDFinium sized it; a box from elsewhere keeps its size if taller than its words, else fits them.
+            built.VAlign = (PDFinium.Core.Text.TextVAlign)Math.Clamp(source.Get<NumericToken>(dict, TextBoxLayout.VAlignKey)?.Int ?? 0, 0, 2);
+            built.Sizing = source.Get<NumericToken>(dict, TextBoxLayout.SizingKey) is { } sizing
+                ? (PDFinium.Core.Text.TextSizing)Math.Clamp(sizing.Int, 0, 3)
+                : rect.Top - rect.Bottom > TextBoxLayout.Height(built) + 0.5 ? PDFinium.Core.Text.TextSizing.Fixed : PDFinium.Core.Text.TextSizing.AutoHeight;
+        }
+
+        return built;
     }
 
     /// <summary>A link's target: /Dest, or a GoTo or URI action; null for anything else.</summary>

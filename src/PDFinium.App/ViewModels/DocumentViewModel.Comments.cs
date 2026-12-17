@@ -3,7 +3,9 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PDFinium.Core;
 using PDFinium.Core.Annotations;
+using PDFinium.Core.Text;
 using PDFinium.Pdfium;
 
 namespace PDFinium.App.ViewModels;
@@ -109,6 +111,107 @@ public sealed partial class CommentThread : ObservableObject
     {
         OnPropertyChanged(nameof(IsSelected));
         OnPropertyChanged(nameof(ShowsOrder));
+        OnPropertyChanged(nameof(ShowsBoxSize));
+    }
+
+    // ---- A picked text box's size: its width and its height each fit the words or are set, as page text's do.
+
+    public bool ShowsBoxSize => IsSelected && Note.IsTextBox;
+
+    public bool FitWidth
+    {
+        get => DocumentSession.FitsWidth(Note.Sizing);
+        set
+        {
+            if (value != FitWidth)
+            {
+                // Set: as wide as the words are now, so nothing moves until it is changed.
+                var bounds = TextBoxLayout.Bounds(Note);
+                Resize(value ? Note.Rect : FittedRect() with { Right = bounds.Right + 0.5 }, DocumentSession.SizingFor(value, FitHeight), Note.VAlign, value ? "Fit width to words" : "Set width");
+            }
+        }
+    }
+
+    public bool FitHeight
+    {
+        get => DocumentSession.FitsHeight(Note.Sizing);
+        set
+        {
+            if (value != FitHeight)
+            {
+                // Fit: the box closes around the words where they sit. Set: as tall as it is now.
+                Resize(value ? TextBoxLayout.WordsBox(Note) : TextBoxLayout.Bounds(Note), DocumentSession.SizingFor(FitWidth, value), Note.VAlign, value ? "Fit height to words" : "Set height");
+            }
+        }
+    }
+
+    public double BoxWidth
+    {
+        get => Math.Round(TextBoxLayout.Bounds(Note).Width, 1);
+        set
+        {
+            if (Math.Abs(value - BoxWidth) > 0.05)
+            {
+                var r = FittedRect();
+                Resize(r with { Right = r.Left + Math.Max(24, value) }, DocumentSession.SizingFor(false, FitHeight), Note.VAlign, "Set width");
+            }
+        }
+    }
+
+    public double BoxHeight
+    {
+        get => Math.Round(TextBoxLayout.Bounds(Note).Height, 1);
+        set
+        {
+            if (Math.Abs(value - BoxHeight) > 0.05)
+            {
+                var r = TextBoxLayout.Bounds(Note);
+                Resize(r with { Bottom = r.Top - Math.Max(4, value) }, DocumentSession.SizingFor(FitWidth, false), Note.VAlign, "Set height");
+            }
+        }
+    }
+
+    public bool IsVAlignTop => Note.VAlign == TextVAlign.Top;
+
+    public bool IsVAlignMiddle => Note.VAlign == TextVAlign.Middle;
+
+    public bool IsVAlignBottom => Note.VAlign == TextVAlign.Bottom;
+
+    /// <summary>Where the words sit: a box as tall as its words stays where it is, and grows away from that edge as lines are added.</summary>
+    [RelayCommand]
+    private void SetVAlign(string align)
+    {
+        var to = Enum.Parse<TextVAlign>(align);
+        if (to != Note.VAlign)
+        {
+            Resize(FitHeight ? TextBoxLayout.Bounds(Note) : Note.Rect, Note.Sizing, to, "Vertical alignment");
+        }
+
+        OnPropertyChanged(nameof(IsVAlignTop));
+        OnPropertyChanged(nameof(IsVAlignMiddle));
+        OnPropertyChanged(nameof(IsVAlignBottom));
+    }
+
+    /// <summary>Where the box is, its height kept as stored: a height that fits the words stays anchored where it is.</summary>
+    private PdfRect FittedRect() => FitHeight ? TextBoxLayout.Bounds(Note) : Note.Rect with { Right = TextBoxLayout.Bounds(Note).Right };
+
+    private void Resize(PdfRect rect, TextSizing sizing, TextVAlign align, string what)
+    {
+        using (_owner.Session.Undo.Group(what))
+        {
+            Note.Rect = rect;
+            Note.Sizing = sizing;
+            Note.VAlign = align;
+        }
+    }
+
+    /// <summary>The box changed, here or on the page: the panel shows it.</summary>
+    internal void RefreshBox()
+    {
+        foreach (var name in (string[])[nameof(FitWidth), nameof(FitHeight), nameof(BoxWidth), nameof(BoxHeight), nameof(IsVAlignTop), nameof(IsVAlignMiddle), nameof(IsVAlignBottom)])
+        {
+            OnPropertyChanged(name);
+        }
     }
 
     /// <summary>A picked picture, shape or text box: it can go in front of or behind the others.</summary>
@@ -341,20 +444,23 @@ public sealed partial class DocumentViewModel
         }
     }
 
-    /// <summary>Places a note with its top-left corner at <paramref name="x"/>, <paramref name="y"/> (user space).</summary>
     /// <summary>The size and colour the next text box gets: whatever was used last.</summary>
     public double TextBoxSize { get; set; } = TextBoxLayout.DefaultSize;
 
     public uint TextBoxColor { get; set; }
 
-    /// <summary>A text box to type into at a point, not yet on the page: <see cref="AddTextBox"/> adds it once it has text.</summary>
-    public Comment NewTextBox(int pageIndex, double left, double top, double pageRight)
+    /// <summary>
+    /// A text box to type into at a point, not yet on the page: <see cref="AddTextBox"/> adds it
+    /// once it has text. It is as wide and as tall as its words, as clicked page text is.
+    /// </summary>
+    public Comment NewTextBox(int pageIndex, double left, double top, double pageRight, TextSizing sizing = TextSizing.AutoWidth)
     {
         var width = Math.Max(24, Math.Min(TextBoxLayout.DefaultWidth, pageRight - left));
         var height = 2 * TextBoxLayout.Inset + TextBoxSize * TextBoxLayout.LineSpacing;
         return new Comment
         {
             Kind = CommentKind.TextBox,
+            Sizing = sizing,
             PageIndex = pageIndex,
             Rect = new PdfRect(left, top - height, left + width, top),
             FontSize = TextBoxSize,
@@ -582,9 +688,15 @@ public sealed partial class DocumentViewModel
             ShapeWidth = shape.LineWidth;
         }
 
+        if (sender is Comment { IsTextBox: true } box && e.PropertyName is nameof(Comment.Rect) or nameof(Comment.Sizing) or nameof(Comment.VAlign)
+            or nameof(Comment.Text) or nameof(Comment.FontSize))
+        {
+            Threads.FirstOrDefault(t => ReferenceEquals(t.Note, box))?.RefreshBox();
+        }
+
         // Anything drawn on the page: the canvas redraws.
         if (e.PropertyName is nameof(Comment.Rect) or nameof(Comment.Resolved) or nameof(Comment.Color) or nameof(Comment.LineWidth)
-            or nameof(Comment.Ends) or nameof(Comment.FontSize) or nameof(Comment.Text))
+            or nameof(Comment.Ends) or nameof(Comment.FontSize) or nameof(Comment.Text) or nameof(Comment.Sizing) or nameof(Comment.VAlign))
         {
             Changed?.Invoke(this, EventArgs.Empty);
         }

@@ -375,6 +375,8 @@ public static class CommentWriter
         dict["C"] = null; // No border colour: the text carries the colour.
         dict["RC"] = null;
         dict["AP"] = new PdfDict().Set("N", writer.Add(TextBoxLayout.Appearance(c)));
+        dict[TextBoxLayout.SizingKey] = new PdfNumber((int)c.Sizing);
+        dict[TextBoxLayout.VAlignKey] = c.VAlign == PDFinium.Core.Text.TextVAlign.Top ? null : new PdfNumber((int)c.VAlign);
     }
 
     /// <summary>What a shape needs beyond any comment: its outline, fill, line ends and how it looks.</summary>
