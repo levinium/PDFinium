@@ -479,6 +479,8 @@ public static class FormWriter
                 break;
             case FieldKind.ListBox:
                 dict["AP"] = new PdfDict().Set("N", Form(AppearanceBuilder.ListBox(field, field.Value, w, h)));
+                var listTop = AppearanceBuilder.ListTop(field, field.Value, h);
+                dict["TI"] = listTop > 0 ? PdfNumber.Int(listTop) : null;
                 break;
             case FieldKind.Signature:
                 dict["AP"] = new PdfDict().Set("N", Form(AppearanceBuilder.Signature(field, w, h)));

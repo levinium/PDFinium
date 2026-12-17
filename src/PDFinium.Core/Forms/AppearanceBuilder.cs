@@ -107,24 +107,50 @@ public static class AppearanceBuilder
         return s.Done();
     }
 
+    /// <summary>Room on a dropdown's right for its arrow, which Chrome draws there and PDFinium shows on the page.</summary>
+    public const double ArrowRoom = 13;
+
     public static Appearance Dropdown(FormField field, string value, double w, double h)
     {
         var copy = field.Clone();
         copy.Multiline = false;
+        copy.FontSize = DropdownTextSize(field, value, w, h);
         return Text(copy, value, w, h);
+    }
+
+    /// <summary>A dropdown's text size: Auto fits the words in the room left of its arrow, as a single-line field's does.</summary>
+    public static double DropdownTextSize(FormField field, string value, double w, double h)
+    {
+        var copy = field.Clone();
+        copy.Multiline = false;
+        return TextSize(copy, value, Math.Max(1, w - ArrowRoom), h);
+    }
+
+    /// <summary>A list box's text size: Auto is 12 points, as Acrobat and Chrome draw it; the list scrolls rather than shrinks.</summary>
+    public static double ListSize(FormField field) => field.FontSize > 0 ? field.FontSize : DefaultAutoSize;
+
+    /// <summary>
+    /// The first option a list box shows: the top, or far enough down that the chosen option is the
+    /// last row, so it can be seen. Saved as /TI, which Acrobat and Chrome start the list from.
+    /// </summary>
+    public static int ListTop(FormField field, string value, double h)
+    {
+        var rows = Math.Max(1, (int)Math.Floor((h - Padding) / (ListSize(field) * 1.15)));
+        var index = field.Options.ToList().IndexOf(value);
+        return index < rows ? 0 : index - rows + 1;
     }
 
     public static Appearance ListBox(FormField field, string value, double w, double h)
     {
         var s = new ContentWriter();
         Border(s, field, w, h);
-        var size = field.FontSize > 0 ? field.FontSize : DefaultAutoSize;
+        var size = ListSize(field);
         var font = FontMetrics.ResourceName(field.Font);
         var (ascent, _) = FontMetrics.Vertical(field.Font);
         var leading = size * 1.15;
         s.Line("/Tx BMC").Line("q").Line($"{N(1)} {N(1)} {N(w - 2)} {N(h - 2)} re W n");
         var top = h - Padding;
-        foreach (var option in field.Options)
+        foreach (var option in field.Options.Skip(ListTop(field, value, h)))
         {
             if (top - leading < 0)
             {

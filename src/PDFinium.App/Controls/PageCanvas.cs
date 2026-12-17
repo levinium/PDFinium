@@ -3020,9 +3020,9 @@ public sealed partial class PageCanvas : Control
         var view = Pages[f.PageIndex].Geometry.Rotate is 90 or 270 ? (W: f.Rect.Top - f.Rect.Bottom, H: f.Rect.Right - f.Rect.Left) : (W: f.Rect.Right - f.Rect.Left, H: f.Rect.Top - f.Rect.Bottom);
         if (f.Kind == FieldKind.ListBox)
         {
-            var size = (f.FontSize > 0 ? f.FontSize : AppearanceBuilder.DefaultAutoSize) * s;
+            var size = AppearanceBuilder.ListSize(f) * s;
             var y = r.Y + AppearanceBuilder.Padding * s;
-            foreach (var option in f.Options)
+            foreach (var option in f.Options.Skip(AppearanceBuilder.ListTop(f, f.Value, view.H)))
             {
                 if (option == f.Value)
                 {
@@ -3059,7 +3059,7 @@ public sealed partial class PageCanvas : Control
             return;
         }
 
-        var pt = AppearanceBuilder.TextSize(f, value, view.W, view.H) * s;
+        var pt = (f.Kind == FieldKind.Dropdown ? AppearanceBuilder.DropdownTextSize(f, value, view.W, view.H) : AppearanceBuilder.TextSize(f, value, view.W, view.H)) * s;
         var brush = f.Kind == FieldKind.Signature ? Brushes.Gray : Brushes.Black;
         var formatted = Text(value, pt, brush, typeface);
         if (f.Multiline)
@@ -3073,7 +3073,7 @@ public sealed partial class PageCanvas : Control
         var x = f.Align switch
         {
             TextAlign.Center => r.X + (r.Width - formatted.Width) / 2,
-            TextAlign.Right => r.Right - AppearanceBuilder.Padding * s - formatted.Width,
+            TextAlign.Right => r.Right - ((f.Kind == FieldKind.Dropdown ? AppearanceBuilder.ArrowRoom : 0) + AppearanceBuilder.Padding) * s - formatted.Width,
             _ => r.X + AppearanceBuilder.Padding * s,
         };
         context.DrawText(formatted, new Point(x, r.Y + (r.Height - formatted.Height) / 2));

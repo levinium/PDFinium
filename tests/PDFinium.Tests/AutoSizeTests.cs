@@ -1,8 +1,10 @@
+using System.Text;
 using PDFinium.Core.Forms;
+using PDFinium.Core.Pdf;
 
 namespace PDFinium.Tests;
 
-/// <summary>A text field's Auto size, as Acrobat and Chrome pick it.</summary>
+/// <summary>Auto sizes of text, dropdown and list box fields, and a list box's scroll, as Acrobat and Chrome draw them.</summary>
 public class AutoSizeTests
 {
     private static FormField Field(bool multiline) => new() { Kind = FieldKind.Text, Font = FieldFont.Helvetica, Multiline = multiline };
@@ -22,6 +24,37 @@ public class AutoSizeTests
         Assert.True(shrunk < 18 / 1.35);
         Assert.Equal(116, FontMetrics.Measure(FieldFont.Helvetica, longWords, shrunk), 0.01);
         Assert.Equal(4, AppearanceBuilder.TextSize(field, string.Concat(Enumerable.Repeat(longWords, 10)), 120, 20));
+    }
+
+    [Fact]
+    public void A_dropdowns_words_fit_beside_its_arrow()
+    {
+        var field = new FormField { Kind = FieldKind.Dropdown, Font = FieldFont.Helvetica, Options = ["A long choice that needs to shrink"] };
+        var words = "A long choice that needs to shrink";
+        var size = AppearanceBuilder.DropdownTextSize(field, words, 120, 20);
+        Assert.Equal(120 - AppearanceBuilder.ArrowRoom - 2 * AppearanceBuilder.Padding, FontMetrics.Measure(FieldFont.Helvetica, words, size), 0.01);
+        Assert.Equal(18 / 1.35, AppearanceBuilder.DropdownTextSize(field, "S", 120, 20), 0.01);
+    }
+
+    [Fact]
+    public void A_list_box_is_12_points_and_scrolls_to_show_its_choice_and_saves_where_it_starts()
+    {
+        var options = Enumerable.Range(1, 10).Select(i => $"Option {i}").ToList();
+        var field = new FormField { Name = "pick", Kind = FieldKind.ListBox, PageIndex = 0, Rect = new(72, 200, 200, 240), Options = [.. options], Value = "Option 8" };
+        Assert.Equal(12, AppearanceBuilder.ListSize(field));
+
+        // Two rows fit in 40 points: the eighth option is the second row, the list starting at the seventh.
+        Assert.Equal(6, AppearanceBuilder.ListTop(field, "Option 8", 40));
+        Assert.Equal(0, AppearanceBuilder.ListTop(field, "Option 2", 40));
+        var drawn = Encoding.Latin1.GetString(AppearanceBuilder.ListBox(field, "Option 8", 128, 40).Content);
+        Assert.Contains("(Option 8)", drawn);
+        Assert.DoesNotContain("(Option 1)", drawn);
+
+        // Saved as /TI, so Acrobat and Chrome start the list there too.
+        var pdf = SamplePdf.Create();
+        using var source = PdfSource.Open(pdf);
+        var saved = Encoding.Latin1.GetString(FormWriter.Save(source, FormReader.Read(source), [field]));
+        Assert.Contains("/TI 6", saved);
     }
 
     [Fact]
