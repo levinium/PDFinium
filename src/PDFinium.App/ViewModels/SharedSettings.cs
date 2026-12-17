@@ -19,6 +19,26 @@ public sealed class SharedSettings(DocumentViewModel doc) : INotifyPropertyChang
 
     public bool HasTextFields => Texts.Any();
 
+    /// <summary>Check boxes and radio buttons picked, with every button in a picked radio's group: a group shares one style.</summary>
+    private IEnumerable<FormField> Buttons
+    {
+        get
+        {
+            var radios = doc.Selected.Where(f => f.Kind == FieldKind.Radio).Select(f => f.Name).ToHashSet(StringComparer.Ordinal);
+            return doc.Selected.Where(f => f.Kind == FieldKind.CheckBox)
+                .Concat(doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio && radios.Contains(f.Name)));
+        }
+    }
+
+    public bool HasButtons => Buttons.Any();
+
+    /// <summary>The mark shown when on: check, circle, cross, diamond, square or star (see <see cref="FormField.Marks"/>).</summary>
+    public char? Mark
+    {
+        get => Common(Buttons, f => f.OnMark);
+        set => Apply(Buttons, "Style", f => f.Mark = value ?? f.Mark, value != null);
+    }
+
     public bool? Required
     {
         get => Common(All, f => f.Required);

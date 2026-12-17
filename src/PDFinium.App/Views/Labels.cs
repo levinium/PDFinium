@@ -12,6 +12,19 @@ public static class Labels
 
     public static IReadOnlyList<TextAlign> Aligns { get; } = Enum.GetValues<TextAlign>();
 
+    /// <summary>The marks a check box or radio button can show, as Acrobat's Check Box Style offers them.</summary>
+    public static IReadOnlyList<char> Marks { get; } = [.. FormField.Marks];
+
+    public static IValueConverter Mark { get; } = new FuncValueConverter<char, string>(m => m switch
+    {
+        'l' => "Circle",
+        '8' => "Cross",
+        'u' => "Diamond",
+        'n' => "Square",
+        'H' => "Star",
+        _ => "Check",
+    });
+
     /// <summary>Acrobat's own date formats, which every viewer's form scripts understand.</summary>
     public static IReadOnlyList<string> DateFormats { get; } =
         ["mm/dd/yyyy", "m/d/yyyy", "dd/mm/yyyy", "d/m/yyyy", "yyyy-mm-dd", "mmm d, yyyy", "d mmm yyyy", "mmmm d, yyyy", "mm/yy"];

@@ -435,6 +435,7 @@ public sealed partial class DocumentViewModel : ObservableObject, IAsyncDisposab
         {
             field.Name = group.Name;
             field.ShowBorder = group.ShowBorder;
+            field.Mark = group.Mark;
             field.ExportValue = UniqueExport(group.Name);
         }
         else

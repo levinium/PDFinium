@@ -236,6 +236,22 @@ doc.UndoCommand.Execute(null);
 doc.Select(third);
 Pump();
 
+// Style: a radio button's picked mark goes to every button in its group, as one undo step.
+var markStyle = window.GetLogicalDescendants().OfType<ComboBox>().FirstOrDefault(c => c.Name == "MarkStyle" && c.IsEffectivelyVisible);
+Check(markStyle?.SelectedItem is 'l', $"a radio button's Style shows Circle, its usual mark ({markStyle?.SelectedItem})");
+if (markStyle != null)
+{
+    markStyle.SelectedItem = 'H';
+    Pump();
+}
+
+var styledGroup = doc.Session.Fields.Where(f => f.Kind == FieldKind.Radio && f.Name == third.Name).ToList();
+Check(styledGroup.Count > 1 && styledGroup.All(f => f.OnMark == 'H'), $"picking Star gives every button in the group a star ({string.Concat(styledGroup.Select(f => f.OnMark))})");
+Shot("05b-radio-star-style");
+doc.Session.Undo.Undo();
+Pump();
+Check(styledGroup.All(f => f.OnMark == 'l') && markStyle?.SelectedItem is 'l', "and undoes as one step");
+
 // The group's name tag picks the whole group; copied whole, it pastes as a new group.
 var tagAt = canvas.RadioGroupTagForCheck(third);
 Click(canvas.TranslatePoint(tagAt.Center, window)!.Value);

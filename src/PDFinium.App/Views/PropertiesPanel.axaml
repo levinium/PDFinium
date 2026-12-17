@@ -223,6 +223,17 @@
           <CheckBox Content="Read Only" IsChecked="{Binding ReadOnly}" />
         </WrapPanel>
         <CheckBox Content="Show Border and Background" Margin="0,4,0,0" IsChecked="{Binding ShowBorder}" />
+        <StackPanel IsVisible="{Binding HasButtons}">
+          <TextBlock Classes="label" Text="Style" />
+          <ComboBox x:Name="SharedMarkStyle" ItemsSource="{x:Static v:Labels.Marks}" SelectedItem="{Binding Mark}" HorizontalAlignment="Stretch" PlaceholderText="Mixed"
+                    ToolTip.Tip="The mark the check boxes and radio buttons show when on">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Char">
+                <TextBlock Text="{Binding Converter={x:Static v:Labels.Mark}}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
         </StackPanel>
         </Border>
         <Border Classes="card" IsVisible="{Binding HasTextFields}">
@@ -278,6 +289,15 @@
           <TextBox Text="{Binding ExportValue}" />
           <TextBlock Classes="hint" Margin="0,3,0,0" Text="What the form stores when this is ticked." />
           <CheckBox Content="On by Default" Margin="0,8,0,0" x:Name="DefaultOn" />
+          <TextBlock Classes="label" Text="Style" />
+          <ComboBox x:Name="MarkStyle" ItemsSource="{x:Static v:Labels.Marks}" SelectedItem="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).Shared.Mark, FallbackValue={x:Null}}" HorizontalAlignment="Stretch"
+                    ToolTip.Tip="The mark it shows when on. Every button in a radio group shares one">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Char">
+                <TextBlock Text="{Binding Converter={x:Static v:Labels.Mark}}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
 
           <!-- A radio button's group: what it is, and the way to add the other choices. -->
           <StackPanel IsVisible="{Binding Kind, Converter={x:Static v:Labels.Is}, ConverterParameter=Radio}">
