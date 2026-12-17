@@ -34,9 +34,9 @@
           <SolidColorBrush x:Key="ToolHover" Color="#38383D" />
           <SolidColorBrush x:Key="CardBg" Color="#2C2C30" />
           <SolidColorBrush x:Key="CardLine" Color="#3A3A3F" />
-          <SolidColorBrush x:Key="SegBg" Color="#1F1F22" />
-          <SolidColorBrush x:Key="SegOn" Color="#46464C" />
-          <SolidColorBrush x:Key="SegOnLine" Color="#55555C" />
+          <SolidColorBrush x:Key="SegBg" Color="#18181B" />
+          <SolidColorBrush x:Key="SegOn" Color="#5A5A62" />
+          <SolidColorBrush x:Key="SegOnLine" Color="#76767F" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

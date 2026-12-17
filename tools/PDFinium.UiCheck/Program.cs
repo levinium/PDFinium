@@ -1940,6 +1940,12 @@ if (autoText != null)
     Check(doc.Session.SizingOf(autoText) == PDFinium.Core.Text.TextSizing.AutoWidth && doc.Session.LayOut(autoText).Count == 1 && Math.Abs(doc.Session.BoundsOf(autoText).Left - sizedFrom.Left) < 0.01,
         $"Auto Width in the panel puts the words back on one line, where they start ({doc.Session.LayOut(autoText).Count} lines)");
     Shot("19j-text-panel-auto-width");
+    var lightTheme = Application.Current!.RequestedThemeVariant;
+    Application.Current.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+    Pump(300);
+    Shot("19j-text-panel-dark");
+    Application.Current.RequestedThemeVariant = lightTheme;
+    Pump(300);
     if (window.GetVisualDescendants().OfType<PDFinium.App.Views.PropertiesPanel>().FirstOrDefault()?.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is { } panelScroll)
     {
         panelScroll.Offset = new Vector(0, 520);
