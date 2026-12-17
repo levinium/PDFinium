@@ -1011,12 +1011,14 @@ Click(PagePoint((titleFirst.Left + titleLast.Right) / 2, titleMiddle));
 Check(ReferenceEquals(doc.SelectedComment, highlight) && doc.Threads.Any(t => t.Note == highlight && t.KindLabel == "Highlight"), "clicking a highlight selects its card");
 
 // Text on the page: click with the Text tool, type, click away; double-click to change it.
+var undoBeforeTyping = doc.Session.Undo.UndoName;
 doc.SetToolCommand.Execute(EditorTool.AddText);
 Click(PagePoint(340, 120));
 Pump();
 window.KeyTextInput("Signed in person, see attached");
 Pump();
-Check(doc.Session.Comments.All(c => !c.IsTextBox) && doc.Tool == EditorTool.Select, "a text box is not on the page until it is finished");
+Check(doc.SelectedComment is { IsTextBox: true, Text: "Signed in person, see attached" } && doc.Threads.Any(t => t.Note == doc.SelectedComment) && doc.Tool == EditorTool.Select && doc.Session.Undo.UndoName == undoBeforeTyping,
+    "a text box being typed is picked and listed, so its settings show, but isn't an undo step until it is finished");
 Check(canvas.TypingGripsForCheck().Count == 9 && canvas.TypingBoxForCheck == null,
     $"a text box being typed has the grips page text has, around one outline ({canvas.TypingGripsForCheck().Count} grips)");
 Shot("14-typing-text");
@@ -2095,6 +2097,54 @@ Check(drawnComment is { Text: "Comment box drawn wider" } && Math.Abs(drawnComme
     $"a text box comment takes the dragged size, and widens while typing ({drawnComment?.Rect.Left:0} to {drawnComment?.Rect.Right:0}, \"{drawnComment?.Text}\")");
 Check(drawnComment is { Sizing: PDFinium.Core.Text.TextSizing.Fixed } && Math.Abs(TextBoxLayout.Bounds(drawnComment).Height - (boxHeightFrom + 40)) < 1.5,
     $"and its bottom grip dragged while typing sets its height ({drawnComment?.Sizing}, {(drawnComment == null ? 0 : TextBoxLayout.Bounds(drawnComment).Height):0}pt)");
+
+// A new text box's size picked in the Comments panel while it is typed: the words take it and the typing goes on.
+var undoBeforeDraft = doc.Session.Undo.UndoName;
+doc.SetToolCommand.Execute(EditorTool.AddText);
+Click(PagePoint(60, 345));
+Pump();
+window.KeyTextInput("Sized while typed");
+Pump();
+var draftBox = doc.SelectedComment;
+var sizeBox = window.GetVisualDescendants().OfType<ComboBox>()
+    .FirstOrDefault(c => c.Name == "TextSize" && c.IsEffectivelyVisible && c.DataContext is CommentThread t && ReferenceEquals(t.Note, draftBox));
+Check(draftBox is { IsTextBox: true } && sizeBox != null && doc.Session.Undo.UndoName == undoBeforeDraft,
+    $"a new text box's settings show in the Comments panel while it is typed ({sizeBox != null}, {doc.Session.Undo.UndoName})");
+if (sizeBox != null)
+{
+    sizeBox.Focus();
+    Pump();
+    sizeBox.SelectedItem = 24.0;
+    Pump();
+}
+
+window.KeyTextInput(" and more");
+Pump();
+Check(canvas.TypingGripsForCheck().Count == 9 && draftBox is { FontSize: 24 },
+    $"picking its size there keeps it being typed, at the new size ({canvas.TypingGripsForCheck().Count} grips, {draftBox?.FontSize})");
+Shot("19n-comment-size-while-typing");
+Click(PagePoint(500, 120));
+Pump();
+Check(draftBox is { Text: "Sized while typed and more", FontSize: 24 } && doc.Session.Comments.Contains(draftBox),
+    $"clicking away keeps the words at that size (\"{draftBox?.Text}\", {draftBox?.FontSize})");
+doc.SelectComment(null);
+window.MouseMove(PagePoint(70, 352));
+Pump();
+Check(ReferenceEquals(canvas.HoverBoxForCheck, draftBox), "pointing at a text box comment shows its speech bubble");
+Shot("19o-comment-bubble");
+window.MouseMove(PagePoint(500, 120));
+Pump();
+Check(canvas.HoverBoxForCheck == null, "and pointing away hides it");
+doc.Session.Undo.Undo();
+Pump();
+Check(draftBox != null && !doc.Session.Comments.Contains(draftBox) && doc.Session.Undo.UndoName == undoBeforeDraft, "and one undo takes the whole box off");
+doc.SetToolCommand.Execute(EditorTool.AddText);
+Click(PagePoint(60, 345));
+Pump();
+var emptyDraft = doc.SelectedComment;
+Click(PagePoint(500, 120));
+Pump();
+Check(emptyDraft != null && !doc.Session.Comments.Contains(emptyDraft) && doc.Session.Undo.UndoName == undoBeforeDraft, "a text box left empty leaves nothing behind, not even an undo step");
 
 // Arrange: the filled box goes behind everything, then back in front with Ctrl+Shift+].
 if (newBox != null)

@@ -119,6 +119,44 @@ public sealed partial class PageCanvas : Control
     private static readonly IBrush TextSelectionFill = new SolidColorBrush(Color.FromArgb(80, 0, 110, 230));
     private static readonly IPen MarkupSelectedPen = new Pen(new SolidColorBrush(Color.FromRgb(0, 90, 190)), 1.5, new DashStyle([3, 2], 0));
 
+    // Text box comments are yellow, so they don't look like page text or fields (blue): a faint
+    // outline always, a stronger one with yellow grips when picked or typed in, a speech bubble on hover.
+    private static readonly IPen CommentOutlinePen = new Pen(new SolidColorBrush(Color.FromArgb(150, 232, 176, 0)), 1);
+    private static readonly IPen CommentSelectedPen = new Pen(new SolidColorBrush(Color.FromRgb(214, 150, 0)), 1.5, new DashStyle([3, 2], 0));
+    private static readonly IPen CommentGripPen = new Pen(new SolidColorBrush(Color.FromRgb(214, 150, 0)), 1.5);
+    private static readonly IBrush BubbleFill = new SolidColorBrush(Color.FromRgb(255, 204, 0));
+    private static readonly IPen BubbleEdge = new Pen(new SolidColorBrush(Color.FromRgb(184, 128, 0)), 1);
+    private static readonly IPen BubbleLines = new Pen(new SolidColorBrush(Color.FromRgb(120, 84, 0)), 1);
+
+    /// <summary>The text box comment under the pointer, which shows its speech bubble.</summary>
+    private Comment? _hoverBox;
+
+    /// <summary>A small speech bubble with its tail at <paramref name="tail"/>, its body up and to the right.</summary>
+    private static void DrawCommentBubble(DrawingContext context, Point tail)
+    {
+        var body = new Rect(tail.X, tail.Y - 15, 16, 12);
+        var shape = new StreamGeometry();
+        using (var g = shape.Open())
+        {
+            g.BeginFigure(new Point(body.Left + 3, body.Top), true);
+            g.LineTo(new Point(body.Right - 3, body.Top));
+            g.ArcTo(new Point(body.Right, body.Top + 3), new Size(3, 3), 0, false, SweepDirection.Clockwise);
+            g.LineTo(new Point(body.Right, body.Bottom - 3));
+            g.ArcTo(new Point(body.Right - 3, body.Bottom), new Size(3, 3), 0, false, SweepDirection.Clockwise);
+            g.LineTo(new Point(body.Left + 7, body.Bottom));
+            g.LineTo(tail);
+            g.LineTo(new Point(body.Left + 3, body.Bottom));
+            g.ArcTo(new Point(body.Left, body.Bottom - 3), new Size(3, 3), 0, false, SweepDirection.Clockwise);
+            g.LineTo(new Point(body.Left, body.Top + 3));
+            g.ArcTo(new Point(body.Left + 3, body.Top), new Size(3, 3), 0, false, SweepDirection.Clockwise);
+            g.EndFigure(true);
+        }
+
+        context.DrawGeometry(BubbleFill, BubbleEdge, shape);
+        context.DrawLine(BubbleLines, new Point(body.Left + 4, body.Top + 4.5), new Point(body.Right - 4, body.Top + 4.5));
+        context.DrawLine(BubbleLines, new Point(body.Left + 4, body.Top + 7.5), new Point(body.Right - 6, body.Top + 7.5));
+    }
+
     // Dragging a comment's note: the note and where it started.
     private Comment? _movingNote;
     private PdfRect _noteStart;
@@ -432,6 +470,13 @@ public sealed partial class PageCanvas : Control
             var fits = DocumentSession.FitsWidth(draft.Sizing);
             _boxEditor.TextWrapping = fits ? TextWrapping.NoWrap : TextWrapping.Wrap;
             var corner = ToView(draft.PageIndex, new PdfRect(bounds.Left, wordsTop, bounds.Left, wordsTop)).TopLeft;
+
+            // The editor puts its first line as far down as the screen font's ascent; the page, as
+            // far as Helvetica's (see DrawTextBoxes). Raised by the difference, the words stay put.
+            var (ascent, _) = PDFinium.Core.Forms.FontMetrics.Vertical(FieldFont.Helvetica);
+            var raise = Text("X", draft.FontSize * s, Brushes.Black, Helvetica).Baseline - draft.FontSize * ascent * s;
+            var turn = Pages[draft.PageIndex].Geometry.Rotate * Math.PI / 180;
+            corner += new Point(raise * Math.Sin(turn), -raise * Math.Cos(turn));
             _boxEditor.Arrange(new Rect(corner, new Size((bounds.Width + (fits ? draft.FontSize : 0)) * s, (TextBoxLayout.Height(draft) + draft.FontSize * TextBoxLayout.LineSpacing) * s)));
         }
 
@@ -1504,20 +1549,22 @@ public sealed partial class PageCanvas : Control
 
     private void DrawTypingGrips(DrawingContext context)
     {
+        // A text box comment being typed is yellow, as it is when picked; page text blue.
+        var (framePen, gripPen) = _boxEditor != null ? (CommentSelectedPen, CommentGripPen) : (HoverLinePen, HoverLinePen);
         if (TypingFrame() is { } frame)
         {
-            context.DrawRectangle(null, HoverLinePen, frame.Inflate(1.5));
+            context.DrawRectangle(null, framePen, frame.Inflate(1.5));
         }
 
         foreach (var (grip, code) in TypingGrips())
         {
             if (code == MoveGrip)
             {
-                DrawMoveGrip(context, grip, HoverLinePen);
+                DrawMoveGrip(context, grip, gripPen);
             }
             else
             {
-                DrawGrip(context, grip, HoverLinePen);
+                DrawGrip(context, grip, gripPen);
             }
         }
     }
@@ -1717,6 +1764,7 @@ public sealed partial class PageCanvas : Control
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
         return focused != null
             && (focused.FindAncestorOfType<PDFinium.App.Views.PropertiesPanel>(includeSelf: true) != null
+                || focused.FindAncestorOfType<PDFinium.App.Views.CommentsPanel>(includeSelf: true) != null
                 || TopLevel.GetTopLevel(focused) is Avalonia.Controls.Primitives.PopupRoot);
     }
 
@@ -1758,6 +1806,18 @@ public sealed partial class PageCanvas : Control
     }
 
     /// <summary>Back to typing after a look is picked in the panel, unless a size is being typed or a colour dragged there.</summary>
+    /// <summary>After a setting is picked in a panel, back to typing the text box (not out of a number box or an open list).</summary>
+    private void BackToBox(PlainTypingBox box)
+    {
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
+        if (_boxEditor == box && focused != box && focused?.FindAncestorOfType<NumericUpDown>(includeSelf: true) == null
+            && focused?.FindAncestorOfType<TextBox>(includeSelf: true) == null
+            && (focused == null || TopLevel.GetTopLevel(focused) is not Avalonia.Controls.Primitives.PopupRoot))
+        {
+            Dispatcher.UIThread.Post(() => box.Focus(), DispatcherPriority.Input);
+        }
+    }
+
     private void BackToTyping(RichTextBox box)
     {
         var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Visual;
@@ -2383,13 +2443,23 @@ public sealed partial class PageCanvas : Control
                     y += c.FontSize * TextBoxLayout.LineSpacing;
                 }
 
-                if (ReferenceEquals(doc.SelectedComment, c))
+                var frame = new Rect(0, 0, (bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom) * s).Inflate(1);
+                if (ReferenceEquals(_hoverBox, c))
                 {
-                    var outline = new Rect(0, 0, (bounds.Right - bounds.Left) * s, (bounds.Top - bounds.Bottom) * s).Inflate(1);
-                    context.DrawRectangle(null, MarkupSelectedPen, outline);
+                    DrawCommentBubble(context, new Point(frame.Right + 2, frame.Top - 1));
+                }
+
+                if (!ReferenceEquals(doc.SelectedComment, c))
+                {
+                    context.DrawRectangle(null, CommentOutlinePen, frame);
+                }
+                else
+                {
+                    var outline = frame;
+                    context.DrawRectangle(null, CommentSelectedPen, outline);
 
                     // The grips page text has: corners, sides, top and bottom, and the move handle.
-                    var gripPen = new Pen(MarkupSelectedPen.Brush, 1);
+                    var gripPen = CommentGripPen;
                     foreach (var (grip, code) in Pages[c.PageIndex].Geometry.Rotate == 0 ? TextGrips(outline) : [])
                     {
                         if (code == MoveGrip)
@@ -2410,14 +2480,20 @@ public sealed partial class PageCanvas : Control
     private Comment? _boxTarget;
     private Comment? _boxDraft;
     private PlainTypingBox? _boxEditor;
+    private bool _boxIsNew;
+    private Action? _unhookBox;
 
-    /// <summary>Opens the inline editor on a text box, or on a new one (not on the page until it has text).</summary>
-    private void OpenBoxEditor(DocumentViewModel doc, Comment? existing, Comment draft)
+    /// <summary>
+    /// Opens the inline editor on a text box. A new one (<paramref name="isNew"/>) is a draft on the
+    /// page (see <see cref="DocumentViewModel.AddTextBoxDraft"/>), kept once it has text.
+    /// </summary>
+    private void OpenBoxEditor(DocumentViewModel doc, Comment existing, Comment draft, bool isNew = false)
     {
         CloseEditor(commit: true);
         var s = Scale;
         _boxTarget = existing;
         _boxDraft = draft;
+        _boxIsNew = isNew;
         var color = Color.FromRgb((byte)(draft.Color >> 16), (byte)(draft.Color >> 8), (byte)draft.Color);
         var box = new PlainTypingBox
         {
@@ -2443,6 +2519,73 @@ public sealed partial class PageCanvas : Control
             draft.Text = box.Text ?? "";
             InvalidateArrange();
         };
+
+        // Settings changed in the Comments panel while typing reach the words being typed; a new
+        // box's own words and size reach the panel (a draft's changes make no undo steps).
+        void FromPanel(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (_boxEditor != box)
+            {
+                return;
+            }
+
+            switch (e.PropertyName)
+            {
+                case nameof(Comment.FontSize) or nameof(Comment.Color):
+                    draft.FontSize = existing.FontSize;
+                    draft.Color = existing.Color;
+                    var look = Color.FromRgb((byte)(draft.Color >> 16), (byte)(draft.Color >> 8), (byte)draft.Color);
+                    box.FontSize = draft.FontSize * Scale;
+                    box.LineHeight = draft.FontSize * TextBoxLayout.LineSpacing * Scale;
+                    box.Foreground = new SolidColorBrush(look);
+                    box.CaretBrush = CaretBrushFor(look);
+                    BackToBox(box);
+                    break;
+                case nameof(Comment.Text) when !box.IsFocused && box.Text != existing.Text:
+                    box.Text = existing.Text;
+                    break;
+                case nameof(Comment.Rect) or nameof(Comment.Sizing) or nameof(Comment.VAlign):
+                    draft.Rect = existing.Rect;
+                    draft.Sizing = existing.Sizing;
+                    draft.VAlign = existing.VAlign;
+                    break;
+                default:
+                    return;
+            }
+
+            InvalidateArrange();
+            InvalidateVisual();
+        }
+
+        void ToPanel(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (_boxEditor == box && isNew && e.PropertyName is nameof(Comment.Text) or nameof(Comment.Rect) or nameof(Comment.Sizing) or nameof(Comment.VAlign))
+            {
+                existing.Text = draft.Text;
+                existing.Rect = draft.Rect;
+                existing.Sizing = draft.Sizing;
+                existing.VAlign = draft.VAlign;
+            }
+        }
+
+        // Deleted from the panel while typed: the typing stops.
+        void Gone(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        {
+            if (_boxEditor == box && !doc.Session.Comments.Contains(existing))
+            {
+                Dispatcher.UIThread.Post(() => CloseBoxEditor(commit: false));
+            }
+        }
+
+        existing.PropertyChanged += FromPanel;
+        draft.PropertyChanged += ToPanel;
+        doc.Session.Comments.CollectionChanged += Gone;
+        _unhookBox = () =>
+        {
+            existing.PropertyChanged -= FromPanel;
+            draft.PropertyChanged -= ToPanel;
+            doc.Session.Comments.CollectionChanged -= Gone;
+        };
         box.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape)
@@ -2454,7 +2597,7 @@ public sealed partial class PageCanvas : Control
         };
         box.LostFocus += (_, _) => Dispatcher.UIThread.Post(() =>
         {
-            if (_boxEditor == box && !box.IsFocused && _drag != Drag.TypingWidth)
+            if (_boxEditor == box && !box.IsFocused && _drag != Drag.TypingWidth && !FocusInPanel())
             {
                 var typed = LeftForElsewhere ? EditorPick(box, draft.PageIndex, wholeIfEmpty: false) : null;
                 CloseBoxEditor(commit: true);
@@ -2463,10 +2606,7 @@ public sealed partial class PageCanvas : Control
         }, DispatcherPriority.Background);
         AddLinking(box);
         _boxEditor = box;
-        if (existing != null)
-        {
-            doc.SelectComment(existing);
-        }
+        doc.SelectComment(existing);
 
         VisualChildren.Add(box);
         LogicalChildren.Add(box);
@@ -2488,20 +2628,36 @@ public sealed partial class PageCanvas : Control
         }
 
         var target = _boxTarget;
+        var isNew = _boxIsNew;
+        _unhookBox?.Invoke();
+        _unhookBox = null;
         _boxEditor = null;
         _boxDraft = null;
         _boxTarget = null;
+        _boxIsNew = false;
         VisualChildren.Remove(editor);
         LogicalChildren.Remove(editor);
-        if (commit)
+        if (isNew && target != null)
+        {
+            // A draft: kept with its words, as one undo step, or taken off again.
+            var words = draft.Text.TrimEnd();
+            if (commit && words.Length > 0 && doc.Session.Comments.Contains(target))
+            {
+                target.Text = words;
+                target.Rect = draft.Rect;
+                target.Sizing = draft.Sizing;
+                target.VAlign = draft.VAlign;
+                doc.KeepTextBox(target);
+            }
+            else
+            {
+                doc.Session.DropDraft(target);
+            }
+        }
+        else if (commit)
         {
             var text = draft.Text.TrimEnd();
-            if (target == null && text.Length > 0)
-            {
-                draft.Text = text;
-                doc.AddTextBox(draft);
-            }
-            else if (target != null && text.Length == 0)
+            if (target != null && text.Length == 0)
             {
                 doc.DeleteComment(target);
             }
@@ -2941,6 +3097,8 @@ public sealed partial class PageCanvas : Control
     internal Point? TypingSideGripForCheck() => TypingGrips().Where(g => g.Code == 5).Select(g => (Point?)g.P).FirstOrDefault();
 
     internal List<(Point P, int Code)> TypingGripsForCheck() => TypingGrips();
+
+    internal Comment? HoverBoxForCheck => _hoverBox;
 
     /// <summary>The picked item's grips: 0 to 3 its corners from the top left, 4 and 5 its sides, 10 the move handle.</summary>
     internal List<(Point P, int Code)> ItemGripsForCheck() => Document is { } doc && _selectedItem is { } item ? Grips(doc, item) : [];
@@ -4102,6 +4260,7 @@ public sealed partial class PageCanvas : Control
         if (Document != null)
         {
             HoverLink(null);
+            HoverBox(null);
         }
     }
 
@@ -4160,10 +4319,20 @@ public sealed partial class PageCanvas : Control
         return TextSelection.CharUnder(content.Chars, at.Left, at.Bottom) >= 0;
     }
 
+    private void HoverBox(Comment? box)
+    {
+        if (!ReferenceEquals(box, _hoverBox))
+        {
+            _hoverBox = box;
+            InvalidateVisual();
+        }
+    }
+
     private void UpdateCursor(Point p)
     {
         var doc = Document!;
         HoverLink(doc.Tool != EditorTool.Link && FieldAt(p) == null ? LinkAt(p) : null);
+        HoverBox(TextBoxes().LastOrDefault(c => !ReferenceEquals(c, _boxTarget) && ToView(c.PageIndex, TextBoxLayout.Bounds(c)).Inflate(2).Contains(p)));
         if (doc.ColorPickTarget != null || doc.IsInkTool)
         {
             Cursor = ToolCursor();
@@ -4433,7 +4602,9 @@ public sealed partial class PageCanvas : Control
                 doc.Tool = EditorTool.Select;
             }
 
-            OpenBoxEditor(doc, null, draft);
+            // On the page and picked straight away, so its settings show while it is typed.
+            doc.AddTextBoxDraft(draft);
+            OpenBoxEditor(doc, draft, CopyForEditing(draft), isNew: true);
             return;
         }
 

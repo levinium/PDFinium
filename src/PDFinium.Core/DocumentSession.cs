@@ -149,7 +149,7 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
             var bytes = FormWriter.Save(source, _read, Fields,
                 (writer, edits) =>
                 {
-                    added = CommentWriter.Apply(source, _comments, Comments, writer, edits, DateTimeOffset.Now);
+                    added = CommentWriter.Apply(source, _comments, [.. Comments.Where(c => !_drafts.Contains(c))], writer, edits, DateTimeOffset.Now);
                     if (HasOutlineChanges)
                     {
                         edits.Catalog["Outlines"] = OutlineWriter.Write(source, Outline, writer);
@@ -287,9 +287,62 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
             nodes.SelectMany(n => n.IsTerminal ? (n.Editable ? [] : [n]) : Kept(n.Children));
     }
 
+    // Text boxes being typed: shown and listed, but not saved or undoable until kept.
+    private readonly HashSet<Comment> _drafts = [];
+
+    /// <summary>
+    /// Puts a text box still being typed on the page and in the list, so its settings can be
+    /// changed while it is typed, without an undo step: <see cref="KeepDraft"/> adds one step for
+    /// it once it has text, <see cref="DropDraft"/> takes it off again.
+    /// </summary>
+    public void AddDraft(Comment comment)
+    {
+        _drafts.Add(comment);
+        _restoring = true;
+        try
+        {
+            Comments.Add(comment);
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    /// <summary>Keeps a draft: one undo step adds it, with everything set while it was typed.</summary>
+    public void KeepDraft(Comment comment)
+    {
+        if (!_drafts.Remove(comment) || !Comments.Contains(comment))
+        {
+            return;
+        }
+
+        var at = Comments.IndexOf(comment);
+        Undo.Push(new UndoStep("Add comment", () => Comments.Remove(comment), () => Comments.Insert(Math.Min(at, Comments.Count), comment)));
+    }
+
+    /// <summary>Takes a draft off the page, leaving no undo step.</summary>
+    public void DropDraft(Comment comment)
+    {
+        if (!_drafts.Remove(comment))
+        {
+            return;
+        }
+
+        _restoring = true;
+        try
+        {
+            Comments.Remove(comment);
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
     public void Record(object target, string property, object? oldValue, object? newValue, Action<object?> apply)
     {
-        if (_restoring)
+        if (_restoring || target is Comment draft && _drafts.Contains(draft))
         {
             return;
         }
@@ -377,6 +430,8 @@ public sealed partial class DocumentSession : IChangeRecorder, IAsyncDisposable
                     () => { foreach (var c in added) Comments.Remove(c); },
                     () => { for (var i = 0; i < added.Count; i++) Comments.Insert(Math.Min(at + i, Comments.Count), added[i]); }));
                 break;
+            case NotifyCollectionChangedAction.Remove when e.OldItems!.OfType<Comment>().Any(_drafts.Remove):
+                break; // A draft deleted while typed: it was never added.
             case NotifyCollectionChangedAction.Remove:
                 var removed = e.OldItems!.OfType<Comment>().ToList();
                 var from = e.OldStartingIndex;

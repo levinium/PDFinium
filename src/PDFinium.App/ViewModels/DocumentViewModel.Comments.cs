@@ -469,11 +469,19 @@ public sealed partial class DocumentViewModel
         };
     }
 
-    public void AddTextBox(Comment box)
+    /// <summary>A new text box as it is typed: on the page and picked, so its settings show, but not added until <see cref="KeepTextBox"/>.</summary>
+    public void AddTextBoxDraft(Comment box)
+    {
+        Session.AddDraft(box);
+        SelectComment(box);
+    }
+
+    /// <summary>Adds a typed text box, as one undo step; the next one gets its size.</summary>
+    public void KeepTextBox(Comment box)
     {
         TextBoxSize = box.FontSize;
-        Session.Comments.Add(box);
-        SelectComment(box);
+        TextBoxColor = box.Color;
+        Session.KeepDraft(box);
     }
 
     /// <summary>The colour and thickness the next shape gets: whatever was used last.</summary>
