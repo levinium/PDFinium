@@ -149,15 +149,14 @@ ribbon.SelectedIndex = 1;
 letter.SetToolCommand.Execute(EditorTool.EditContent);
 var para = Wait(letter.Session.PageItemsAsync(0)).OfType<PDFinium.Core.Text.TextParagraph>().First(p => letter.Session.TextOf(p).StartsWith("The gates", StringComparison.Ordinal));
 Click(PagePoint(para.Bounds.Left + 60, 792 - para.First.Y - 4));
-if (window.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsFocused) is { } editor)
-{
-    editor.CaretIndex = editor.Text?.Length ?? 0;
-}
-
+window.KeyPress(Key.End, RawInputModifiers.Control, PhysicalKey.End, null);
+Pump();
 window.KeyTextInput(" Coffee is free.");
 Shot("edit-text");
-Click(PagePoint(560, 760));
+window.KeyPress(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null);
+Pump();
 letter.SetToolCommand.Execute(EditorTool.Select);
+Pump(600);
 while (letter.Session.Undo.CanUndo)
 {
     letter.Session.Undo.Undo();
@@ -175,6 +174,10 @@ var (first, last) = (text.Chars[at].Box, text.Chars[at + "Plot renewals".Length 
 letter.SetToolCommand.Execute(EditorTool.Highlight);
 DragTo(PagePoint(first.Left + 1, 792 - (first.Bottom + first.Top) / 2), PagePoint(last.Right - 1, 792 - (first.Bottom + first.Top) / 2));
 letter.SetToolCommand.Execute(EditorTool.Select);
+var box = letter.NewTextBox(0, 340, 385, 576, PDFinium.Core.Text.TextSizing.AutoHeight);
+box.Rect = box.Rect with { Right = 560 };
+box.Text = "Ask the board about a second compost bin.";
+letter.Session.Comments.Add(box);
 letter.AddComment(0, 470, 600);
 Pump();
 var note = letter.Session.Comments.Last(c => c.Kind == CommentKind.Note);

@@ -166,7 +166,7 @@ comments, so Acrobat, Edge, Chrome and Preview show them, and their comments sho
 Text box comments have a faint yellow outline, so they never pass for text on the page, and their
 settings are on hand while you type.
 
-![A note with a reply](docs/screenshots/comments.png)
+![A note with a reply, a highlight and a text box comment](docs/screenshots/comments.png)
 
 ### Redaction that really removes
 
