@@ -75,10 +75,10 @@ public sealed class LinkPopup
             swatches.Children.Add(b);
         }
 
-        var more = new ColorPicker { Color = ToColor(Color), VerticalAlignment = VerticalAlignment.Center };
-        more.ColorChanged += (_, e) =>
+        var more = new PDFinium.App.Controls.ColorButton { Color = ToColor(Color) };
+        more.ColorChanged += c =>
         {
-            Color = ((uint)e.NewColor.R << 16) | ((uint)e.NewColor.G << 8) | e.NewColor.B;
+            Color = ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
             MarkSwatches();
         };
         swatches.Children.Add(more);

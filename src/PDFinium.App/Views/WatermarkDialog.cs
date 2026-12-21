@@ -178,7 +178,7 @@ public static class WatermarkDialog
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         var buttons = new List<(Button Button, uint Rgb)>();
-        var more = new ColorPicker { Color = ToColor(get()), VerticalAlignment = VerticalAlignment.Center };
+        var more = new PDFinium.App.Controls.ColorButton { Color = ToColor(get()) };
 
         void Mark()
         {
@@ -203,12 +203,11 @@ public static class WatermarkDialog
             row.Children.Add(b);
         }
 
-        more.ColorChanged += (_, e) =>
+        more.ColorChanged += c =>
         {
-            set(((uint)e.NewColor.R << 16) | ((uint)e.NewColor.G << 8) | e.NewColor.B);
+            set(((uint)c.R << 16) | ((uint)c.G << 8) | c.B);
             Mark();
         };
-        ToolTip.SetTip(more, "More colours");
         row.Children.Add(more);
         Mark();
         return row;

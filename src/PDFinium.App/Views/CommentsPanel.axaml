@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PDFinium.App.ViewModels"
+             xmlns:c="using:PDFinium.App.Controls"
              xmlns:a="using:PDFinium.Core.Annotations"
              xmlns:v="using:PDFinium.App.Views"
              xmlns:ic="using:FluentIcons.Avalonia"
@@ -97,7 +98,7 @@
                     <Button Classes="swatch" Background="#C62828" Command="{Binding SetColorCommand}" CommandParameter="C62828" ToolTip.Tip="Red" />
                     <Button Classes="swatch" Background="#2E7D32" Command="{Binding SetColorCommand}" CommandParameter="2E7D32" ToolTip.Tip="Green" />
                     <Button Classes="rb" Padding="3" AutomationProperties.Name="Take a colour from the page" Command="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" CommandParameter="{Binding SetColorCommand}" ToolTip.Tip="Take a colour from the page: click this, then click the page"><ic:FluentIcon Icon="Eyedropper" FontSize="16" /></Button>
-                    <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
+                    <c:ColorButton Color="{Binding PickedColor}" EyedropperCommand="{Binding $parent[UserControl].((vm:DocumentViewModel)DataContext).PickColorFromPageCommand, FallbackValue={x:Null}}" EyedropperParameter="{Binding SetColorCommand}" />
                   </WrapPanel>
                   <!-- A picked text box's width and height: each fits the words, or is a size of its own. -->
                   <StackPanel IsVisible="{Binding ShowsBoxSize}" Margin="0,8,0,0">

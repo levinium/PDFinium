@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PDFinium.App.ViewModels"
+             xmlns:c="using:PDFinium.App.Controls"
              xmlns:ic="using:FluentIcons.Avalonia"
              x:Class="PDFinium.App.Views.InkOptions"
              x:DataType="vm:InkSettings"
@@ -35,7 +36,7 @@
               ToolTip.Tip="Take a colour from the page: click this, then click the page">
         <ic:FluentIcon Icon="Eyedropper" FontSize="16" />
       </Button>
-      <ColorPicker Classes="more" Color="{Binding PickedColor, Mode=TwoWay}" ToolTip.Tip="More colours" />
+      <c:ColorButton Color="{Binding PickedColor}" EyedropperCommand="{Binding $parent[Window].((vm:MainViewModel)DataContext).Current.PickColorFromPageCommand, FallbackValue={x:Null}}" EyedropperParameter="{Binding SetColorCommand}" />
       <ComboBox x:Name="InkSize" Width="72" ItemsSource="{x:Static vm:InkSettings.Sizes}" SelectedItem="{Binding Width}" ToolTip.Tip="Size, in points" />
     </StackPanel>
   </StackPanel>

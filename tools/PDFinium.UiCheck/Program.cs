@@ -1753,17 +1753,66 @@ if (newText != null)
         textSettings.PickedColor = Avalonia.Media.Color.FromRgb(0x80, 0x20, 0xA0);
         Pump();
         Check(doc.Session.StyleOf(newText).Color == 0x8020A0, $"the colour picker gives text any colour ({doc.Session.StyleOf(newText).Color:X6})");
-        var picker = window.GetVisualDescendants().OfType<ColorPicker>().FirstOrDefault(c => c.IsEffectivelyVisible);
+        var picker = window.GetVisualDescendants().OfType<ColorButton>().FirstOrDefault(c => c.IsEffectivelyVisible);
+        Check(picker != null, "the Properties panel has a full colour picker beside the swatches");
         if (picker != null)
         {
+            uint TextColour() => doc.Session.StyleOf(newText).Color;
+            Check(picker.Color == Avalonia.Media.Color.FromRgb(0x80, 0x20, 0xA0), $"the colour button shows the colour in use ({picker.Color})");
             Click(picker.TranslatePoint(new Point(picker.Bounds.Width / 2, picker.Bounds.Height / 2), window)!.Value);
             Pump(400);
-            Shot("19c-colour-picker");
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-            Pump();
-        }
+            var chooser = picker.Chooser;
+            Check(chooser is { IsEffectivelyVisible: true }, "clicking the colour button opens the picker");
+            if (chooser != null)
+            {
+                // Hue strip, then the square: the text follows each step of the drag.
+                chooser.DragHue(0.5);
+                chooser.DragSquare(1, 0);
+                Pump();
+                Check(TextColour() == 0x00FFFF, $"dragging the hue strip and the square recolours the text live ({TextColour():X6})");
+                chooser.DragSquare(1, 0.5);
+                Pump();
+                Check(TextColour() == 0x008080, $"the square sets saturation and brightness ({TextColour():X6})");
+                chooser.TypeInto("Hex", "#369");
+                Pump();
+                Check(TextColour() == 0x336699, $"a short hex code is taken ({TextColour():X6})");
+                chooser.TypeInto("R", "300");
+                Pump();
+                Check(TextColour() == 0xFF6699, $"an RGB field is clamped to 255 ({TextColour():X6})");
+                chooser.TypeInto("H", "120");
+                chooser.TypeInto("S", "100");
+                chooser.TypeInto("V", "50");
+                Pump();
+                Check(TextColour() == 0x008000, $"the HSB fields set the colour ({TextColour():X6})");
+                Shot("19c-colour-picker");
+                chooser.PickCurrent();
+                Pump();
+                Check(TextColour() == 0x8020A0, $"clicking Current goes back to the colour before ({TextColour():X6})");
+                chooser.TypeInto("Hex", "336699");
+                Pump();
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Pump(300);
+                Check(picker.Chooser == null && picker.Color == Avalonia.Media.Color.FromRgb(0x33, 0x66, 0x99), "Esc closes the picker and the button shows the new colour");
+                doc.Session.Undo.Undo();
+                Pump();
+                Check(TextColour() == 0x8020A0 && doc.Session.Undo.UndoName != null, $"everything done in the picker is one undo step ({TextColour():X6}, {doc.Session.Undo.UndoName})");
+                doc.Session.Undo.Redo();
+                Pump();
 
-        Check(picker != null, "the Properties panel has a full colour picker beside the swatches");
+                // Opened again: the colour just picked is in Recent, and the eyedropper takes one from the page.
+                picker.Open();
+                Pump(400);
+                Check(picker.Chooser?.RecentShown >= 1, "the colours picked appear under Recent");
+                var drop = picker.Chooser?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => Avalonia.Automation.AutomationProperties.GetName(b) == "Take a colour from the page");
+                Check(drop != null, "the picker has an eyedropper");
+                drop?.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump(300);
+                Check(picker.Chooser == null && doc.ColorPickTarget != null, "the picker's eyedropper closes it and waits for a click on the page");
+                doc.TakePickedColor(0x123456);
+                Pump();
+                Check(TextColour() == 0x123456, $"the colour taken from the page goes to the text ({TextColour():X6})");
+            }
+        }
     }
 
     // Paragraph settings and spacing from the panel: for all of the picked text, then while typing for the paragraph at the caret.

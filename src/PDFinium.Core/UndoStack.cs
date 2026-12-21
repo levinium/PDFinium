@@ -100,8 +100,9 @@ public sealed class UndoStack
             return;
         }
 
+        // A group with no name of its own takes its first step's (the colour picker's, say).
         Push(new UndoStep(
-            _groupName,
+            _groupName.Length > 0 ? _groupName : steps[0].Description,
             () => { for (var i = steps.Count - 1; i >= 0; i--) steps[i].Undo(); },
             () => { foreach (var s in steps) s.Redo(); }));
     }

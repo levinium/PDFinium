@@ -154,7 +154,9 @@ it while editing. With **Select**, drag across the page's own text or double-cli
 **Draw** lets you write or sketch freehand with a pen, a pencil or a highlighter, each keeping its
 own colour and size. On the Home tab the ink goes into the page; on the Comment tab each stroke is a
 comment you can move, recolour or delete. Any colour box has an eyedropper that takes a colour
-straight from the page.
+straight from the page, and a full picker for any other: a saturation and brightness square
+beside a hue strip, HSB, RGB and hex fields, the new colour over the one before, and the colours
+you picked recently. The page follows as you drag, and the whole pick undoes as one step.
 
 ![Typing into a paragraph of the page](docs/screenshots/edit-text.png)
 
