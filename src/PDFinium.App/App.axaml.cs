@@ -23,6 +23,8 @@ public partial class App : Application
             var model = new MainViewModel(window, settings);
             window.DataContext = model;
             window.ApplyTheme(settings.Theme);
+            WindowFit.Start();
+            WindowFit.BeforeOpen(window);
             desktop.MainWindow = window;
 
             // Last chance for an error no screen caught: it's logged and said in the status bar,

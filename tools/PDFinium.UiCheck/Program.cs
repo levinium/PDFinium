@@ -73,6 +73,25 @@ void WaitTask(Task task, int seconds = 20) => Wait(task.ContinueWith(_ => 0, Tas
 var sample = Path.Combine(work, "Sample form.pdf");
 File.WriteAllBytes(sample, SampleForm());
 
+// Windows stay on the screen: 1280 by 860 centred on 1280 by 720 had its title bar above the top.
+{
+    var area = new PixelRect(0, 0, 1920, 1032);
+    Check(WindowFit.Inside(new PixelRect(-12, -129, 1944, 1338), area) == area, "a window bigger than the screen is cut to it, title bar showing");
+    Check(WindowFit.Inside(new PixelRect(100, 50, 800, 600), area) == new PixelRect(100, 50, 800, 600), "a window that fits stays where it is");
+    Check(WindowFit.Inside(new PixelRect(-2600, -40, 800, 600), new PixelRect(-2560, 0, 2560, 1389)) == new PixelRect(-2560, 0, 800, 600), "a window off a second screen moves just onto it");
+
+    WindowFit.Start();
+    var huge = new Window { Width = 9000, Height = 7000, MinWidth = 5000, MinHeight = 4000 };
+    WindowFit.BeforeOpen(huge);
+    huge.Show();
+    Pump();
+    var room = huge.Screens.Primary!.WorkingArea;
+    Check(huge.ClientSize.Width <= room.Width && huge.ClientSize.Height <= room.Height && huge.Position.Y >= room.Y,
+        $"a window asking for more than the screen opens inside it ({huge.ClientSize} in {room})");
+    huge.Close();
+    Pump();
+}
+
 var window = new MainWindow { Width = 1400, Height = 900 };
 var model = new MainViewModel(window, new AppSettings { ShowThumbnails = true, ShowProperties = true });
 window.DataContext = model;
