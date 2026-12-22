@@ -15,7 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         # Standard runners only; larger runners are billed even on public repos.
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Macs are often in short supply, so a push to a branch other than main goes without one;
+        # pull requests, main and runs started by hand test on all three.
+        os: ${{ fromJSON(github.event_name == 'push' && github.ref != 'refs/heads/main'
+          && '["ubuntu-latest", "windows-latest"]'
+          || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
 
     steps:
       - uses: actions/checkout@v4

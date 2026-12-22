@@ -1,0 +1,82 @@
+name: Retry when no runner was free
+
+# GitHub sometimes has no Mac to give: the job waits about 15 minutes, is cancelled before its
+# first step, and the whole run counts as failed. This waits a while and re-runs only those jobs,
+# a few times at most. A run with any other failed or cancelled job is left as it is.
+#
+# One run of this workflow sees all the retries through, so it only starts on a first attempt.
+# To start it by hand for a run, give it the number in that run's address.
+on:
+  workflow_run:
+    workflows: [CI, Packages, Update test]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The run to retry (the number in its address)
+        required: true
+
+permissions:
+  actions: write
+  checks: read
+
+concurrency:
+  group: retry-${{ inputs.run || github.event.workflow_run.id }}
+
+jobs:
+  retry:
+    name: Retry
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Re-run the jobs that never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ inputs.run || github.event.workflow_run.id }}
+          # Minutes to wait before each retry.
+          WAITS: 15 30 45 60 60
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "Not a run number"; exit 1; }
+          api="repos/$GH_REPO"
+
+          attempt() { gh api "$api/actions/runs/$RUN" -q .run_attempt; }
+
+          finished() {
+            local status
+            while status=$(gh api "$api/actions/runs/$RUN" -q .status || echo unknown); [ "$status" != completed ]; do
+              sleep 60
+            done
+          }
+
+          # True when at least one job failed, and every one that did never got a runner.
+          only_missing_runners() {
+            local jobs id name notes
+            jobs=$(gh api "$api/actions/runs/$RUN/jobs?per_page=100" \
+              -q '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | "\(.id) \(.name)"') || return 1
+            [ -n "$jobs" ] || { echo "No failed jobs."; return 1; }
+            while read -r id name; do
+              notes=$(gh api "$api/check-runs/$id/annotations" -q '.[].message') || return 1
+              if [[ "$notes" != *"not acquired by Runner"* ]]; then
+                echo "$name: stopped for another reason, so nothing is re-run."
+                return 1
+              fi
+              echo "$name: never got a runner."
+            done <<< "$jobs"
+          }
+
+          for minutes in $WAITS; do
+            finished
+            only_missing_runners || exit 0
+            before=$(attempt)
+            echo "Attempt $before found no runner. Trying again in $minutes minutes."
+            sleep $((minutes * 60))
+            # Someone may have re-run it in the meantime.
+            if [ "$(attempt)" = "$before" ]; then gh run rerun "$RUN" --failed; fi
+            sleep 60
+          done
+          finished
+          if only_missing_runners; then echo "Still no runner after the last retry."; fi
