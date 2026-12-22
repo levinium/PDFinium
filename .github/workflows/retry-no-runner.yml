@@ -20,8 +20,10 @@ permissions:
   actions: write
   checks: read
 
+# The attempt is part of the group: later attempts are skipped at once, where in the first one's
+# group they would queue behind it and cancel each other.
 concurrency:
-  group: retry-${{ inputs.run || github.event.workflow_run.id }}
+  group: retry-${{ inputs.run || github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
 
 jobs:
   retry:
